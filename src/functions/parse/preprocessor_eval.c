@@ -268,7 +268,8 @@ cdd_c_error_t pp_parse_unary(struct ExprState *s, long *out_val) {
         return rc;
 
       if (s->pos < s->end &&
-          s->tokens->tokens[s->pos].kind == TOKEN_IDENTIFIER) {
+          (s->tokens->tokens[s->pos].kind == TOKEN_IDENTIFIER ||
+           s->tokens->tokens[s->pos].kind <= TOKEN_KEYWORD_DECLSPEC)) {
         int def = 0;
         rc = pp_is_defined_macro(s->ctx, &s->tokens->tokens[s->pos], &def);
         if (rc != CDD_C_SUCCESS)

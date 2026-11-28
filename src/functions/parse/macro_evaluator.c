@@ -317,8 +317,14 @@ static cdd_c_error_t next_tok(macro_lexer_t *lex) {
 typedef struct {
   macro_lexer_t lex;               /**< Underlying macro lexer */
   struct PreprocessorContext *ctx; /**< Active preprocessor context */
-  int err; /**< Error flag: 0 on success, non-zero on error */
+  int err;   /**< Error flag: 0 on success, non-zero on error */
+  int depth; /**< Active macro expansion recursion depth */
 } parser_t;
+
+static cdd_c_error_t
+cdd_macro_evaluate_depth(struct PreprocessorContext *ctx,
+                         const char *expression,
+                         cdd_macro_eval_result_t *out_result, int depth);
 
 /**
  * @brief Parses a top-level macro expression.
@@ -1064,7 +1070,10 @@ static cdd_c_error_t parse_primary(parser_t *p, cdd_macro_eval_result_t *out) {
     }
     if (def) {
       cdd_macro_eval_result_t ref_res;
-      rc = cdd_macro_evaluate(p->ctx, def->value, &ref_res);
+      if (!def->value || strcmp(def->name, def->value) == 0) {
+        return CDD_C_ERROR_INVALID_ARGUMENT;
+      }
+      rc = cdd_macro_evaluate_depth(p->ctx, def->value, &ref_res, p->depth + 1);
       if (rc != CDD_C_SUCCESS)
         return rc;
       r = ref_res;
@@ -1101,20 +1110,20 @@ static cdd_c_error_t parse_primary(parser_t *p, cdd_macro_eval_result_t *out) {
   return CDD_C_SUCCESS;
 }
 
-/*
- * @brief Evaluates a C macro value expression into an integer, float, or string
- * constant.
+/**
+ * @brief Evaluates a C macro value expression with bounded expansion depth to
+ * prevent infinite recursion on self-referential or cyclic `#define`s.
  *
  * @param[in] ctx Preprocessor context containing defined macros.
  * @param[in] expression C macro value expression string to evaluate.
- * @param[out] out_result Output structure receiving the evaluated constant
- * value.
- * @return `CDD_C_SUCCESS` on success, or `CDD_C_ERROR_INVALID_ARGUMENT` on
- * parse/evaluation failure.
+ * @param[out] out_result Output structure receiving the evaluated value.
+ * @param[in] depth Current macro expansion nesting depth.
+ * @return `CDD_C_SUCCESS` on success, or error code on failure/cycle.
  */
-cdd_c_error_t cdd_macro_evaluate(struct PreprocessorContext *ctx,
-                                 const char *expression,
-                                 cdd_macro_eval_result_t *out_result) {
+static cdd_c_error_t
+cdd_macro_evaluate_depth(struct PreprocessorContext *ctx,
+                         const char *expression,
+                         cdd_macro_eval_result_t *out_result, int depth) {
   parser_t p;
   cdd_macro_eval_result_t r;
   cdd_c_error_t rc;
@@ -1122,12 +1131,13 @@ cdd_c_error_t cdd_macro_evaluate(struct PreprocessorContext *ctx,
   if (out_result) {
     memset(out_result, 0, sizeof(*out_result));
   }
-  if (!ctx || !expression || !out_result)
+  if (!ctx || !expression || !out_result || depth > 32)
     return CDD_C_ERROR_INVALID_ARGUMENT;
 
   memset(&r, 0, sizeof(r));
   p.ctx = ctx;
   p.err = 0;
+  p.depth = depth;
   p.lex.str = expression;
   p.lex.pos = 0;
   p.lex.len = strlen(expression);
@@ -1162,6 +1172,23 @@ cleanup: {
   cdd_c_error_t rc_f2 = cdd_macro_eval_result_free(&r);
   return cdd_c_keep_err(rc, cdd_c_keep_err(rc_f1, rc_f2));
 }
+}
+
+/*
+ * @brief Evaluates a C macro value expression into an integer, float, or string
+ * constant.
+ *
+ * @param[in] ctx Preprocessor context containing defined macros.
+ * @param[in] expression C macro value expression string to evaluate.
+ * @param[out] out_result Output structure receiving the evaluated constant
+ * value.
+ * @return `CDD_C_SUCCESS` on success, or `CDD_C_ERROR_INVALID_ARGUMENT` on
+ * parse/evaluation failure.
+ */
+cdd_c_error_t cdd_macro_evaluate(struct PreprocessorContext *ctx,
+                                 const char *expression,
+                                 cdd_macro_eval_result_t *out_result) {
+  return cdd_macro_evaluate_depth(ctx, expression, out_result, 0);
 }
 
 /*

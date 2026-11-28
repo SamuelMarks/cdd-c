@@ -57,6 +57,9 @@ C_CDD_EXPORT int g_crypto_fail_sha256 = 0;
 C_CDD_EXPORT int g_crypto_wasm_fail_step = 0;
 /** @brief Countdown fault-injection counter for FFI emitter steps. */
 C_CDD_EXPORT int g_ffi_emit_fail_step = 0;
+/** @brief Non-zero to bypass host filesystem syscalls during FFI fault sweeps.
+ */
+C_CDD_EXPORT int g_ffi_fast_sink_io = 0;
 
 /** @brief Test definition g_cdd_mock_dlopen_success. */
 C_CDD_EXPORT int g_cdd_mock_dlopen_success = 0;

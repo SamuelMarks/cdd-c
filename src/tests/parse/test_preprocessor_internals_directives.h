@@ -222,6 +222,16 @@ TEST test_pp_100_cov_directives(void) {
   ASSERT_EQ(CDD_C_ERROR_INVALID_ARGUMENT, rc);
   g_cdd_pp_peek_fail = 0;
 
+  {
+    enum TokenKind saved_k = tl->tokens[0].kind;
+    enum TokenKind out_k = TOKEN_UNKNOWN;
+    tl->tokens[0].kind = TOKEN_COMMENT;
+    s.pos = 0;
+    rc = pp_preprocessor_peek(&s, &out_k);
+    ASSERT_EQ(CDD_C_SUCCESS, rc);
+    tl->tokens[0].kind = saved_k;
+  }
+
   g_cdd_pp_is_defined_macro_fail = 2;
   rc = pp_is_defined_macro(&ctx, &tl->tokens[0], &matched);
   ASSERT_EQ(CDD_C_SUCCESS, rc);

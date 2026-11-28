@@ -943,6 +943,11 @@ static NO_DISCARD cdd_c_error_t dispatch_ffi_emitters(
       rc = cdd_ffi_emit_dsl(ir, config);
       if (rc != CDD_C_SUCCESS)
         return rc;
+    } else if (strcmp(tok_buf, "ocaml5") == 0 ||
+               strcmp(tok_buf, "ocaml_native") == 0) {
+      rc = cdd_ffi_emit_ocaml_native(ir, config);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
     } else {
       size_t i;
       int matched = 0;
@@ -1023,23 +1028,35 @@ cdd_generate_bindings(const cdd_generate_bindings_config_t *config) {
   cdd_c_error_t rc;
   char *file_content = NULL;
   size_t file_size = 0;
+  int is_dir = 0;
 
-  if (!config || !config->input || !config->output_dir ||
-      !config->target_langs || config->target_langs[0] == '\0') {
+  if (!config || !config->output_dir || !config->target_langs ||
+      config->target_langs[0] == '\0') {
     return CDD_C_ERROR_INVALID_ARGUMENT;
   }
 
-  rc = read_to_file(config->input, "rb", &file_content, &file_size);
+  rc = fs_is_directory(config->input, &is_dir);
   if (rc != CDD_C_SUCCESS) {
     return rc;
   }
+  if (is_dir) {
+    rc = cdd_ffi_ir_extract_dir_exports(config->input, config, &ir);
+    if (rc != CDD_C_SUCCESS) {
+      return rc;
+    }
+  } else {
+    rc = read_to_file(config->input, "rb", &file_content, &file_size);
+    if (rc != CDD_C_SUCCESS) {
+      return rc;
+    }
 
-  rc = load_ffi_ir_from_buffer(config, file_content, &ir);
-  if (rc != CDD_C_SUCCESS) {
+    rc = load_ffi_ir_from_buffer(config, file_content, &ir);
+    if (rc != CDD_C_SUCCESS) {
+      C_CDD_FREE(file_content);
+      return rc;
+    }
     C_CDD_FREE(file_content);
-    return rc;
   }
-  C_CDD_FREE(file_content);
 
   rc = prepare_ffi_ir_for_emission(ir);
   if (rc != CDD_C_SUCCESS) {

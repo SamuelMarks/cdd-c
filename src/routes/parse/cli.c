@@ -1108,6 +1108,8 @@ C_CDD_EXPORT cdd_c_error_t generate_bindings_cli_main(int argc, char **argv) {
          "  --opaque-pointers         Treat unknown structs "
          "as void* "
          "(opaque)\n"
+         "  -r, --recursive           Recursively extract "
+         "included headers\n"
          "  --generate-tests          Generate basic "
          "sanity-check tests\n"
          "  -h, --help                Show this help "

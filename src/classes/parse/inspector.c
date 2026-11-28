@@ -326,6 +326,14 @@ cdd_c_error_t c_inspector_scan_file_types(const char *filename,
           if (strncmp(p, "typedef ", 8) == 0) {
             is_typedef = 1;
             p += 8;
+            while (*p && isspace((unsigned char)*p))
+              p++;
+            if (strncmp(p, "_Check_return_", 14) == 0 &&
+                !isalnum((unsigned char)p[14]) && p[14] != '_') {
+              p += 14;
+              while (*p && isspace((unsigned char)*p))
+                p++;
+            }
           }
           rc = c_cdd_str_starts_with(p, "enum ", &starts1);
           if (rc != CDD_C_SUCCESS)
@@ -380,6 +388,34 @@ cdd_c_error_t c_inspector_scan_file_types(const char *filename,
               /* Trim trailing spaces from name buffer range */
               while (n_len > 0 && isspace((unsigned char)name_start[n_len - 1]))
                 n_len--;
+
+              if (!brace && (memchr(name_start, '(', n_len) != NULL ||
+                             memchr(name_start, ')', n_len) != NULL ||
+                             memchr(name_start, '*', n_len) != NULL ||
+                             memchr(name_start, ',', n_len) != NULL ||
+                             memchr(name_start, ';', n_len) != NULL)) {
+                current_name[0] = 0;
+                p++;
+                continue;
+              }
+
+              /* Extract trailing identifier if preceded by attribute macros */
+              {
+                size_t tail_e = n_len;
+                size_t tail_s = n_len;
+                while (tail_s > 0 &&
+                       (isalnum((unsigned char)name_start[tail_s - 1]) ||
+                        name_start[tail_s - 1] == '_')) {
+                  tail_s--;
+                }
+                if (tail_s < tail_e && tail_s > 0) {
+                  name_start += tail_s;
+                  n_len = tail_e - tail_s;
+                }
+              }
+
+              if (n_len >= sizeof(current_name))
+                n_len = sizeof(current_name) - 1;
 
               memcpy(current_name, name_start, n_len);
               current_name[n_len] = '\0';
@@ -478,18 +514,46 @@ cdd_c_error_t c_inspector_scan_file_types(const char *filename,
         /* Parse Member string in p (up to terminator) */
         /* For enums on one line: "A, B" */
         if (state == ST_ENUM && *p) {
-          int is_cmt = (p[0] == '/' && (p[1] == '*' || p[1] == '/')) ? 1 : 0;
-          if (is_cmt) {
-            size_t clen = strlen(p);
-            size_t k;
-            for (k = 0; k < clen && pending_len + 1 < sizeof(pending_comment);
-                 ++k) {
-              pending_comment[pending_len++] = p[k];
+          if (in_block_comment) {
+            char *bc_end = strstr(p, "*/");
+            if (bc_end) {
+              in_block_comment = 0;
+              p = bc_end + 2;
+              continue;
             }
-            if (pending_len + 1 < sizeof(pending_comment))
-              pending_comment[pending_len++] = '\n';
-            pending_comment[pending_len] = '\0';
-          } else {
+            break;
+          }
+          {
+            int is_cmt = (p[0] == '/' && (p[1] == '*' || p[1] == '/')) ? 1 : 0;
+            if (is_cmt) {
+              char *bc_end = (p[1] == '*') ? strstr(p + 2, "*/") : NULL;
+              size_t clen = bc_end ? (size_t)((bc_end + 2) - p) : strlen(p);
+              size_t k;
+              for (k = 0; k < clen && pending_len + 1 < sizeof(pending_comment);
+                   ++k) {
+                pending_comment[pending_len++] = p[k];
+              }
+              if (pending_len + 1 < sizeof(pending_comment))
+                pending_comment[pending_len++] = '\n';
+              pending_comment[pending_len] = '\0';
+              if (p[1] == '*') {
+                if (bc_end) {
+                  p = bc_end + 2;
+                  continue;
+                }
+                in_block_comment = 1;
+              }
+              break;
+            }
+          }
+          {
+            char *unclosed_c = strstr(p, "/*");
+            if (unclosed_c && strstr(unclosed_c + 2, "*/") == NULL) {
+              *unclosed_c = '\0';
+              in_block_comment = 1;
+            }
+          }
+          {
             char *copy = NULL;
             rc = c_cdd_strdup(p, &copy);
             if (rc != CDD_C_SUCCESS)
@@ -536,12 +600,20 @@ cdd_c_error_t c_inspector_scan_file_types(const char *filename,
                   var_cmt[vc_pos] = '\0';
                   if (c_end)
                     memmove(c_start, c_end + 2, strlen(c_end + 2) + 1);
-                  else
+                  else {
                     *c_start = '\0';
+                    in_block_comment = 1;
+                  }
                 }
                 eq = strchr(tok, '=');
                 if (eq)
                   *eq = 0;
+                if (strchr(tok, '{') != NULL) {
+                  tok = strrchr(tok, '{') + 1;
+                }
+                if (tok[0] == '#') {
+                  tok += strlen(tok);
+                }
                 rc = c_cdd_str_trim_trailing_whitespace(tok);
                 if (rc != CDD_C_SUCCESS) {
                   C_CDD_FREE(copy);
@@ -736,8 +808,12 @@ cdd_c_error_t c_inspector_scan_file_types(const char *filename,
               ap++;
             while (isalnum((unsigned char)ap[alen]) || ap[alen] == '_')
               alen++;
-            memcpy(current_name, ap, alen);
-            current_name[alen] = '\0';
+            if (alen >= sizeof(current_name))
+              alen = sizeof(current_name) - 1;
+            if (alen > 0) {
+              memcpy(current_name, ap, alen);
+              current_name[alen] = '\0';
+            }
             is_typedef = 0;
           }
           /* Definition Ended */

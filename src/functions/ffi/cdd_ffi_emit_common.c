@@ -18,6 +18,8 @@
 /** @brief Counter to simulate I/O failures after a specific number of calls in
  * tests. */
 extern C_CDD_EXPORT int g_fail_io_after;
+/** @brief Sentinel address representing an in-memory sink `FILE *` in tests. */
+static FILE *s_ffi_sink_slot = NULL;
 #endif
 
 /*
@@ -35,6 +37,8 @@ NO_DISCARD cdd_c_error_t cdd_ffi_write_str(FILE *fp, const char *str) {
 #ifdef CDD_BUILD_TESTS
   if (g_fail_io_after > 0 && --g_fail_io_after == 0)
     return CDD_C_ERROR_IO;
+  if (fp == (FILE *)(void *)&s_ffi_sink_slot)
+    return CDD_C_SUCCESS;
 #endif
   if (fputs(str, fp) < 0)
     return CDD_C_ERROR_IO;
@@ -58,6 +62,8 @@ NO_DISCARD cdd_c_error_t cdd_ffi_write_bytes(FILE *fp, const char *buf,
 #ifdef CDD_BUILD_TESTS
   if (g_fail_io_after > 0 && --g_fail_io_after == 0)
     return CDD_C_ERROR_IO;
+  if (fp == (FILE *)(void *)&s_ffi_sink_slot)
+    return CDD_C_SUCCESS;
 #endif
   if (len > 0 && fwrite(buf, 1, len, fp) != len)
     return CDD_C_ERROR_IO;
@@ -81,7 +87,11 @@ NO_DISCARD cdd_c_error_t cdd_ffi_close_output_file(FILE **io_fp) {
 
   fp = *io_fp;
   *io_fp = NULL;
+#ifdef CDD_BUILD_TESTS
+  close_rc = (fp == (FILE *)(void *)&s_ffi_sink_slot) ? 0 : fclose(fp);
+#else
   close_rc = fclose(fp);
+#endif
 
 #ifdef CDD_BUILD_TESTS
   if (g_fail_io_after > 0 && --g_fail_io_after == 0)
@@ -870,6 +880,10 @@ NO_DISCARD cdd_c_error_t cdd_ffi_open_output_file(const char *output_dir,
 #ifdef CDD_BUILD_TESTS
   if (g_fail_io_after > 0 && --g_fail_io_after == 0) {
     return CDD_C_ERROR_IO;
+  }
+  if (g_ffi_fast_sink_io) {
+    *out_fp = (FILE *)(void *)&s_ffi_sink_slot;
+    return CDD_C_SUCCESS;
   }
 #endif
 

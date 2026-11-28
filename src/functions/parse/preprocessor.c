@@ -522,7 +522,9 @@ cdd_c_error_t pp_scan_defines(struct PreprocessorContext *ctx,
             name_idx++;
 
           if (name_idx < tokens->size) {
-            if (tokens->tokens[name_idx].kind == TOKEN_IDENTIFIER) {
+            if (tokens->tokens[name_idx].kind == TOKEN_IDENTIFIER ||
+                (tokens->tokens[name_idx].kind >= CDD_TOKEN_KEYWORD_INT &&
+                 tokens->tokens[name_idx].kind <= TOKEN_KEYWORD_DECLSPEC)) {
               size_t val_start_idx = name_idx + 1;
 
               memset(&def, 0, sizeof(def));
@@ -746,7 +748,18 @@ cdd_c_error_t pp_scan_includes(const char *filename,
             if (tokens->tokens[k].kind == TOKEN_WHITESPACE) {
               const uint8_t *s = tokens->tokens[k].start;
               size_t l = tokens->tokens[k].length;
-              if (memchr(s, '\n', l)) {
+              size_t wi;
+              int has_unescaped_nl = 0;
+              for (wi = 0; wi < l; ++wi) {
+                if (s[wi] == '\n') {
+                  size_t prev = (wi > 0 && s[wi - 1] == '\r') ? (wi - 1) : wi;
+                  if (prev == 0 || s[prev - 1] != '\\') {
+                    has_unescaped_nl = 1;
+                    break;
+                  }
+                }
+              }
+              if (has_unescaped_nl) {
                 eol = k;
                 break;
               }
@@ -790,7 +803,9 @@ cdd_c_error_t pp_scan_includes(const char *filename,
                 id_idx++;
 
               if (id_idx < eol &&
-                  tokens->tokens[id_idx].kind == TOKEN_IDENTIFIER) {
+                  (tokens->tokens[id_idx].kind == TOKEN_IDENTIFIER ||
+                   (tokens->tokens[id_idx].kind >= CDD_TOKEN_KEYWORD_INT &&
+                    tokens->tokens[id_idx].kind <= TOKEN_KEYWORD_DECLSPEC))) {
                 int defined = 0;
                 rc =
                     pp_is_defined_macro(ctx, &tokens->tokens[id_idx], &defined);

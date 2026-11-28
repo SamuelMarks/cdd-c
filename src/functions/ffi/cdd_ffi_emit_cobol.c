@@ -12,6 +12,7 @@
 #include "c_cdd/safe_crt.h"
 #include "cdd_ffi_emit_common.h"
 #include <ctype.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,9 +25,48 @@
 /** @brief Maximum file basename stem length to stay well within MAX_PATH. */
 #define COBOL_MAX_FILE_STEM 48
 
-/** @brief COBOL free-form `*>` inline comment style. */
+/** @brief COBOL free-form `*>` inline comment style for C source docs. */
 static const cdd_ffi_comment_style_t k_cobol_comment_style = {
-    "*> ", NULL, NULL, NULL, NULL, NULL, NULL, 100};
+    "*> | ", NULL, NULL, NULL, NULL, NULL, NULL, 100};
+
+/** @brief Dual Fixed/Free COBOL Copybook comment style (`<= 72` columns). */
+static const cdd_ffi_comment_style_t k_cobol_cpy_comment_style = {
+    "*> | ", NULL, NULL, NULL, NULL, NULL, NULL, 72};
+
+/** @brief Dual Fixed/Free COBOL Copybook top-level trivia comment style. */
+static const cdd_ffi_comment_style_t k_cobol_cpy_trivia_style = {
+    "      *> | ", NULL, NULL, NULL, NULL, NULL, NULL, 72};
+
+/**
+ * @brief Emits a single Copybook declaration item within Fixed/Free 72-column
+ * Area A/B bounds preceded by a structured `@record` or `@field` tag, wrapping
+ * the tail clause onto an indented continuation line when `head + " " + tail +
+ * "."` would exceed column 72.
+ *
+ * @param[in,out] fp Open output Copybook stream.
+ * @param[in] doc_tag Structured tag name (`"record"` or `"field"`).
+ * @param[in] item_name Sanitized COBOL identifier (`<= 30` chars).
+ * @param[in] head Leading level + name prefix (e.g. `"       01 FOO"`).
+ * @param[in] tail Clause body without trailing period (e.g. `"USAGE POINTER"`).
+ * @param[in] cont_indent Indentation prefix for wrapped continuation line.
+ * @param[in] trailing_blank Non-zero to append an extra blank line after `.`.
+ * @return CDD_C_SUCCESS on success, or error code on I/O/formatting failure.
+ */
+static NO_DISCARD cdd_c_error_t emit_cobol_cpy_decl(
+    FILE *fp, const char *doc_tag, const char *item_name, const char *head,
+    const char *tail, const char *cont_indent, int trailing_blank) {
+  size_t hlen = strlen(head);
+  size_t tlen = strlen(tail);
+  const char *end_sfx = trailing_blank ? ".\n\n" : ".\n";
+
+  if (hlen + 1 + tlen + 1 <= 72) {
+    return cdd_ffi_write_fmt(fp, "      *> @%s %.30s C ABI item.\n%s %s%s",
+                             doc_tag, item_name, head, tail, end_sfx);
+  }
+  return cdd_ffi_write_fmt(fp, "      *> @%s %.30s C ABI item.\n%s\n%s%s%s",
+                           doc_tag, item_name, head, cont_indent, tail,
+                           end_sfx);
+}
 
 /** @brief Comprehensive table of standard COBOL & GnuCOBOL reserved words. */
 static const char *const k_cobol_reserved_words[] = {"ACCEPT",
@@ -181,6 +221,7 @@ static const char *const k_cobol_reserved_words[] = {"ACCEPT",
                                                      "ERROR",
                                                      "ESI",
                                                      "EVALUATE",
+                                                     "EVENT",
                                                      "EVERY",
                                                      "EXCEPTION",
                                                      "EXCEPTION-OBJECT",
@@ -900,6 +941,42 @@ cobol_find_type_node(const cdd_ffi_ir_t *ir, const char *name,
 }
 
 /**
+ * @brief Classifies standard C word-width integer typedefs (`size_t`, `long`,
+ * etc.) into 1 (`size_t`/`uintptr_t`), 2 (`unsigned long`), 3
+ * (`ssize_t`/`ptrdiff_t`/`intptr_t`), 4 (`long`), or 0 (none).
+ *
+ * @param[in] name Candidate typedef name (may be NULL).
+ * @param[out] out_cat Receives category code `0..4`.
+ * @return CDD_C_SUCCESS on success, or error code on injected failure.
+ */
+static NO_DISCARD cdd_c_error_t cobol_classify_word_typedef(const char *name,
+                                                            int *out_cat) {
+  static const struct {
+    const char *name;
+    int cat;
+  } k_words[] = {{"size_t", 1},        {"uintptr_t", 1},
+                 {"unsigned long", 2}, {"unsigned long int", 2},
+                 {"ssize_t", 3},       {"ptrdiff_t", 3},
+                 {"intptr_t", 3},      {"long", 4},
+                 {"signed long", 4},   {"long int", 4}};
+  size_t i;
+#ifdef CDD_BUILD_TESTS
+  if (g_ffi_emit_fail_step > 0 && --g_ffi_emit_fail_step == 0)
+    return CDD_C_ERROR_IO;
+#endif
+  *out_cat = 0;
+  if (!name)
+    return CDD_C_SUCCESS;
+  for (i = 0; i < sizeof(k_words) / sizeof(k_words[0]); i++) {
+    if (strcmp(name, k_words[i].name) == 0) {
+      *out_cat = k_words[i].cat;
+      return CDD_C_SUCCESS;
+    }
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
  * @brief Maps an FFI type (ignoring `array_size`) to its native-endian COBOL
  * 2002+ / GnuCOBOL `USAGE` or `PIC X(n)` clause.
  *
@@ -971,10 +1048,45 @@ cobol_map_usage_clause(const cdd_ffi_ir_t *ir, const cdd_ffi_type_t *type,
   }
   case CDD_FFI_KIND_TYPEDEF_REF: {
     const cdd_ffi_ir_node_t *rn = NULL;
-    if (type->ref_name && (strcmp(type->ref_name, "size_t") == 0 ||
-                           strcmp(type->ref_name, "uintptr_t") == 0)) {
+    int wcat = 0;
+    rc = cobol_classify_word_typedef(type->ref_name, &wcat);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    if (wcat == 1) {
+#if defined(_WIN64) || (ULONG_MAX > 0xffffffffUL)
       return cdd_ffi_snprintf_checked(out_clause, clause_cap, "%s",
                                       "USAGE BINARY-DOUBLE UNSIGNED");
+#else
+      return cdd_ffi_snprintf_checked(out_clause, clause_cap, "%s",
+                                      "USAGE BINARY-LONG UNSIGNED");
+#endif
+    }
+    if (wcat == 2) {
+#if ULONG_MAX > 0xffffffffUL
+      return cdd_ffi_snprintf_checked(out_clause, clause_cap, "%s",
+                                      "USAGE BINARY-DOUBLE UNSIGNED");
+#else
+      return cdd_ffi_snprintf_checked(out_clause, clause_cap, "%s",
+                                      "USAGE BINARY-LONG UNSIGNED");
+#endif
+    }
+    if (wcat == 3) {
+#if defined(_WIN64) || (ULONG_MAX > 0xffffffffUL)
+      return cdd_ffi_snprintf_checked(out_clause, clause_cap, "%s",
+                                      "USAGE BINARY-DOUBLE SIGNED");
+#else
+      return cdd_ffi_snprintf_checked(out_clause, clause_cap, "%s",
+                                      "USAGE BINARY-LONG SIGNED");
+#endif
+    }
+    if (wcat == 4) {
+#if ULONG_MAX > 0xffffffffUL
+      return cdd_ffi_snprintf_checked(out_clause, clause_cap, "%s",
+                                      "USAGE BINARY-DOUBLE SIGNED");
+#else
+      return cdd_ffi_snprintf_checked(out_clause, clause_cap, "%s",
+                                      "USAGE BINARY-LONG SIGNED");
+#endif
     }
     rc = cobol_find_type_node(ir, type->ref_name, &rn);
     if (rc != CDD_C_SUCCESS)
@@ -982,6 +1094,14 @@ cobol_map_usage_clause(const cdd_ffi_ir_t *ir, const cdd_ffi_type_t *type,
     if (rn && rn->kind == CDD_FFI_NODE_TYPEDEF) {
       return cobol_map_usage_clause(ir, &rn->return_or_base_type, elem_bytes,
                                     out_clause, clause_cap);
+    }
+    if (rn && rn->kind == CDD_FFI_NODE_ENUM) {
+      return cdd_ffi_snprintf_checked(out_clause, clause_cap, "%s",
+                                      "USAGE BINARY-LONG SIGNED");
+    }
+    if (rn && rn->size_bytes > 0) {
+      return cdd_ffi_snprintf_checked(out_clause, clause_cap, "PIC X(%lu)",
+                                      (unsigned long)rn->size_bytes);
     }
     return cdd_ffi_snprintf_checked(out_clause, clause_cap, "%s",
                                     "USAGE POINTER");
@@ -993,6 +1113,14 @@ cobol_map_usage_clause(const cdd_ffi_ir_t *ir, const cdd_ffi_type_t *type,
     rc = cobol_find_type_node(ir, type->ref_name, &rn);
     if (rc != CDD_C_SUCCESS)
       return rc;
+    if (rn && rn->kind == CDD_FFI_NODE_TYPEDEF) {
+      return cobol_map_usage_clause(ir, &rn->return_or_base_type, elem_bytes,
+                                    out_clause, clause_cap);
+    }
+    if (rn && rn->kind == CDD_FFI_NODE_ENUM) {
+      return cdd_ffi_snprintf_checked(out_clause, clause_cap, "%s",
+                                      "USAGE BINARY-LONG SIGNED");
+    }
     if (rn && rn->size_bytes > 0)
       sz = rn->size_bytes;
     if (sz == 0) {
@@ -1123,12 +1251,13 @@ static NO_DISCARD cdd_c_error_t cobol_check_fn_shim(const cdd_ffi_ir_t *ir,
  * @param[in] ir Layout-annotated FFI IR.
  * @param[in] config Generation configuration.
  * @param[in] cpy_file Copybook filename (`<lib_stem>.cpy`).
+ * @param[in] mod_word Sanitized COBOL module word.
  * @param[in] node_words Parallel array of unique COBOL words for `ir->nodes`.
  * @return CDD_C_SUCCESS on success, or error code on I/O/OOM failure.
  */
 static NO_DISCARD cdd_c_error_t emit_cobol_copybook(
     const cdd_ffi_ir_t *ir, const cdd_generate_bindings_config_t *config,
-    const char *cpy_file, char **node_words) {
+    const char *cpy_file, const char *mod_word, char **node_words) {
   FILE *fp = NULL;
   cobol_scope_t cpy_scope;
   size_t i;
@@ -1138,7 +1267,10 @@ static NO_DISCARD cdd_c_error_t emit_cobol_copybook(
   memset(&cpy_scope, 0, sizeof(cpy_scope));
 
   for (i = 0; i < ir->nodes_count; i++) {
-    if (ir->nodes[i].kind != CDD_FFI_NODE_FUNCTION) {
+    if (ir->nodes[i].kind != CDD_FFI_NODE_FUNCTION &&
+        ir->nodes[i].kind != CDD_FFI_NODE_ENUM &&
+        !(ir->nodes[i].kind == CDD_FFI_NODE_STRUCT &&
+          ir->nodes[i].fields_count == 0)) {
       char tmp_w[COBOL_MAX_WORD_LEN + 1];
       rc = cobol_scope_make_unique(&cpy_scope, node_words[i], NULL, tmp_w,
                                    sizeof(tmp_w));
@@ -1155,9 +1287,13 @@ static NO_DISCARD cdd_c_error_t emit_cobol_copybook(
 
   rc = cdd_ffi_write_fmt(
       fp,
-      "*> Auto-generated COBOL 2002+ / GnuCOBOL ABI Copybook (%s)\n"
+      "      *> @file %.48s\n"
+      "      *> @brief Auto-generated Dual Fixed/Free COBOL ABI Copybook.\n"
+      "      *> @module %.30s\n"
+      "      *> @details Byte-exact C ABI constants, enums, and records.\n"
+      "      *> @record CDD-FFI-ABI-READY Sentinel ABI readiness constant.\n"
       "       01 CDD-FFI-ABI-READY CONSTANT AS 1.\n\n",
-      cpy_file);
+      cpy_file, mod_word);
   if (rc != CDD_C_SUCCESS)
     goto cleanup;
 
@@ -1168,12 +1304,12 @@ static NO_DISCARD cdd_c_error_t emit_cobol_copybook(
       continue;
 
     rc = cdd_ffi_emit_translated_trivia(fp, node->leading_trivia,
-                                        &k_cobol_comment_style);
+                                        &k_cobol_cpy_trivia_style);
     if (rc != CDD_C_SUCCESS)
       goto cleanup;
     if (node->doc) {
-      rc = cdd_ffi_emit_translated_doc(fp, node->doc, "       ",
-                                       &k_cobol_comment_style);
+      rc = cdd_ffi_emit_translated_doc(fp, node->doc, "      ",
+                                       &k_cobol_cpy_comment_style);
       if (rc != CDD_C_SUCCESS)
         goto cleanup;
     }
@@ -1188,15 +1324,27 @@ static NO_DISCARD cdd_c_error_t emit_cobol_copybook(
 
       if (node->inferred_type == CDD_FFI_MACRO_TYPE_INT) {
         char lit[96];
+        char head_b[64];
+        char tail_b[128];
         rc = cobol_normalize_int_literal(raw_val, 1, lit, sizeof(lit));
         if (rc != CDD_C_SUCCESS)
           goto cleanup;
-        rc = cdd_ffi_write_fmt(fp, "       01 %s CONSTANT AS %s.\n\n",
-                               node_words[i], lit);
+        rc = cdd_ffi_snprintf_checked(head_b, sizeof(head_b), "       01 %s",
+                                      node_words[i]);
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup;
+        rc = cdd_ffi_snprintf_checked(tail_b, sizeof(tail_b), "CONSTANT AS %s",
+                                      lit);
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup;
+        rc = emit_cobol_cpy_decl(fp, "record", node_words[i], head_b, tail_b,
+                                 "          ", 1);
         if (rc != CDD_C_SUCCESS)
           goto cleanup;
       } else if (node->inferred_type == CDD_FFI_MACRO_TYPE_FLOAT) {
         char flit[96];
+        char head_b[64];
+        char tail_b[128];
         size_t fi;
         size_t fpos = 0;
         for (fi = 0; raw_val[fi] != '\0' && fpos + 1 < sizeof(flit); fi++) {
@@ -1214,32 +1362,52 @@ static NO_DISCARD cdd_c_error_t emit_cobol_copybook(
           if (rc != CDD_C_SUCCESS)
             goto cleanup;
         }
-        rc = cdd_ffi_write_fmt(fp, "       01 %s CONSTANT AS %s.\n\n",
-                               node_words[i], flit);
+        rc = cdd_ffi_snprintf_checked(head_b, sizeof(head_b), "       01 %s",
+                                      node_words[i]);
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup;
+        rc = cdd_ffi_snprintf_checked(tail_b, sizeof(tail_b), "CONSTANT AS %s",
+                                      flit);
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup;
+        rc = emit_cobol_cpy_decl(fp, "record", node_words[i], head_b, tail_b,
+                                 "          ", 1);
         if (rc != CDD_C_SUCCESS)
           goto cleanup;
       } else if (node->inferred_type == CDD_FFI_MACRO_TYPE_STRING) {
-        rc = cdd_ffi_write_fmt(fp,
-                               raw_val[0] == '"'
-                                   ? "       01 %s CONSTANT AS %s.\n\n"
-                                   : "       01 %s CONSTANT AS \"%s\".\n\n",
-                               node_words[i], raw_val);
+        char head_b[64];
+        char tail_b[256];
+        rc = cdd_ffi_snprintf_checked(head_b, sizeof(head_b), "       01 %s",
+                                      node_words[i]);
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup;
+        rc = cdd_ffi_snprintf_checked(
+            tail_b, sizeof(tail_b),
+            raw_val[0] == '"' ? "CONSTANT AS %.40s" : "CONSTANT AS \"%.38s\"",
+            raw_val);
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup;
+        rc = emit_cobol_cpy_decl(fp, "record", node_words[i], head_b, tail_b,
+                                 "          ", 1);
         if (rc != CDD_C_SUCCESS)
           goto cleanup;
       }
     } else if (node->kind == CDD_FFI_NODE_ENUM) {
       char item_word[COBOL_MAX_WORD_LEN + 1];
       char raw_item[96];
+      char item_head[64];
 
       for (j = 0; j < node->variants_count; j++) {
         const cdd_ffi_enum_variant_t *var = &node->variants[j];
         char v_word[COBOL_MAX_WORD_LEN + 1];
         char v_const[96];
+        char head_b[64];
+        char tail_b[128];
         const char *v_src;
 
         if (var->doc) {
-          rc = cdd_ffi_emit_translated_doc(fp, var->doc, "       ",
-                                           &k_cobol_comment_style);
+          rc = cdd_ffi_emit_translated_doc(fp, var->doc, "      ",
+                                           &k_cobol_cpy_comment_style);
           if (rc != CDD_C_SUCCESS)
             goto cleanup;
         }
@@ -1262,8 +1430,16 @@ static NO_DISCARD cdd_c_error_t emit_cobol_copybook(
             goto cleanup;
         }
 
-        rc = cdd_ffi_write_fmt(fp, "       01 %s CONSTANT AS %s.\n", v_word,
-                               v_const);
+        rc = cdd_ffi_snprintf_checked(head_b, sizeof(head_b), "       01 %s",
+                                      v_word);
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup;
+        rc = cdd_ffi_snprintf_checked(tail_b, sizeof(tail_b), "CONSTANT AS %s",
+                                      v_const);
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup;
+        rc = emit_cobol_cpy_decl(fp, "record", v_word, head_b, tail_b,
+                                 "          ", 0);
         if (rc != CDD_C_SUCCESS)
           goto cleanup;
       }
@@ -1277,8 +1453,12 @@ static NO_DISCARD cdd_c_error_t emit_cobol_copybook(
       if (rc != CDD_C_SUCCESS)
         goto cleanup;
 
-      rc = cdd_ffi_write_fmt(fp, "       01 %s USAGE BINARY-LONG SIGNED.\n",
-                             item_word);
+      rc = cdd_ffi_snprintf_checked(item_head, sizeof(item_head),
+                                    "       01 %s", item_word);
+      if (rc != CDD_C_SUCCESS)
+        goto cleanup;
+      rc = emit_cobol_cpy_decl(fp, "record", item_word, item_head,
+                               "USAGE BINARY-LONG SIGNED", "          ", 0);
       if (rc != CDD_C_SUCCESS)
         goto cleanup;
 
@@ -1286,6 +1466,8 @@ static NO_DISCARD cdd_c_error_t emit_cobol_copybook(
         const cdd_ffi_enum_variant_t *var = &node->variants[j];
         char cond_word[COBOL_MAX_WORD_LEN + 1];
         char v_dec[96];
+        char head_b[64];
+        char tail_b[128];
         const char *v_src;
 
         rc = cobol_scope_make_unique(&cpy_scope, var->name, "IS-", cond_word,
@@ -1307,8 +1489,16 @@ static NO_DISCARD cdd_c_error_t emit_cobol_copybook(
             goto cleanup;
         }
 
-        rc = cdd_ffi_write_fmt(fp, "          88 %s VALUE %s.\n", cond_word,
-                               v_dec);
+        rc = cdd_ffi_snprintf_checked(head_b, sizeof(head_b), "          88 %s",
+                                      cond_word);
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup;
+        rc =
+            cdd_ffi_snprintf_checked(tail_b, sizeof(tail_b), "VALUE %s", v_dec);
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup;
+        rc = emit_cobol_cpy_decl(fp, "field", cond_word, head_b, tail_b,
+                                 "             ", 0);
         if (rc != CDD_C_SUCCESS)
           goto cleanup;
       }
@@ -1319,6 +1509,7 @@ static NO_DISCARD cdd_c_error_t emit_cobol_copybook(
       if (node->fields_count == 0) {
         char h_word[COBOL_MAX_WORD_LEN + 1];
         char raw_h[96];
+        char head_b[64];
         rc = cdd_ffi_snprintf_checked(raw_h, sizeof(raw_h), "%s-HANDLE",
                                       node_words[i]);
         if (rc != CDD_C_SUCCESS)
@@ -1327,39 +1518,50 @@ static NO_DISCARD cdd_c_error_t emit_cobol_copybook(
                                      sizeof(h_word));
         if (rc != CDD_C_SUCCESS)
           goto cleanup;
-        rc = cdd_ffi_write_fmt(fp, "       01 %s USAGE POINTER.\n\n", h_word);
+        rc = cdd_ffi_snprintf_checked(head_b, sizeof(head_b), "       01 %s",
+                                      h_word);
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup;
+        rc = emit_cobol_cpy_decl(fp, "record", h_word, head_b, "USAGE POINTER",
+                                 "          ", 1);
         if (rc != CDD_C_SUCCESS)
           goto cleanup;
       } else {
         cobol_scope_t fld_scope;
         memset(&fld_scope, 0, sizeof(fld_scope));
 
-        rc = cdd_ffi_write_fmt(fp, "       01 %s.\n", node_words[i]);
+        rc = cdd_ffi_write_fmt(fp,
+                               "      *> @record %.30s C ABI struct.\n"
+                               "       01 %s.\n",
+                               node_words[i], node_words[i]);
         if (rc != CDD_C_SUCCESS)
           goto cleanup_fld_scope;
         for (j = 0; j < node->fields_count; j++) {
           const cdd_ffi_field_t *fld = &node->fields[j];
           char f_word[COBOL_MAX_WORD_LEN + 1];
           char usage_str[128];
-          char occurs_str[64];
+          char head_b[64];
+          char tail_b[192];
           size_t elem_sz;
 
           if (fld->doc) {
-            rc = cdd_ffi_emit_translated_doc(fp, fld->doc, "          ",
-                                             &k_cobol_comment_style);
+            rc = cdd_ffi_emit_translated_doc(fp, fld->doc, "      ",
+                                             &k_cobol_cpy_comment_style);
             if (rc != CDD_C_SUCCESS)
               goto cleanup_fld_scope;
           }
           if (fld->pad_before_bytes > 0) {
-            rc = cdd_ffi_write_fmt(fp, "          05 FILLER PIC X(%lu).\n",
-                                   (unsigned long)fld->pad_before_bytes);
+            rc = cdd_ffi_write_fmt(
+                fp,
+                "      *> @field FILLER Explicit C ABI alignment padding.\n"
+                "          05 FILLER PIC X(%lu).\n",
+                (unsigned long)fld->pad_before_bytes);
             if (rc != CDD_C_SUCCESS)
               goto cleanup_fld_scope;
           }
           if (fld->bitfield_width > 0 && fld->size_bytes == 0) {
             rc = cdd_ffi_write_fmt(
-                fp,
-                "          *> Packed bitfield %s (%d bits) shares storage\n",
+                fp, "      *> | Bitfield %.24s (%d bits) shares storage\n",
                 fld->name ? fld->name : "bf", fld->bitfield_width);
             if (rc != CDD_C_SUCCESS)
               goto cleanup_fld_scope;
@@ -1379,24 +1581,34 @@ static NO_DISCARD cdd_c_error_t emit_cobol_copybook(
           if (rc != CDD_C_SUCCESS)
             goto cleanup_fld_scope;
 
+          rc = cdd_ffi_snprintf_checked(head_b, sizeof(head_b),
+                                        "          05 %s", f_word);
+          if (rc != CDD_C_SUCCESS)
+            goto cleanup_fld_scope;
           if (fld->type.array_size > 0) {
-            rc = cdd_ffi_snprintf_checked(occurs_str, sizeof(occurs_str),
-                                          " OCCURS %ld TIMES",
-                                          fld->type.array_size);
+            rc = cdd_ffi_snprintf_checked(tail_b, sizeof(tail_b),
+                                          "OCCURS %ld TIMES %s",
+                                          fld->type.array_size, usage_str);
             if (rc != CDD_C_SUCCESS)
               goto cleanup_fld_scope;
           } else {
-            occurs_str[0] = '\0';
+            rc = cdd_ffi_snprintf_checked(tail_b, sizeof(tail_b), "%s",
+                                          usage_str);
+            if (rc != CDD_C_SUCCESS)
+              goto cleanup_fld_scope;
           }
 
-          rc = cdd_ffi_write_fmt(fp, "          05 %s%s %s.\n", f_word,
-                                 occurs_str, usage_str);
+          rc = emit_cobol_cpy_decl(fp, "field", f_word, head_b, tail_b,
+                                   "             ", 0);
           if (rc != CDD_C_SUCCESS)
             goto cleanup_fld_scope;
         }
         if (node->trailing_pad_bytes > 0) {
-          rc = cdd_ffi_write_fmt(fp, "          05 FILLER PIC X(%lu).\n",
-                                 (unsigned long)node->trailing_pad_bytes);
+          rc = cdd_ffi_write_fmt(
+              fp,
+              "      *> @field FILLER Explicit C ABI trailing padding.\n"
+              "          05 FILLER PIC X(%lu).\n",
+              (unsigned long)node->trailing_pad_bytes);
           if (rc != CDD_C_SUCCESS)
             goto cleanup_fld_scope;
         }
@@ -1405,10 +1617,9 @@ static NO_DISCARD cdd_c_error_t emit_cobol_copybook(
           goto cleanup_fld_scope;
 
       cleanup_fld_scope: {
-        cdd_c_error_t sf = cobol_scope_free(&fld_scope);
+        rc = cdd_c_keep_err(rc, cobol_scope_free(&fld_scope));
         if (rc != CDD_C_SUCCESS)
           goto cleanup;
-        rc = sf;
       }
       }
     } else if (node->kind == CDD_FFI_NODE_UNION) {
@@ -1427,9 +1638,12 @@ static NO_DISCARD cdd_c_error_t emit_cobol_copybook(
       if (rc != CDD_C_SUCCESS)
         goto cleanup_var_scope;
       rc = cdd_ffi_write_fmt(fp,
+                             "      *> @record %.30s C ABI union.\n"
                              "       01 %s.\n"
+                             "      *> @field %.30s Raw union byte storage.\n"
                              "          05 %s PIC X(%lu).\n",
-                             node_words[i], raw_word, (unsigned long)u_size);
+                             node_words[i], node_words[i], raw_word, raw_word,
+                             (unsigned long)u_size);
       if (rc != CDD_C_SUCCESS)
         goto cleanup_var_scope;
       for (j = 0; j < node->fields_count; j++) {
@@ -1438,7 +1652,10 @@ static NO_DISCARD cdd_c_error_t emit_cobol_copybook(
         char val_word[COBOL_MAX_WORD_LEN + 1];
         char val_raw[96];
         char usage_str[128];
-        char occurs_str[64];
+        char rdef_head[64];
+        char rdef_tail[64];
+        char val_head[64];
+        char val_tail[192];
         size_t elem_sz;
         size_t rem_pad;
 
@@ -1462,21 +1679,37 @@ static NO_DISCARD cdd_c_error_t emit_cobol_copybook(
         if (rc != CDD_C_SUCCESS)
           goto cleanup_var_scope;
 
+        rc = cdd_ffi_snprintf_checked(rdef_head, sizeof(rdef_head),
+                                      "          05 %s", v_word);
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup_var_scope;
+        rc = cdd_ffi_snprintf_checked(rdef_tail, sizeof(rdef_tail),
+                                      "REDEFINES %s", raw_word);
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup_var_scope;
+        rc = emit_cobol_cpy_decl(fp, "field", v_word, rdef_head, rdef_tail,
+                                 "             ", 0);
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup_var_scope;
+
+        rc = cdd_ffi_snprintf_checked(val_head, sizeof(val_head),
+                                      "             10 %s", val_word);
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup_var_scope;
         if (fld->type.array_size > 0) {
-          rc = cdd_ffi_snprintf_checked(occurs_str, sizeof(occurs_str),
-                                        " OCCURS %ld TIMES",
-                                        fld->type.array_size);
+          rc = cdd_ffi_snprintf_checked(val_tail, sizeof(val_tail),
+                                        "OCCURS %ld TIMES %s",
+                                        fld->type.array_size, usage_str);
           if (rc != CDD_C_SUCCESS)
             goto cleanup_var_scope;
         } else {
-          occurs_str[0] = '\0';
+          rc = cdd_ffi_snprintf_checked(val_tail, sizeof(val_tail), "%s",
+                                        usage_str);
+          if (rc != CDD_C_SUCCESS)
+            goto cleanup_var_scope;
         }
-
-        rc = cdd_ffi_write_fmt(fp,
-                               "          05 %s REDEFINES %s.\n"
-                               "             10 %s%s %s.\n",
-                               v_word, raw_word, val_word, occurs_str,
-                               usage_str);
+        rc = emit_cobol_cpy_decl(fp, "field", val_word, val_head, val_tail,
+                                 "                ", 0);
         if (rc != CDD_C_SUCCESS)
           goto cleanup_var_scope;
 
@@ -1484,8 +1717,11 @@ static NO_DISCARD cdd_c_error_t emit_cobol_copybook(
                       ? (u_size - fld->size_bytes)
                       : fld->union_tail_pad_bytes;
         if (rem_pad > 0) {
-          rc = cdd_ffi_write_fmt(fp, "             10 FILLER PIC X(%lu).\n",
-                                 (unsigned long)rem_pad);
+          rc = cdd_ffi_write_fmt(
+              fp,
+              "      *> @field FILLER Explicit C ABI union padding.\n"
+              "             10 FILLER PIC X(%lu).\n",
+              (unsigned long)rem_pad);
           if (rc != CDD_C_SUCCESS)
             goto cleanup_var_scope;
         }
@@ -1495,21 +1731,25 @@ static NO_DISCARD cdd_c_error_t emit_cobol_copybook(
         goto cleanup_var_scope;
 
     cleanup_var_scope: {
-      cdd_c_error_t sf = cobol_scope_free(&var_scope);
+      rc = cdd_c_keep_err(rc, cobol_scope_free(&var_scope));
       if (rc != CDD_C_SUCCESS)
         goto cleanup;
-      rc = sf;
     }
     } else {
       /* CDD_FFI_NODE_TYPEDEF */
       char usage_str[128];
+      char head_b[64];
       rc = cobol_map_usage_clause(ir, &node->return_or_base_type,
                                   node->size_bytes, usage_str,
                                   sizeof(usage_str));
       if (rc != CDD_C_SUCCESS)
         goto cleanup;
-      rc = cdd_ffi_write_fmt(fp, "       01 %s %s.\n\n", node_words[i],
-                             usage_str);
+      rc = cdd_ffi_snprintf_checked(head_b, sizeof(head_b), "       01 %s",
+                                    node_words[i]);
+      if (rc != CDD_C_SUCCESS)
+        goto cleanup;
+      rc = emit_cobol_cpy_decl(fp, "record", node_words[i], head_b, usage_str,
+                               "          ", 1);
       if (rc != CDD_C_SUCCESS)
         goto cleanup;
     }
@@ -1537,8 +1777,7 @@ cobol_is_const_cstr_param(const cdd_ffi_field_t *fld, int *out_is_cstr) {
     return CDD_C_ERROR_IO;
 #endif
   *out_is_cstr =
-      (fld->type.pointer_depth == 1 && fld->type.array_size <= 0 &&
-       fld->type.kind == CDD_FFI_KIND_INT8 &&
+      (fld->type.pointer_depth == 1 && fld->type.kind == CDD_FFI_KIND_INT8 &&
        (fld->type.is_const || fld->intent == CDD_FFI_INTENT_IN) &&
        fld->intent != CDD_FFI_INTENT_OUT && fld->intent != CDD_FFI_INTENT_INOUT)
           ? 1
@@ -1551,7 +1790,7 @@ cobol_is_const_cstr_param(const cdd_ffi_field_t *fld, int *out_is_cstr) {
  * mode (`BY VALUE` vs `BY REFERENCE`) for a function parameter.
  *
  * @param[in] ir Enclosing FFI IR.
- * @param[in] fld Function parameter field.
+ * @param[in] raw_fld Function parameter field.
  * @param[out] out_lk_clause Linkage item clause (e.g. `PIC X(256)` or `USAGE
  * BINARY-LONG SIGNED`).
  * @param[in] lk_cap Capacity of `out_lk_clause`.
@@ -1561,8 +1800,10 @@ cobol_is_const_cstr_param(const cdd_ffi_field_t *fld, int *out_is_cstr) {
  * @return CDD_C_SUCCESS on success, or error code on truncation.
  */
 static NO_DISCARD cdd_c_error_t cobol_classify_param(
-    const cdd_ffi_ir_t *ir, const cdd_ffi_field_t *fld, char *out_lk_clause,
+    const cdd_ffi_ir_t *ir, const cdd_ffi_field_t *raw_fld, char *out_lk_clause,
     size_t lk_cap, int *out_by_ref, int *out_is_cstr) {
+  cdd_ffi_field_t eff_fld = *raw_fld;
+  const cdd_ffi_field_t *fld = &eff_fld;
   int byval_rec = 0;
   const cdd_ffi_ir_node_t *rec_node = NULL;
   cdd_c_error_t rc;
@@ -1570,26 +1811,18 @@ static NO_DISCARD cdd_c_error_t cobol_classify_param(
   *out_by_ref = 0;
   *out_is_cstr = 0;
 
+  /* ISO C89 §6.7.1 parameter array-to-pointer decay */
+  if (eff_fld.type.array_size > 0) {
+    eff_fld.type.pointer_depth++;
+    eff_fld.type.array_size = 0;
+  }
+
   rc = cobol_is_const_cstr_param(fld, out_is_cstr);
   if (rc != CDD_C_SUCCESS)
     return rc;
   if (*out_is_cstr) {
     *out_by_ref = 1;
     return cdd_ffi_snprintf_checked(out_lk_clause, lk_cap, "%s", "PIC X(256)");
-  }
-
-  /* Fixed-size array parameter: passed BY REFERENCE */
-  if (fld->type.array_size > 0 && fld->type.pointer_depth == 0) {
-    char elem_clause[128];
-    size_t elem_sz = fld->size_bytes / (size_t)fld->type.array_size;
-    *out_by_ref = 1;
-    rc = cobol_map_usage_clause(ir, &fld->type, elem_sz, elem_clause,
-                                sizeof(elem_clause));
-    if (rc != CDD_C_SUCCESS)
-      return rc;
-    return cdd_ffi_snprintf_checked(out_lk_clause, lk_cap,
-                                    "OCCURS %ld TIMES %s", fld->type.array_size,
-                                    elem_clause);
   }
 
   /* Struct or union passed by value in C -> routed via C89 shim BY REFERENCE */
@@ -1600,6 +1833,14 @@ static NO_DISCARD cdd_c_error_t cobol_classify_param(
     *out_by_ref = 1;
     return cdd_ffi_snprintf_checked(out_lk_clause, lk_cap, "PIC X(%lu)",
                                     (unsigned long)rec_node->size_bytes);
+  }
+
+  /* Double-or-deeper pointer parameter (`T **out`) -> address of pointer BY
+   * REFERENCE */
+  if (fld->type.pointer_depth >= 2) {
+    *out_by_ref = 1;
+    return cdd_ffi_snprintf_checked(out_lk_clause, lk_cap, "%s",
+                                    "USAGE POINTER");
   }
 
   /* Single-indirection typed `[out]` / `[inout]` / `const T *` pointer ->
@@ -1619,12 +1860,49 @@ static NO_DISCARD cdd_c_error_t cobol_classify_param(
       rc = cobol_find_type_node(ir, deref.ref_name, &rn);
       if (rc != CDD_C_SUCCESS)
         return rc;
+      if (rn && rn->kind == CDD_FFI_NODE_ENUM) {
+        *out_by_ref = 1;
+        return cdd_ffi_snprintf_checked(out_lk_clause, lk_cap, "%s",
+                                        "USAGE BINARY-LONG SIGNED");
+      }
+      if (rn && rn->kind == CDD_FFI_NODE_TYPEDEF &&
+          rn->return_or_base_type.kind != CDD_FFI_KIND_FUNCTION_PTR &&
+          rn->return_or_base_type.pointer_depth == 0) {
+        *out_by_ref = 1;
+        return cobol_map_usage_clause(ir, &rn->return_or_base_type,
+                                      rn->size_bytes, out_lk_clause, lk_cap);
+      }
       if (rn && rn->size_bytes > 0) {
         *out_by_ref = 1;
         return cdd_ffi_snprintf_checked(out_lk_clause, lk_cap, "PIC X(%lu)",
                                         (unsigned long)rn->size_bytes);
       }
-    } else if (deref.kind != CDD_FFI_KIND_TYPEDEF_REF) {
+    } else if (deref.kind == CDD_FFI_KIND_TYPEDEF_REF) {
+      int wcat = 0;
+      rc = cobol_classify_word_typedef(deref.ref_name, &wcat);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      if (wcat != 0) {
+        *out_by_ref = 1;
+        return cobol_map_usage_clause(ir, &deref, sizeof(long), out_lk_clause,
+                                      lk_cap);
+      }
+      rc = cobol_find_type_node(ir, deref.ref_name, &rn);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      if (rn && rn->kind == CDD_FFI_NODE_ENUM) {
+        *out_by_ref = 1;
+        return cdd_ffi_snprintf_checked(out_lk_clause, lk_cap, "%s",
+                                        "USAGE BINARY-LONG SIGNED");
+      }
+      if (rn && rn->kind == CDD_FFI_NODE_TYPEDEF &&
+          rn->return_or_base_type.kind != CDD_FFI_KIND_FUNCTION_PTR &&
+          rn->return_or_base_type.pointer_depth == 0) {
+        *out_by_ref = 1;
+        return cobol_map_usage_clause(ir, &rn->return_or_base_type,
+                                      rn->size_bytes, out_lk_clause, lk_cap);
+      }
+    } else {
       *out_by_ref = 1;
       return cobol_map_usage_clause(ir, &deref, 0, out_lk_clause, lk_cap);
     }
@@ -1759,15 +2037,44 @@ cobol_format_c89_decl(const cdd_ffi_ir_t *ir, const cdd_ffi_type_t *type,
     }
     break;
   }
-  case CDD_FFI_KIND_TYPEDEF_REF:
-    if (type->ref_name && strcmp(type->ref_name, "size_t") == 0) {
+  case CDD_FFI_KIND_TYPEDEF_REF: {
+    const cdd_ffi_ir_node_t *rn = NULL;
+    int wcat = 0;
+    rc = cobol_classify_word_typedef(type->ref_name, &wcat);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    if (wcat == 1) {
       base_c = "size_t";
+      break;
+    }
+    if (wcat == 2) {
+      base_c = "unsigned long";
+      break;
+    }
+    if (wcat == 3) {
+      base_c = "ptrdiff_t";
+      break;
+    }
+    if (wcat == 4) {
+      base_c = "long";
+      break;
+    }
+    rc = cobol_find_type_node(ir, type->ref_name, &rn);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    if (rn && rn->kind == CDD_FFI_NODE_ENUM) {
+      base_c = "int";
+    } else if (rn && rn->kind == CDD_FFI_NODE_TYPEDEF && eff_ptrs == 0 &&
+               type->array_size <= 0) {
+      return cobol_format_c89_decl(ir, &rn->return_or_base_type, var_name,
+                                   out_decl, decl_cap);
     } else {
       base_c = "void";
       if (eff_ptrs == 0)
         eff_ptrs = 1;
     }
     break;
+  }
   case CDD_FFI_KIND_OPAQUE_PTR:
   default:
     base_c = "void";
@@ -1829,7 +2136,8 @@ static NO_DISCARD cdd_c_error_t emit_cobol_subprograms(
   rc = cdd_ffi_write_fmt(
       fp,
       ">>SOURCE FORMAT IS FREE\n"
-      "*> Auto-generated COBOL FFI wrapper subprograms (%s)\n\n",
+      "*> @file %s\n"
+      "*> @brief Auto-generated COBOL FFI wrapper subprograms.\n\n",
       cbl_file);
   if (rc != CDD_C_SUCCESS)
     goto cleanup;
@@ -1886,13 +2194,16 @@ static NO_DISCARD cdd_c_error_t emit_cobol_subprograms(
     has_ret_slot = !(fn->return_or_base_type.kind == CDD_FFI_KIND_VOID &&
                      fn->return_or_base_type.pointer_depth == 0);
 
-    rc = cdd_ffi_write_fmt(fp,
-                           "IDENTIFICATION DIVISION.\n"
-                           "PROGRAM-ID. %s.\n"
-                           "DATA DIVISION.\n"
-                           "WORKING-STORAGE SECTION.\n"
-                           "COPY \"%s\".\n",
-                           prog_id, cpy_file);
+    rc = cdd_ffi_write_fmt(
+        fp,
+        "*> @module %s\n"
+        "*> @details Auto-generated COBOL FFI wrapper for C symbol %s.\n"
+        "IDENTIFICATION DIVISION.\n"
+        "PROGRAM-ID. %s.\n"
+        "DATA DIVISION.\n"
+        "WORKING-STORAGE SECTION.\n"
+        "COPY \"%s\".\n",
+        prog_id, c_sym, prog_id, cpy_file);
     if (rc != CDD_C_SUCCESS)
       goto cleanup;
 
@@ -1905,20 +2216,27 @@ static NO_DISCARD cdd_c_error_t emit_cobol_subprograms(
       if (rc != CDD_C_SUCCESS)
         goto cleanup;
       if (is_cstr) {
-        rc = cdd_ffi_write_fmt(fp, "01 WS-C-STR-%lu PIC X(257).\n",
-                               (unsigned long)j);
+        rc = cdd_ffi_write_fmt(
+            fp,
+            "*> @record WS-C-STR-%lu Null-terminated C string buffer.\n"
+            "01 WS-C-STR-%lu PIC X(257).\n",
+            (unsigned long)j, (unsigned long)j);
         if (rc != CDD_C_SUCCESS)
           goto cleanup;
       }
     }
     if (fn->is_variadic) {
-      rc = cdd_ffi_write_str(fp, "01 WS-C-VAR-STR PIC X(257).\n");
+      rc = cdd_ffi_write_str(
+          fp,
+          "*> @record WS-C-VAR-STR Null-terminated variadic C string buffer.\n"
+          "01 WS-C-VAR-STR PIC X(257).\n");
       if (rc != CDD_C_SUCCESS)
         goto cleanup;
     }
     if (cstr_ret) {
       rc = cdd_ffi_write_str(
-          fp, "01 WS-RET-LEN USAGE BINARY-LONG UNSIGNED VALUE 256.\n");
+          fp, "*> @record WS-RET-LEN Return string capacity in bytes.\n"
+              "01 WS-RET-LEN USAGE BINARY-LONG UNSIGNED VALUE 256.\n");
       if (rc != CDD_C_SUCCESS)
         goto cleanup;
     }
@@ -1937,21 +2255,28 @@ static NO_DISCARD cdd_c_error_t emit_cobol_subprograms(
                                   &by_ref, &is_cstr);
         if (rc != CDD_C_SUCCESS)
           goto cleanup;
-        rc = cdd_ffi_write_fmt(fp, "01 LS-ARG-%lu %s.\n", (unsigned long)j,
-                               lk_c);
+        rc = cdd_ffi_write_fmt(
+            fp,
+            "*> @record LS-ARG-%lu FFI linkage parameter %lu.\n"
+            "01 LS-ARG-%lu %s.\n",
+            (unsigned long)j, (unsigned long)j, (unsigned long)j, lk_c);
         if (rc != CDD_C_SUCCESS)
           goto cleanup;
       }
 
       if (fn->is_variadic) {
-        rc = cdd_ffi_write_str(fp, "01 LS-VAR-TAIL PIC X(256).\n");
+        rc = cdd_ffi_write_str(
+            fp, "*> @record LS-VAR-TAIL Variadic string linkage parameter.\n"
+                "01 LS-VAR-TAIL PIC X(256).\n");
         if (rc != CDD_C_SUCCESS)
           goto cleanup;
       }
 
       if (has_ret_slot) {
         if (cstr_ret) {
-          rc = cdd_ffi_write_str(fp, "01 LS-RET PIC X(256).\n");
+          rc = cdd_ffi_write_str(
+              fp, "*> @record LS-RET FFI C string return buffer.\n"
+                  "01 LS-RET PIC X(256).\n");
           if (rc != CDD_C_SUCCESS)
             goto cleanup;
         } else if (rec_ret) {
@@ -1960,8 +2285,11 @@ static NO_DISCARD cdd_c_error_t emit_cobol_subprograms(
                                      &rn);
           if (rc != CDD_C_SUCCESS)
             goto cleanup;
-          rc = cdd_ffi_write_fmt(fp, "01 LS-RET PIC X(%lu).\n",
-                                 (unsigned long)rn->size_bytes);
+          rc = cdd_ffi_write_fmt(
+              fp,
+              "*> @record LS-RET FFI by-value record return slot.\n"
+              "01 LS-RET PIC X(%lu).\n",
+              (unsigned long)rn->size_bytes);
           if (rc != CDD_C_SUCCESS)
             goto cleanup;
         } else {
@@ -1971,15 +2299,42 @@ static NO_DISCARD cdd_c_error_t emit_cobol_subprograms(
                                       sizeof(ret_clause));
           if (rc != CDD_C_SUCCESS)
             goto cleanup;
-          rc = cdd_ffi_write_fmt(fp, "01 LS-RET %s.\n", ret_clause);
+          rc = cdd_ffi_write_fmt(fp,
+                                 "*> @record LS-RET FFI scalar return slot.\n"
+                                 "01 LS-RET %s.\n",
+                                 ret_clause);
           if (rc != CDD_C_SUCCESS)
             goto cleanup;
         }
       }
     }
 
-    /* PROCEDURE DIVISION header */
-    rc = cdd_ffi_write_str(fp, "PROCEDURE DIVISION");
+    /* Structured @subprogram, @param, @return, and @errors docblock */
+    rc = cdd_ffi_write_fmt(fp, "*> @subprogram %s Invoke C symbol %s.\n",
+                           prog_id, call_target);
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup;
+    for (j = 0; j < fn->fields_count; j++) {
+      rc = cdd_ffi_write_fmt(fp, "*> @param LS-ARG-%lu Linkage argument %lu.\n",
+                             (unsigned long)j, (unsigned long)j);
+      if (rc != CDD_C_SUCCESS)
+        goto cleanup;
+    }
+    if (fn->is_variadic) {
+      rc = cdd_ffi_write_str(fp,
+                             "*> @param LS-VAR-TAIL Variadic string tail.\n");
+      if (rc != CDD_C_SUCCESS)
+        goto cleanup;
+    }
+    if (has_ret_slot) {
+      rc = cdd_ffi_write_str(fp, "*> @param LS-RET Output return slot.\n");
+      if (rc != CDD_C_SUCCESS)
+        goto cleanup;
+    }
+    rc = cdd_ffi_write_str(
+        fp, "*> @return Populates LS-RET when non-void and executes GOBACK.\n"
+            "*> @errors Propagates C status via LS-RET; zero STOP RUN.\n"
+            "PROCEDURE DIVISION");
     if (rc != CDD_C_SUCCESS)
       goto cleanup;
     if (fn->fields_count > 0 || fn->is_variadic || has_ret_slot) {
@@ -2002,7 +2357,10 @@ static NO_DISCARD cdd_c_error_t emit_cobol_subprograms(
           goto cleanup;
       }
     }
-    rc = cdd_ffi_write_str(fp, ".\n");
+    rc = cdd_ffi_write_str(
+        fp, ".\n"
+            "*> @paragraph MAIN-ENTRY Marshal arguments and invoke C target.\n"
+            "MAIN-ENTRY.\n");
     if (rc != CDD_C_SUCCESS)
       goto cleanup;
 
@@ -2115,16 +2473,24 @@ static NO_DISCARD cdd_c_error_t emit_cobol_subprograms(
                                  sizeof(stub_prog));
     if (rc != CDD_C_SUCCESS)
       goto cleanup;
-    rc = cdd_ffi_write_fmt(fp,
-                           "IDENTIFICATION DIVISION.\n"
-                           "PROGRAM-ID. %s.\n"
-                           "DATA DIVISION.\n"
-                           "WORKING-STORAGE SECTION.\n"
-                           "COPY \"%s\".\n"
-                           "PROCEDURE DIVISION.\n"
-                           "    GOBACK.\n"
-                           "END PROGRAM %s.\n",
-                           stub_prog, cpy_file, stub_prog);
+    rc = cdd_ffi_write_fmt(
+        fp,
+        "*> @module %s\n"
+        "*> @details Auto-generated empty COBOL FFI stub module.\n"
+        "IDENTIFICATION DIVISION.\n"
+        "PROGRAM-ID. %s.\n"
+        "DATA DIVISION.\n"
+        "WORKING-STORAGE SECTION.\n"
+        "COPY \"%s\".\n"
+        "*> @subprogram %s No-op FFI stub entry point.\n"
+        "*> @return Returns control immediately via GOBACK.\n"
+        "*> @errors None.\n"
+        "PROCEDURE DIVISION.\n"
+        "*> @paragraph MAIN-ENTRY Return immediately.\n"
+        "MAIN-ENTRY.\n"
+        "    GOBACK.\n"
+        "END PROGRAM %s.\n",
+        stub_prog, stub_prog, cpy_file, stub_prog, stub_prog);
     if (rc != CDD_C_SUCCESS)
       goto cleanup;
   }
@@ -2192,6 +2558,8 @@ static NO_DISCARD cdd_c_error_t emit_cobol_c89_shim(
       "/**\n"
       " * @file %s\n"
       " * @brief Strict ISO C89 COBOL ABI shim declarations.\n"
+      " * @defgroup cobol_shim_%s COBOL C89 ABI Shims\n"
+      " * @{\n"
       " */\n"
       "#ifndef %s\n"
       "#define %s\n\n"
@@ -2203,23 +2571,49 @@ static NO_DISCARD cdd_c_error_t emit_cobol_c89_shim(
       "#include <stddef.h>\n"
       "/* clang-"
       "format on */\n\n",
-      hdr_name, guard, guard);
+      hdr_name, lib_stem, guard, guard);
   if (rc != CDD_C_SUCCESS)
     goto cleanup;
 
   rc = cdd_ffi_write_str(
-      fh, "#if defined(_MSC_VER)\n"
-          "typedef __int64 cdd_cob_i64;\n"
-          "typedef unsigned __int64 cdd_cob_u64;\n"
-          "#elif defined(__GNUC__) || defined(__clang__)\n"
-          "__extension__ typedef long long cdd_cob_i64;\n"
-          "__extension__ typedef unsigned long long cdd_cob_u64;\n"
-          "#else\n"
-          "typedef long cdd_cob_i64;\n"
-          "typedef unsigned long cdd_cob_u64;\n"
-          "#endif\n\n"
-          "int cdd_cobol_str_to_pic_x(const char *c_str, char *cob_buf,\n"
-          "                           unsigned int cob_len);\n\n");
+      fh,
+      "#if defined(_MSC_VER)\n"
+      "/** @brief Portable 64-bit signed integer for COBOL ABI shims. */\n"
+      "typedef __int64 cdd_cob_i64;\n"
+      "/** @brief Portable 64-bit unsigned integer for COBOL ABI shims. */\n"
+      "typedef unsigned __int64 cdd_cob_u64;\n"
+      "#elif defined(__GNUC__) || defined(__clang__)\n"
+      "/** @brief Portable 64-bit signed integer for COBOL ABI shims. */\n"
+      "__extension__ typedef long long cdd_cob_i64;\n"
+      "/** @brief Portable 64-bit unsigned integer for COBOL ABI shims. */\n"
+      "__extension__ typedef unsigned long long cdd_cob_u64;\n");
+  if (rc != CDD_C_SUCCESS)
+    goto cleanup;
+
+  rc = cdd_ffi_write_str(
+      fh,
+      "#else\n"
+      "/** @brief Portable 64-bit signed integer for COBOL ABI shims. */\n"
+      "typedef long cdd_cob_i64;\n"
+      "/** @brief Portable 64-bit unsigned integer for COBOL ABI shims. */\n"
+      "typedef unsigned long cdd_cob_u64;\n"
+      "#endif\n\n");
+  if (rc != CDD_C_SUCCESS)
+    goto cleanup;
+
+  rc = cdd_ffi_write_str(
+      fh,
+      "/**\n"
+      " * @brief Copies a NUL-terminated C string into a space-padded COBOL "
+      "PIC X buffer.\n"
+      " * @param[in] c_str Optional source C string (NULL space-fills "
+      "cob_buf).\n"
+      " * @param[out] cob_buf Destination COBOL PIC X character buffer.\n"
+      " * @param[in] cob_len Capacity of cob_buf in bytes.\n"
+      " * @return 0 on success, or -1 if cob_buf is NULL.\n"
+      " */\n"
+      "int cdd_cobol_str_to_pic_x(const char *c_str, char *cob_buf,\n"
+      "                           unsigned int cob_len);\n\n");
   if (rc != CDD_C_SUCCESS)
     goto cleanup;
 
@@ -2234,7 +2628,12 @@ static NO_DISCARD cdd_c_error_t emit_cobol_c89_shim(
       rc = cobol_sanitize_c_ident(node->name, "anon_rec", c_tag, sizeof(c_tag));
       if (rc != CDD_C_SUCCESS)
         goto cleanup;
-      rc = cdd_ffi_write_fmt(fh, "%s %s {\n", kw, c_tag);
+      rc = cdd_ffi_write_fmt(fh,
+                             "/**\n"
+                             " * @brief ABI layout mirror for C %s %s.\n"
+                             " */\n"
+                             "%s %s {\n",
+                             kw, c_tag, kw, c_tag);
       if (rc != CDD_C_SUCCESS)
         goto cleanup;
       for (j = 0; j < node->fields_count; j++) {
@@ -2253,7 +2652,8 @@ static NO_DISCARD cdd_c_error_t emit_cobol_c89_shim(
                                    sizeof(f_decl));
         if (rc != CDD_C_SUCCESS)
           goto cleanup;
-        rc = cdd_ffi_write_fmt(fh, "  %s;\n", f_decl);
+        rc = cdd_ffi_write_fmt(fh, "  %s; /**< Field %s. */\n", f_decl,
+                               f_c_name);
         if (rc != CDD_C_SUCCESS)
           goto cleanup;
       }
@@ -2269,6 +2669,7 @@ static NO_DISCARD cdd_c_error_t emit_cobol_c89_shim(
       "/**\n"
       " * @file %s\n"
       " * @brief Strict ISO C89 COBOL ABI shim implementation.\n"
+      " * @ingroup cobol_shim_%s\n"
       " */\n"
       "/* clang-"
       "format off */\n"
@@ -2276,7 +2677,21 @@ static NO_DISCARD cdd_c_error_t emit_cobol_c89_shim(
       "#include <string.h>\n"
       "/* clang-"
       "format on */\n\n",
-      src_name, hdr_name);
+      src_name, lib_stem, hdr_name);
+  if (rc != CDD_C_SUCCESS)
+    goto cleanup;
+
+  rc = cdd_ffi_write_str(
+      fc,
+      "/**\n"
+      " * @brief Copies a NUL-terminated C string into a space-padded COBOL "
+      "PIC X buffer.\n"
+      " * @param[in] c_str Optional source C string (NULL space-fills "
+      "cob_buf).\n"
+      " * @param[out] cob_buf Destination COBOL PIC X character buffer.\n"
+      " * @param[in] cob_len Capacity of cob_buf in bytes.\n"
+      " * @return 0 on success, or -1 if cob_buf is NULL.\n"
+      " */\n");
   if (rc != CDD_C_SUCCESS)
     goto cleanup;
 
@@ -2343,7 +2758,30 @@ static NO_DISCARD cdd_c_error_t emit_cobol_c89_shim(
     shim_ret_c = (rec_ret || cstr_ret) ? "void" : orig_ret_c;
 
     /* Extern prototype of underlying C symbol in shim .c */
-    rc = cdd_ffi_write_fmt(fc, "extern %s %s(", orig_ret_c, c_sym);
+    rc = cdd_ffi_write_fmt(fc,
+                           "/**\n"
+                           " * @brief External C target %s.\n",
+                           c_sym);
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup;
+    if (fn->fields_count == 0 && fn->is_variadic) {
+      rc = cdd_ffi_write_str(fc, " * @param[in] fmt Format string.\n");
+      if (rc != CDD_C_SUCCESS)
+        goto cleanup;
+    } else {
+      for (j = 0; j < fn->fields_count; j++) {
+        rc = cdd_ffi_write_fmt(fc, " * @param[in] p_%lu Parameter %lu.\n",
+                               (unsigned long)j, (unsigned long)j);
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup;
+      }
+    }
+    if (strcmp(orig_ret_c, "void") != 0) {
+      rc = cdd_ffi_write_str(fc, " * @return C call result.\n");
+      if (rc != CDD_C_SUCCESS)
+        goto cleanup;
+    }
+    rc = cdd_ffi_write_fmt(fc, " */\nextern %s %s(", orig_ret_c, c_sym);
     if (rc != CDD_C_SUCCESS)
       goto cleanup;
     if (fn->fields_count == 0 && !fn->is_variadic) {
@@ -2375,18 +2813,75 @@ static NO_DISCARD cdd_c_error_t emit_cobol_c89_shim(
           goto cleanup;
       }
     }
-    rc = cdd_ffi_write_str(fc, ");\n");
+    rc = cdd_ffi_write_str(fc, ");\n\n");
     if (rc != CDD_C_SUCCESS)
       goto cleanup;
 
-    /* Shim signature in both .h and .c */
+    /* Doxygen docblock + shim signature in both .h and .c */
     shim_arity = fn->fields_count + (fn->is_variadic ? 1u : 0u) +
                  (rec_ret ? 1u : 0u) + (cstr_ret ? 2u : 0u);
 
-    rc = cdd_ffi_write_fmt(fh, "%s cdd_cobol_%s(", shim_ret_c, c_sym);
+    rc = cdd_ffi_write_fmt(fh,
+                           "/**\n"
+                           " * @brief COBOL ABI shim wrapper for %s.\n",
+                           c_sym);
     if (rc != CDD_C_SUCCESS)
       goto cleanup;
-    rc = cdd_ffi_write_fmt(fc, "%s cdd_cobol_%s(", shim_ret_c, c_sym);
+    rc = cdd_ffi_write_fmt(fc,
+                           "/**\n"
+                           " * @brief COBOL ABI shim wrapper for %s.\n",
+                           c_sym);
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup;
+    for (j = 0; j < fn->fields_count; j++) {
+      rc = cdd_ffi_write_fmt(fh, " * @param[in] arg_%lu Shim argument %lu.\n",
+                             (unsigned long)j, (unsigned long)j);
+      if (rc != CDD_C_SUCCESS)
+        goto cleanup;
+      rc = cdd_ffi_write_fmt(fc, " * @param[in] arg_%lu Shim argument %lu.\n",
+                             (unsigned long)j, (unsigned long)j);
+      if (rc != CDD_C_SUCCESS)
+        goto cleanup;
+    }
+    if (fn->is_variadic) {
+      rc = cdd_ffi_write_str(fh, " * @param[in] var_tail Variadic string.\n");
+      if (rc != CDD_C_SUCCESS)
+        goto cleanup;
+      rc = cdd_ffi_write_str(fc, " * @param[in] var_tail Variadic string.\n");
+      if (rc != CDD_C_SUCCESS)
+        goto cleanup;
+    }
+    if (rec_ret) {
+      rc = cdd_ffi_write_str(fh, " * @param[out] out_ret Output record.\n");
+      if (rc != CDD_C_SUCCESS)
+        goto cleanup;
+      rc = cdd_ffi_write_str(fc, " * @param[out] out_ret Output record.\n");
+      if (rc != CDD_C_SUCCESS)
+        goto cleanup;
+    } else if (cstr_ret) {
+      rc = cdd_ffi_write_str(
+          fh, " * @param[out] out_pic_x Output COBOL PIC X buffer.\n"
+              " * @param[in] out_len Capacity of out_pic_x in bytes.\n");
+      if (rc != CDD_C_SUCCESS)
+        goto cleanup;
+      rc = cdd_ffi_write_str(
+          fc, " * @param[out] out_pic_x Output COBOL PIC X buffer.\n"
+              " * @param[in] out_len Capacity of out_pic_x in bytes.\n");
+      if (rc != CDD_C_SUCCESS)
+        goto cleanup;
+    }
+    if (strcmp(shim_ret_c, "void") != 0) {
+      rc = cdd_ffi_write_str(fh, " * @return Underlying C return status.\n");
+      if (rc != CDD_C_SUCCESS)
+        goto cleanup;
+      rc = cdd_ffi_write_str(fc, " * @return Underlying C return status.\n");
+      if (rc != CDD_C_SUCCESS)
+        goto cleanup;
+    }
+    rc = cdd_ffi_write_fmt(fh, " */\n%s cdd_cobol_%s(", shim_ret_c, c_sym);
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup;
+    rc = cdd_ffi_write_fmt(fc, " */\n%s cdd_cobol_%s(", shim_ret_c, c_sym);
     if (rc != CDD_C_SUCCESS)
       goto cleanup;
 
@@ -2595,7 +3090,8 @@ static NO_DISCARD cdd_c_error_t emit_cobol_c89_shim(
                          "\n#ifdef __cplusplus\n"
                          "}\n"
                          "#endif /* __cplusplus */\n\n"
-                         "#endif /* %s */\n",
+                         "#endif /* %s */\n"
+                         "/** @} */\n",
                          guard);
   if (rc != CDD_C_SUCCESS)
     goto cleanup;
@@ -2647,16 +3143,31 @@ static NO_DISCARD cdd_c_error_t emit_cobol_tests(
   rc = cdd_ffi_write_fmt(
       fp,
       ">>SOURCE FORMAT IS FREE\n"
-      "*> Auto-generated COBOL Copybook layout verification program\n"
+      "*> @file %s\n"
+      "*> @brief Auto-generated COBOL Copybook ABI layout test program.\n"
+      "*> @module %s\n"
+      "*> @details Verifies FUNCTION BYTE-LENGTH against C ABI layout sizes.\n"
       "IDENTIFICATION DIVISION.\n"
       "PROGRAM-ID. %s.\n"
       "DATA DIVISION.\n"
       "WORKING-STORAGE SECTION.\n"
-      "COPY \"%s\".\n"
+      "COPY \"%s\".\n",
+      test_file, test_prog, test_prog, cpy_file);
+  if (rc != CDD_C_SUCCESS)
+    goto cleanup;
+
+  rc = cdd_ffi_write_fmt(
+      fp,
+      "*> @record WS-ACTUAL-LEN Measured byte size of current record.\n"
       "01 WS-ACTUAL-LEN USAGE BINARY-LONG UNSIGNED VALUE 0.\n"
+      "*> @subprogram %s Run ABI byte-length assertions.\n"
+      "*> @return Returns 0 on exact match; non-zero exit on mismatch.\n"
+      "*> @errors Exits with status 1 if any record size mismatches C ABI.\n"
       "PROCEDURE DIVISION.\n"
+      "*> @paragraph MAIN-ENTRY Verify every emitted C struct and union size.\n"
+      "MAIN-ENTRY.\n"
       "    MOVE CDD-FFI-ABI-READY TO WS-ACTUAL-LEN\n",
-      test_prog, cpy_file);
+      test_prog);
   if (rc != CDD_C_SUCCESS)
     goto cleanup;
 
@@ -2775,7 +3286,7 @@ NO_DISCARD cdd_c_error_t cdd_ffi_emit_cobol(
     }
   }
 
-  rc = emit_cobol_copybook(ir, config, cpy_file, node_words);
+  rc = emit_cobol_copybook(ir, config, cpy_file, mod_word, node_words);
   if (rc != CDD_C_SUCCESS)
     goto cleanup;
 

@@ -48,7 +48,9 @@ cdd_c_error_t pp_expr_skip_ws(struct ExprState *s) {
 #endif
   if (!s || !s->tokens)
     return CDD_C_ERROR_INVALID_ARGUMENT;
-  while (s->pos < s->end && s->tokens->tokens[s->pos].kind == TOKEN_WHITESPACE)
+  while (s->pos < s->end &&
+         (s->tokens->tokens[s->pos].kind == TOKEN_WHITESPACE ||
+          s->tokens->tokens[s->pos].kind == TOKEN_COMMENT))
     s->pos++;
   return CDD_C_SUCCESS;
 }
@@ -104,7 +106,8 @@ cdd_c_error_t pp_preprocessor_peek(struct ExprState *s,
     return CDD_C_ERROR_INVALID_ARGUMENT;
 
   p = s->pos;
-  while (p < s->end && s->tokens->tokens[p].kind == TOKEN_WHITESPACE)
+  while (p < s->end && (s->tokens->tokens[p].kind == TOKEN_WHITESPACE ||
+                        s->tokens->tokens[p].kind == TOKEN_COMMENT))
     p++;
   if (p >= s->end)
     *out_val = TOKEN_UNKNOWN;

@@ -1031,6 +1031,19 @@ static NO_DISCARD cdd_c_error_t fortran_format_param_decl(
           arg_name);
     }
 
+    /* Mutable `char *` output or input-output character buffer */
+    if (fld->type.kind == CDD_FFI_KIND_INT8 &&
+        (fld->intent == CDD_FFI_INTENT_OUT ||
+         fld->intent == CDD_FFI_INTENT_INOUT)) {
+      rc = fortran_import_add(io_imports, imports_cap, "C_CHAR");
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      return cdd_ffi_snprintf_checked(
+          out_decl, decl_cap,
+          "      CHARACTER(KIND=C_CHAR), DIMENSION(*), INTENT(%s) :: %s",
+          (fld->intent == CDD_FFI_INTENT_OUT) ? "OUT" : "INOUT", arg_name);
+    }
+
     if (fld->type.kind != CDD_FFI_KIND_VOID &&
         fld->type.kind != CDD_FFI_KIND_OPAQUE_PTR &&
         fld->type.kind != CDD_FFI_KIND_FUNCTION_PTR) {
@@ -1065,6 +1078,17 @@ static NO_DISCARD cdd_c_error_t fortran_format_param_decl(
         }
       }
     }
+  }
+
+  /* Double-indirection C out-handles (`T **`, `void **`) via C_PTR reference */
+  if (fld->type.pointer_depth == 2 && (fld->intent == CDD_FFI_INTENT_OUT ||
+                                       fld->intent == CDD_FFI_INTENT_INOUT)) {
+    rc = fortran_import_add(io_imports, imports_cap, "C_PTR");
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    return cdd_ffi_snprintf_checked(
+        out_decl, decl_cap, "      TYPE(C_PTR), INTENT(%s) :: %s",
+        (fld->intent == CDD_FFI_INTENT_OUT) ? "OUT" : "INOUT", arg_name);
   }
 
   /* Generic `void *`, opaque struct pointers, unannotated pointers, `T **` */
@@ -1381,8 +1405,14 @@ static NO_DISCARD cdd_c_error_t emit_fortran_fpm_and_tests(
     if (rc != CDD_C_SUCCESS)
       return rc;
 
+    rc = fortran_write_line_fmt(fp, "!> @file %s", test_file);
+    if (rc != CDD_C_SUCCESS)
+      goto test_cleanup;
     rc = fortran_write_line_fmt(
-        fp, "! Auto-generated Fortran ISO_C_BINDING tests for %s", mod_name);
+        fp,
+        "!> @brief Auto-generated Fortran ISO_C_BINDING C_SIZEOF ABI tests for "
+        "%s.",
+        mod_name);
     if (rc != CDD_C_SUCCESS)
       goto test_cleanup;
     rc = fortran_write_line_fmt(fp, "PROGRAM %s", test_prog);
@@ -1418,13 +1448,17 @@ static NO_DISCARD cdd_c_error_t emit_fortran_fpm_and_tests(
           node->name) {
         if (node->kind == CDD_FFI_NODE_UNION && node->size_bytes > 0) {
           rc = fortran_write_line_fmt(
-              fp, "  IF (C_SIZEOF(v_%lu) /= %lu_C_SIZE_T) STOP 1",
+              fp,
+              "  IF (SIZE(TRANSFER(v_%lu, (/ 0_C_INT8_T /)), KIND=C_SIZE_T) "
+              "/= %lu_C_SIZE_T) STOP 1",
               (unsigned long)i, (unsigned long)node->size_bytes);
           if (rc != CDD_C_SUCCESS)
             goto test_cleanup;
         } else {
           rc = fortran_write_line_fmt(
-              fp, "  IF (C_SIZEOF(v_%lu) <= 0_C_SIZE_T) STOP 1",
+              fp,
+              "  IF (SIZE(TRANSFER(v_%lu, (/ 0_C_INT8_T /)), KIND=C_SIZE_T) "
+              "<= 0_C_SIZE_T) STOP 1",
               (unsigned long)i);
           if (rc != CDD_C_SUCCESS)
             goto test_cleanup;
@@ -1541,8 +1575,15 @@ NO_DISCARD cdd_c_error_t cdd_ffi_emit_fortran(
   if (rc != CDD_C_SUCCESS)
     goto cleanup;
 
+  rc = fortran_write_line_fmt(f, "!> @file %s", mod_file);
+  if (rc != CDD_C_SUCCESS)
+    goto cleanup;
+  rc = fortran_write_line_fmt(f, "!> @module %s", mod_name);
+  if (rc != CDD_C_SUCCESS)
+    goto cleanup;
   rc = fortran_write_line_fmt(
-      f, "! Auto-generated Fortran 2003/2008 (ISO_C_BINDING) bindings for %s",
+      f,
+      "!> @brief Auto-generated Fortran 2003+ (ISO_C_BINDING) bindings for %s.",
       raw_lib);
   if (rc != CDD_C_SUCCESS)
     goto cleanup;
@@ -1743,11 +1784,10 @@ NO_DISCARD cdd_c_error_t cdd_ffi_emit_fortran(
           }
         }
       cleanup_field_scope: {
-        cdd_c_error_t sf = fortran_scope_free(&field_scope);
-        rc = (cdd_c_error_t)((int)rc | (int)sf);
-      }
+        rc = cdd_c_keep_err(rc, fortran_scope_free(&field_scope));
         if (rc != CDD_C_SUCCESS)
           goto cleanup;
+      }
       }
 
       rc = fortran_write_line_fmt(f, "  END TYPE %s", node_fnames[i]);
@@ -2003,11 +2043,10 @@ NO_DISCARD cdd_c_error_t cdd_ffi_emit_fortran(
   cleanup_fn_arg:
     C_CDD_FREE(arg_names);
     {
-      cdd_c_error_t sf = fortran_scope_free(&arg_scope);
-      rc = (cdd_c_error_t)((int)rc | (int)sf);
+      rc = cdd_c_keep_err(rc, fortran_scope_free(&arg_scope));
+      if (rc != CDD_C_SUCCESS)
+        goto cleanup;
     }
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
   }
 
   rc = cdd_fortran_write_wrapped_line(f, "  END INTERFACE");
@@ -2028,10 +2067,21 @@ NO_DISCARD cdd_c_error_t cdd_ffi_emit_fortran(
 
     if (has_cstr_ret_wrapper) {
       rc = cdd_ffi_write_str(
-          f, "  FUNCTION cdd_c_ptr_to_f_string(cstr_ptr) RESULT(cdd_ret_)\n"
+          f, "  !> @brief Marshals a NUL-terminated C string pointer into an "
+             "allocatable Fortran CHARACTER.\n"
+             "  !> @param[in] cstr_ptr C string pointer.\n"
+             "  !> @return Allocatable Fortran string copy.\n"
+             "  FUNCTION cdd_c_ptr_to_f_string(cstr_ptr) RESULT(cdd_ret_)\n"
              "    TYPE(C_PTR), VALUE :: cstr_ptr\n"
-             "    CHARACTER(LEN=:), ALLOCATABLE :: cdd_ret_\n"
-             "    INTERFACE\n"
+             "    CHARACTER(LEN=:), ALLOCATABLE :: cdd_ret_\n");
+      if (rc != CDD_C_SUCCESS)
+        goto cleanup;
+
+      rc = cdd_ffi_write_str(
+          f, "    INTERFACE\n"
+             "      !> @brief C standard library strlen binding.\n"
+             "      !> @param[in] s NUL-terminated C string pointer.\n"
+             "      !> @return Byte length excluding NUL.\n"
              "      FUNCTION cdd_f_c_strlen(s) BIND(C, NAME=\"strlen\") "
              "RESULT(n)\n"
              "        IMPORT :: C_PTR, C_SIZE_T\n"
@@ -2125,6 +2175,14 @@ NO_DISCARD cdd_c_error_t cdd_ffi_emit_fortran(
         if (rc != CDD_C_SUCCESS)
           goto cleanup;
 
+        rc = fortran_write_line_fmt(
+            f,
+            "  !> @brief Extracts union variant %s from %s.\n"
+            "  !> @param[in] u_val Union instance.\n"
+            "  !> @return Extracted variant value.",
+            f_name, node_fnames[i]);
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup;
         rc = fortran_write_line_fmt(f, "  FUNCTION %s(u_val) RESULT(cdd_ret_)",
                                     get_name);
         if (rc != CDD_C_SUCCESS)
@@ -2144,6 +2202,14 @@ NO_DISCARD cdd_c_error_t cdd_ffi_emit_fortran(
         if (rc != CDD_C_SUCCESS)
           goto cleanup;
 
+        rc = fortran_write_line_fmt(
+            f,
+            "  !> @brief Stores union variant %s into %s.\n"
+            "  !> @param[inout] u_val Union instance.\n"
+            "  !> @param[in] f_val Variant value to store.",
+            f_name, node_fnames[i]);
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup;
         rc = fortran_write_line_fmt(f, "  SUBROUTINE %s(u_val, f_val)",
                                     set_name);
         if (rc != CDD_C_SUCCESS)
@@ -2159,14 +2225,21 @@ NO_DISCARD cdd_c_error_t cdd_ffi_emit_fortran(
                                             "    INTEGER(C_SIZE_T) :: n_copy");
         if (rc != CDD_C_SUCCESS)
           goto cleanup;
-        rc = cdd_fortran_write_wrapped_line(f,
-                                            "    n_copy = MIN(SIZE(u_val%data, "
-                                            "KIND=C_SIZE_T), C_SIZEOF(f_val))");
+        rc = cdd_fortran_write_wrapped_line(
+            f, "    INTEGER(C_INT8_T), ALLOCATABLE :: raw_bytes(:)");
         if (rc != CDD_C_SUCCESS)
           goto cleanup;
         rc = cdd_fortran_write_wrapped_line(
-            f,
-            "    u_val%data(1:n_copy) = TRANSFER(f_val, u_val%data(1:n_copy))");
+            f, "    raw_bytes = TRANSFER(f_val, (/ 0_C_INT8_T /))");
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup;
+        rc = cdd_fortran_write_wrapped_line(
+            f, "    n_copy = MIN(SIZE(u_val%data, KIND=C_SIZE_T), "
+               "SIZE(raw_bytes, KIND=C_SIZE_T))");
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup;
+        rc = cdd_fortran_write_wrapped_line(
+            f, "    u_val%data(1:n_copy) = raw_bytes(1:n_copy)");
         if (rc != CDD_C_SUCCESS)
           goto cleanup;
         rc = fortran_write_line_fmt(f, "  END SUBROUTINE %s\n", set_name);
@@ -2250,6 +2323,30 @@ NO_DISCARD cdd_c_error_t cdd_ffi_emit_fortran(
 
       is_void = (node->return_or_base_type.kind == CDD_FFI_KIND_VOID &&
                  node->return_or_base_type.pointer_depth == 0);
+
+      rc = fortran_write_line_fmt(
+          f, "  !> @brief Fortran CHARACTER convenience wrapper for %s.",
+          node->name ? node->name : node_fnames[i]);
+      if (rc != CDD_C_SUCCESS)
+        goto cleanup_wrap_arg;
+      for (j = 0; j < node->fields_count; j++) {
+        const char *p_dir = "in";
+        if (node->fields[j].intent == CDD_FFI_INTENT_OUT)
+          p_dir = "out";
+        else if (node->fields[j].intent == CDD_FFI_INTENT_INOUT)
+          p_dir = "inout";
+        rc =
+            fortran_write_line_fmt(f, "  !> @param[%s] %s Argument %lu.", p_dir,
+                                   arg_names[j], (unsigned long)(j + 1));
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup_wrap_arg;
+      }
+      if (!is_void) {
+        rc = cdd_fortran_write_wrapped_line(
+            f, "  !> @return Wrapped C call result.");
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup_wrap_arg;
+      }
 
       rc = cdd_ffi_snprintf_checked(hdr, sizeof(hdr), "  %s %s(",
                                     is_void ? "SUBROUTINE" : "FUNCTION",

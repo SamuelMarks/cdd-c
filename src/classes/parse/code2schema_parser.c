@@ -166,6 +166,9 @@ cdd_c_error_t parse_struct_member_line(const char *line,
   {
     char *n = last_space + 1;
     *last_space = '\0'; /* Split string */
+    if (buf[0] == '\0') {
+      return CDD_C_SUCCESS;
+    }
 
     /* n points to start of declared name (maybe with *) */
     while (*n == '*') {

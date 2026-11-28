@@ -12,11 +12,17 @@ extern "C" {
 #endif /* __cplusplus */
 
 /* clang-format off */
+#include "c_cdd/safe_crt.h"
 #include "c_cdd_export.h"
 #include <greatest.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(_WIN32)
+#include <process.h>
+#elif !defined(__MSDOS__)
+#include <unistd.h>
+#endif
 
 #include "cdd_test_helpers/cdd_helpers.h"
 #include "functions/parse/fs.h"
@@ -514,7 +520,26 @@ TEST test_client_gen_sdk_cmake_ctest_integration(void) {
   struct OpenAPI_Response resp;
   struct OpenAPI_SecurityScheme sec_schemes[2];
   struct OpenApiClientConfig config;
+  char sdk_dir[128];
+  char fn_base[160];
+  char sdk_test_c[192];
+  unsigned long pid_tag;
   int rc = 0;
+
+#if defined(_MSC_VER)
+  pid_tag = (unsigned long)_getpid();
+#elif defined(_WIN32)
+  pid_tag = (unsigned long)getpid();
+#elif !defined(__MSDOS__)
+  pid_tag = (unsigned long)getpid();
+#else
+  pid_tag = 1UL;
+#endif
+  CDD_SNPRINTF(sdk_dir, sizeof(sdk_dir), "build/test_sdk_integration_%lu",
+               pid_tag);
+  CDD_SNPRINTF(fn_base, sizeof(fn_base), "%s/generated_client", sdk_dir);
+  CDD_SNPRINTF(sdk_test_c, sizeof(sdk_test_c), "%s/src/test/test_sdk.c",
+               sdk_dir);
 
   memset(&spec, 0, sizeof(spec));
   memset(&path, 0, sizeof(path));
@@ -546,15 +571,18 @@ TEST test_client_gen_sdk_cmake_ctest_integration(void) {
   spec.security_schemes = sec_schemes;
   spec.n_security_schemes = 2;
 
-  config.filename_base =
-      cdd_test_mut_str("build/test_sdk_integration/generated_client");
+  config.filename_base = fn_base;
   config.func_prefix = cdd_test_mut_str("api_");
   config.create_tests_and_mocks = 1;
   config.no_installable_package = 0;
 
 #if !defined(_WIN32) && !defined(__CYGWIN__) && !defined(__EMSCRIPTEN__) &&    \
     !defined(__wasi__)
-  if (system("rm -rf build/test_sdk_integration") != 0) {
+  {
+    char rm_cmd[192];
+    CDD_SNPRINTF(rm_cmd, sizeof(rm_cmd), "rm -rf %s", sdk_dir);
+    if (system(rm_cmd) != 0) {
+    }
   }
 #endif
 
@@ -564,7 +592,13 @@ TEST test_client_gen_sdk_cmake_ctest_integration(void) {
   /* Overwrite test_sdk.c with a self-contained offline test of the generated
    * SDK so ctest succeeds without requiring a live HTTP server on port 8080 */
   {
-    FILE *tf = fopen("build/test_sdk_integration/src/test/test_sdk.c", "w");
+    FILE *tf = NULL;
+#if defined(_MSC_VER)
+    if (fopen_s(&tf, sdk_test_c, "w") != 0)
+      tf = NULL;
+#else
+    tf = fopen(sdk_test_c, "w");
+#endif
     ASSERT(tf != NULL);
     fputs("#include \"generated_client.h\"\n"
           "#include \"url_utils.h\"\n"
@@ -589,19 +623,23 @@ TEST test_client_gen_sdk_cmake_ctest_integration(void) {
 #if !defined(_WIN32) && !defined(__CYGWIN__) && !defined(__EMSCRIPTEN__) &&    \
     !defined(__wasi__)
   {
+    char build_cmd[640];
+    char rm_cmd[192];
     int sys_rc;
     unsetenv("GIT_DIR");
     unsetenv("GIT_WORK_TREE");
     unsetenv("GIT_INDEX_FILE");
     unsetenv("GIT_CONFIG_COUNT");
     unsetenv("GIT_ASKPASS");
-    sys_rc = system("cmake -S build/test_sdk_integration -B "
-                    "build/test_sdk_integration/build "
-                    "&& cmake --build build/test_sdk_integration/build "
-                    "&& ctest --test-dir build/test_sdk_integration/build "
-                    "--output-on-failure");
+    CDD_SNPRINTF(build_cmd, sizeof(build_cmd),
+                 "cmake -S %s -B %s/build "
+                 "&& cmake --build %s/build "
+                 "&& ctest --test-dir %s/build --output-on-failure",
+                 sdk_dir, sdk_dir, sdk_dir, sdk_dir);
+    sys_rc = system(build_cmd);
     ASSERT_EQ(0, sys_rc);
-    if (system("rm -rf build/test_sdk_integration") != 0) {
+    CDD_SNPRINTF(rm_cmd, sizeof(rm_cmd), "rm -rf %s", sdk_dir);
+    if (system(rm_cmd) != 0) {
     }
   }
 #endif

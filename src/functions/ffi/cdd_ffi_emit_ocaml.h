@@ -58,6 +58,19 @@ cdd_ocaml_sanitize_uid(const char *c_ident, char *out_buf, size_t out_cap);
 C_CDD_EXPORT NO_DISCARD cdd_c_error_t cdd_ffi_emit_ocaml(
     cdd_ffi_ir_t *ir, const cdd_generate_bindings_config_t *config);
 
+/**
+ * @brief Emits zero-dependency OCaml 5.5 native `external` bindings
+ * (`<stem>_raw.mli`, `<stem>_raw.ml` using `type t = external "..."`) and
+ * callable ISO C89 `<caml/mlvalues.h>` stubs (`<stem>_native_stubs.c`).
+ *
+ * @param[in,out] ir Extracted and topologically sorted FFI IR.
+ * @param[in] config Bindings generation configuration.
+ * @return CDD_C_SUCCESS on success, CDD_C_ERROR_INVALID_ARGUMENT on NULL args,
+ * CDD_C_ERROR_MEMORY on OOM/truncation, or CDD_C_ERROR_IO on file I/O failure.
+ */
+C_CDD_EXPORT NO_DISCARD cdd_c_error_t cdd_ffi_emit_ocaml_native(
+    cdd_ffi_ir_t *ir, const cdd_generate_bindings_config_t *config);
+
 #ifdef __cplusplus
 }
 #endif /* __cplusplus */

@@ -185,32 +185,40 @@ cdd_c_error_t map_c_type_to_ffi_kind(const char *c_type,
     *out_kind = CDD_FFI_KIND_UINT8;
     return CDD_C_SUCCESS;
   }
-  if (strstr(c_type, "int8_t") || strcmp(c_type, "char") == 0) {
+  if (strstr(c_type, "int8_t") || strcmp(c_type, "char") == 0 ||
+      strcmp(c_type, "signed char") == 0) {
     *out_kind = CDD_FFI_KIND_INT8;
     return CDD_C_SUCCESS;
   }
-  if (strstr(c_type, "uint16_t") || strcmp(c_type, "unsigned short") == 0) {
+  if (strstr(c_type, "uint16_t") || strcmp(c_type, "unsigned short") == 0 ||
+      strcmp(c_type, "unsigned short int") == 0) {
     *out_kind = CDD_FFI_KIND_UINT16;
     return CDD_C_SUCCESS;
   }
-  if (strstr(c_type, "int16_t") || strcmp(c_type, "short") == 0) {
+  if (strstr(c_type, "int16_t") || strcmp(c_type, "short") == 0 ||
+      strcmp(c_type, "short int") == 0 || strcmp(c_type, "signed short") == 0) {
     *out_kind = CDD_FFI_KIND_INT16;
     return CDD_C_SUCCESS;
   }
-  if (strstr(c_type, "uint32_t") || strcmp(c_type, "unsigned int") == 0) {
+  if (strstr(c_type, "uint32_t") || strcmp(c_type, "unsigned int") == 0 ||
+      strcmp(c_type, "unsigned") == 0) {
     *out_kind = CDD_FFI_KIND_UINT32;
     return CDD_C_SUCCESS;
   }
   if (strstr(c_type, "int32_t") || strcmp(c_type, "int") == 0 ||
+      strcmp(c_type, "signed int") == 0 || strcmp(c_type, "signed") == 0 ||
       strcmp(c_type, "integer") == 0) {
     *out_kind = CDD_FFI_KIND_INT32;
     return CDD_C_SUCCESS;
   }
-  if (strstr(c_type, "uint64_t") || strcmp(c_type, "unsigned long long") == 0) {
+  if (strstr(c_type, "uint64_t") || strcmp(c_type, "unsigned long long") == 0 ||
+      strcmp(c_type, "unsigned __int64") == 0) {
     *out_kind = CDD_FFI_KIND_UINT64;
     return CDD_C_SUCCESS;
   }
-  if (strstr(c_type, "int64_t") || strcmp(c_type, "long long") == 0) {
+  if (strstr(c_type, "int64_t") || strcmp(c_type, "long long") == 0 ||
+      strcmp(c_type, "signed long long") == 0 ||
+      strcmp(c_type, "__int64") == 0) {
     *out_kind = CDD_FFI_KIND_INT64;
     return CDD_C_SUCCESS;
   }

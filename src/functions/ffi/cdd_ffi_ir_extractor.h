@@ -50,6 +50,19 @@ C_CDD_EXPORT cdd_c_error_t cdd_ffi_ir_extract_exports(
     const char *filename, const char *content,
     const cdd_generate_bindings_config_t *config, cdd_ffi_ir_t **out_ir);
 
+/**
+ * @brief Extracts public exports from all C/C++ header files in `dir_path` into
+ * a single merged FFI IR in deterministic sorted filename order.
+ *
+ * @param[in] dir_path Directory containing `.h` / `.hpp` header files.
+ * @param[in] config Configuration options.
+ * @param[out] out_ir Pointer to receive the resulting FFI IR.
+ * @return `CDD_C_SUCCESS` on success, or an error code on failure.
+ */
+C_CDD_EXPORT NO_DISCARD cdd_c_error_t cdd_ffi_ir_extract_dir_exports(
+    const char *dir_path, const cdd_generate_bindings_config_t *config,
+    cdd_ffi_ir_t **out_ir);
+
 #ifdef CDD_BUILD_TESTS
 /**
  * @brief Expose int64_to_str for testing.

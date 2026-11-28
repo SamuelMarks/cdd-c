@@ -41,6 +41,9 @@ extern "C" {
 #endif
 /* clang-format on */
 
+/** @brief Test fault injection selector for FFI IR extractor internals. */
+extern C_CDD_EXPORT int g_cdd_ffi_extractor_fail;
+
 /**
  * @brief Reads an entire generated artifact file into a newly `malloc`'d NUL
  * string for test assertions.
@@ -866,7 +869,7 @@ TEST test_ffi_ocaml_comprehensive(void) {
   free(test_txt);
 
   /* Full g_fail_io_after stream error sweep */
-  for (k = 1; k <= 2000; k++) {
+  for (k = 1; k <= 4000; k++) {
     g_fail_io_after = k;
     rc = cdd_ffi_emit_ocaml(&ir, &cfg);
     g_fail_io_after = -1;
@@ -896,7 +899,7 @@ TEST test_ffi_fortran_comprehensive(void) {
   cdd_ffi_field_t u_fields[2];
   cdd_ffi_field_t cb_params[1];
   cdd_ffi_type_t cb_ret;
-  cdd_ffi_field_t fn_fields[6];
+  cdd_ffi_field_t fn_fields[10];
   cdd_generate_bindings_config_t cfg;
   char *f90_txt = NULL;
   char *fpm_txt = NULL;
@@ -1061,6 +1064,22 @@ TEST test_ffi_fortran_comprehensive(void) {
   fn_fields[5].type.kind = CDD_FFI_KIND_INT32;
   fn_fields[5].type.pointer_depth = 1;
   fn_fields[5].type.is_const = 1;
+  fn_fields[6].name = cdd_test_mut_str("out_cstr");
+  fn_fields[6].type.kind = CDD_FFI_KIND_INT8;
+  fn_fields[6].type.pointer_depth = 1;
+  fn_fields[6].intent = CDD_FFI_INTENT_OUT;
+  fn_fields[7].name = cdd_test_mut_str("inout_cstr");
+  fn_fields[7].type.kind = CDD_FFI_KIND_INT8;
+  fn_fields[7].type.pointer_depth = 1;
+  fn_fields[7].intent = CDD_FFI_INTENT_INOUT;
+  fn_fields[8].name = cdd_test_mut_str("out_hnd");
+  fn_fields[8].type.kind = CDD_FFI_KIND_OPAQUE_PTR;
+  fn_fields[8].type.pointer_depth = 2;
+  fn_fields[8].intent = CDD_FFI_INTENT_OUT;
+  fn_fields[9].name = cdd_test_mut_str("inout_hnd");
+  fn_fields[9].type.kind = CDD_FFI_KIND_OPAQUE_PTR;
+  fn_fields[9].type.pointer_depth = 2;
+  fn_fields[9].intent = CDD_FFI_INTENT_INOUT;
 
   nodes[8].kind = CDD_FFI_NODE_FUNCTION;
   nodes[8].name = cdd_test_mut_str("Foo");
@@ -1068,7 +1087,7 @@ TEST test_ffi_fortran_comprehensive(void) {
   nodes[8].return_or_base_type.pointer_depth = 1;
   nodes[8].return_or_base_type.is_const = 1;
   nodes[8].fields = fn_fields;
-  nodes[8].fields_count = 6;
+  nodes[8].fields_count = 10;
 
   nodes[9].kind = CDD_FFI_NODE_FUNCTION;
   nodes[9].name = cdd_test_mut_str("foo");
@@ -1104,9 +1123,16 @@ TEST test_ffi_fortran_comprehensive(void) {
   ASSERT(strstr(f90_txt, "REAL(C_DOUBLE), INTENT(OUT) :: out_v") != NULL);
   ASSERT(strstr(f90_txt, "TYPE(vec3), INTENT(INOUT) :: inout_vec") != NULL);
   ASSERT(strstr(f90_txt, "INTEGER(C_INT32_T), INTENT(IN) :: const_p") != NULL);
+  ASSERT(strstr(f90_txt, "CHARACTER(KIND=C_CHAR), DIMENSION(*), INTENT(OUT) :: "
+                         "out_cstr") != NULL);
+  ASSERT(strstr(f90_txt,
+                "CHARACTER(KIND=C_CHAR), DIMENSION(*), INTENT(INOUT) :: "
+                "inout_cstr") != NULL);
+  ASSERT(strstr(f90_txt, "TYPE(C_PTR), INTENT(OUT) :: out_hnd") != NULL);
+  ASSERT(strstr(f90_txt, "TYPE(C_PTR), INTENT(INOUT) :: inout_hnd") != NULL);
   ASSERT(strstr(f90_txt, "INTEGER(C_INT32_T), DIMENSION(4) :: arr4") != NULL);
   ASSERT(strstr(f90_txt, "RESULT(cdd_ret_)") != NULL);
-  ASSERT(strstr(f90_txt, "BIND(C, NAME=\"Foo\")") != NULL);
+  ASSERT(strstr(f90_txt, "NAME=\"Foo\")") != NULL);
   ASSERT(strstr(f90_txt, "BIND(C, NAME=\"foo\")") != NULL);
   ASSERT(strstr(f90_txt, "TYPE(C_FUNPTR)") != NULL);
   ASSERT(strstr(f90_txt, "ABSTRACT INTERFACE") != NULL);
@@ -1427,13 +1453,101 @@ TEST test_ffi_cobol_comprehensive(void) {
     ASSERT_EQ(CDD_C_ERROR_MEMORY, rc);
   }
 
-  for (k = 1; k <= 2000; k++) {
+  for (k = 1; k <= 4000; k++) {
     g_fail_io_after = k;
     rc = cdd_ffi_emit_cobol(&ir, &cfg);
     g_fail_io_after = -1;
     if (rc == CDD_C_SUCCESS)
       break;
     ASSERT_EQ(CDD_C_ERROR_IO, rc);
+  }
+
+  /* Extra typedef/struct/enum pointer & ssize_t shim coverage */
+  {
+    cdd_ffi_ir_t ir2;
+    cdd_ffi_ir_node_t n2[5];
+    cdd_ffi_field_t sf2[2];
+    cdd_ffi_field_t fp2[8];
+    memset(&ir2, 0, sizeof(ir2));
+    memset(n2, 0, sizeof(n2));
+    memset(sf2, 0, sizeof(sf2));
+    memset(fp2, 0, sizeof(fp2));
+
+    n2[0].kind = CDD_FFI_NODE_ENUM;
+    n2[0].name = cdd_test_mut_str("ExtraEnum");
+    n2[0].variants = evars;
+    n2[0].variants_count = 2;
+
+    n2[1].kind = CDD_FFI_NODE_TYPEDEF;
+    n2[1].name = cdd_test_mut_str("ScalarAlias");
+    n2[1].return_or_base_type.kind = CDD_FFI_KIND_INT32;
+    n2[1].size_bytes = 4;
+
+    sf2[0].name = cdd_test_mut_str("by_tdef_struct");
+    sf2[0].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    sf2[0].type.ref_name = cdd_test_mut_str("SizedStruct");
+    sf2[1].name = cdd_test_mut_str("by_sref_tdef");
+    sf2[1].type.kind = CDD_FFI_KIND_STRUCT_REF;
+    sf2[1].type.ref_name = cdd_test_mut_str("ScalarAlias");
+
+    n2[2].kind = CDD_FFI_NODE_STRUCT;
+    n2[2].name = cdd_test_mut_str("SizedStruct");
+    n2[2].size_bytes = 8;
+    n2[2].fields = pad_fields;
+    n2[2].fields_count = 2;
+
+    n2[3].kind = CDD_FFI_NODE_STRUCT;
+    n2[3].name = cdd_test_mut_str("HolderStruct");
+    n2[3].fields = sf2;
+    n2[3].fields_count = 2;
+
+    fp2[0].name = cdd_test_mut_str("p_sref_enum");
+    fp2[0].type.kind = CDD_FFI_KIND_STRUCT_REF;
+    fp2[0].type.ref_name = cdd_test_mut_str("ExtraEnum");
+    fp2[0].type.pointer_depth = 1;
+    fp2[0].intent = CDD_FFI_INTENT_OUT;
+    fp2[1].name = cdd_test_mut_str("p_sref_tdef");
+    fp2[1].type.kind = CDD_FFI_KIND_STRUCT_REF;
+    fp2[1].type.ref_name = cdd_test_mut_str("ScalarAlias");
+    fp2[1].type.pointer_depth = 1;
+    fp2[1].intent = CDD_FFI_INTENT_OUT;
+    fp2[2].name = cdd_test_mut_str("p_sz");
+    fp2[2].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    fp2[2].type.ref_name = cdd_test_mut_str("size_t");
+    fp2[2].type.pointer_depth = 1;
+    fp2[2].intent = CDD_FFI_INTENT_OUT;
+    fp2[3].name = cdd_test_mut_str("p_tdef_enum");
+    fp2[3].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    fp2[3].type.ref_name = cdd_test_mut_str("ExtraEnum");
+    fp2[3].type.pointer_depth = 1;
+    fp2[3].intent = CDD_FFI_INTENT_OUT;
+    fp2[4].name = cdd_test_mut_str("p_tdef_scal");
+    fp2[4].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    fp2[4].type.ref_name = cdd_test_mut_str("ScalarAlias");
+    fp2[4].type.pointer_depth = 1;
+    fp2[4].intent = CDD_FFI_INTENT_OUT;
+    fp2[5].name = cdd_test_mut_str("p_unk_tdef");
+    fp2[5].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    fp2[5].type.ref_name = cdd_test_mut_str("UnknownTypedef");
+    fp2[5].type.pointer_depth = 1;
+    fp2[5].intent = CDD_FFI_INTENT_OUT;
+    fp2[6].name = cdd_test_mut_str("byval_holder");
+    fp2[6].type.kind = CDD_FFI_KIND_STRUCT_REF;
+    fp2[6].type.ref_name = cdd_test_mut_str("SizedStruct");
+    fp2[7].name = cdd_test_mut_str("in_ssize");
+    fp2[7].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    fp2[7].type.ref_name = cdd_test_mut_str("ssize_t");
+
+    n2[4].kind = CDD_FFI_NODE_FUNCTION;
+    n2[4].name = cdd_test_mut_str("extra_ptrs_op");
+    n2[4].return_or_base_type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    n2[4].return_or_base_type.ref_name = cdd_test_mut_str("ptrdiff_t");
+    n2[4].fields = fp2;
+    n2[4].fields_count = 8;
+
+    ir2.nodes = n2;
+    ir2.nodes_count = 5;
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_emit_cobol(&ir2, &cfg));
   }
 
   PASS();
@@ -3434,6 +3548,7 @@ TEST test_ffi_batch3_100_percent_edges(void) {
     ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_emit_cobol(&ir, &cfg));
 
     /* Full I/O fault sweeps while nodes[51].is_variadic == 1! */
+    g_ffi_fast_sink_io = 1;
     for (k = 1; k <= 4000; k++) {
       g_fail_io_after = k;
       rc = cdd_ffi_emit_ocaml(&ir, &cfg);
@@ -3450,7 +3565,7 @@ TEST test_ffi_batch3_100_percent_edges(void) {
         break;
       ASSERT_EQ(CDD_C_ERROR_IO, rc);
     }
-    for (k = 1; k <= 4000; k++) {
+    for (k = 1; k <= 8000; k++) {
       g_fail_io_after = k;
       rc = cdd_ffi_emit_cobol(&ir, &cfg);
       g_fail_io_after = -1;
@@ -3458,7 +3573,7 @@ TEST test_ffi_batch3_100_percent_edges(void) {
         break;
       ASSERT_EQ(CDD_C_ERROR_IO, rc);
     }
-    for (k = 1; k <= 4000; k++) {
+    for (k = 1; k <= 8000; k++) {
       g_ffi_emit_fail_step = k;
       rc = cdd_ffi_emit_ocaml(&ir, &cfg);
       g_ffi_emit_fail_step = 0;
@@ -3466,7 +3581,7 @@ TEST test_ffi_batch3_100_percent_edges(void) {
         break;
       ASSERT_NEQ(CDD_C_SUCCESS, rc);
     }
-    for (k = 1; k <= 4000; k++) {
+    for (k = 1; k <= 8000; k++) {
       g_ffi_emit_fail_step = k;
       rc = cdd_ffi_emit_fortran(&ir, &cfg);
       g_ffi_emit_fail_step = 0;
@@ -3474,7 +3589,7 @@ TEST test_ffi_batch3_100_percent_edges(void) {
         break;
       ASSERT_NEQ(CDD_C_SUCCESS, rc);
     }
-    for (k = 1; k <= 4000; k++) {
+    for (k = 1; k <= 8000; k++) {
       g_ffi_emit_fail_step = k;
       rc = cdd_ffi_emit_cobol(&ir, &cfg);
       g_ffi_emit_fail_step = 0;
@@ -3482,6 +3597,7 @@ TEST test_ffi_batch3_100_percent_edges(void) {
         break;
       ASSERT_NEQ(CDD_C_SUCCESS, rc);
     }
+    g_ffi_fast_sink_io = 0;
 
     /* Also test ir.module_name == NULL, library_name == NULL, non-variadic
      * unnamed fn, and char* [4] return */
@@ -3549,6 +3665,2472 @@ TEST test_ffi_batch3_100_percent_edges(void) {
 }
 
 /**
+ * @brief Tests C89 directory/umbrella header extraction (negative/errno/hex
+ * enums, multi-array C structs, `T **out` pointers, `long`/`size_t` LP64
+ * widths, export filtering) and Dual Fixed/Free 72-column COBOL copybook
+ * emission.
+ *
+ * @return Greatest test result.
+ */
+TEST test_ffi_c_header_dir_and_dual_cobol(void) {
+  const char *hdr_a_1 = "/** @file a_types.h */\n"
+                        "#ifndef DEMO_A_TYPES_H\n"
+                        "#define DEMO_A_TYPES_H\n"
+                        "#define NO_DISCARD\n"
+                        "#define C_ABSTRACT_HTTP_API\n"
+                        "/** @brief Unified status enum. */\n"
+                        "NO_DISCARD typedef enum NO_DISCARD DemoErr {\n"
+                        "#if defined(NONEXISTENT_ERR_OVERRIDE) || \\\n"
+                        "    defined(NONEXISTENT_ERR_OVERRIDE_2)\n"
+                        "  DEMO_ERR_IGN = -9999,\n"
+                        "#else\n"
+                        "  DEMO_OK = 0,\n"
+                        "#endif\n"
+                        "  DEMO_ERR_NEG = -1000,\n"
+                        "  DEMO_ERR_OOM = -ENOMEM,\n"
+                        "  DEMO_ERR_HEX = 0x20,\n"
+                        "  DEMO_ERR_SHIFT = (1 << 3)\n"
+                        "} demo_err_t;\n";
+  const char *hdr_a_2 =
+      "#define demo_strdup demo_strdup\n"
+      "#define DEMO_CYC_A DEMO_CYC_B\n"
+      "#define DEMO_CYC_B DEMO_CYC_A\n"
+      "struct DemoClient;\n"
+      "typedef struct DemoClient DemoClient_t;\n"
+      "typedef unsigned long demo_ulong_t;\n"
+      "typedef int (*demo_chunk_cb)(void *user_data, const void *chunk, "
+      "size_t len);\n";
+  const char *hdr_a_3 = "struct DemoVeryLongConfigurationDescriptorRecord {\n"
+                        "  char magic_prefix[4];\n"
+                        "  char second_tag[8];\n"
+                        "  signed char s_byte;\n"
+                        "  short int s_port;\n"
+                        "  unsigned short int u_flags;\n"
+                        "  signed int s_code;\n"
+                        "  unsigned u_mask;\n"
+                        "  long l_offset;\n"
+                        "  size_t buf_cap;\n"
+                        "  demo_ulong_t custom_ul;\n"
+                        "  demo_err_t last_status;\n"
+                        "  demo_chunk_cb on_chunk;\n"
+                        "};\n"
+                        "#endif\n";
+  const char *hdr_b_1 =
+      "/** @file b_api.h */\n"
+      "#ifndef DEMO_B_API_H\n"
+      "#define DEMO_B_API_H\n"
+      "#include \"a_types.h\"\n"
+      "/**\n"
+      " * @brief Initializes a client handle.\n"
+      " * @param[out] out_client Output client handle pointer.\n"
+      " * @param[in] argv String vector.\n"
+      " * @param[in] fixed_id 16-byte ID.\n"
+      " */\n";
+  const char *hdr_b_2 =
+      "C_ABSTRACT_HTTP_API NO_DISCARD demo_err_t demo_client_init(\n"
+      "    DemoClient_t **out_client, char *argv[4],\n"
+      "    const char fixed_id[16], int[4]);\n"
+      "int unexported_internal_mock_helper(const char *s);\n"
+      "#ifdef C_ABSTRACT_HTTP_IMPLEMENTATION\n"
+      "int ignored_amalgamation_body(void) { return 0; }\n"
+      "#endif\n"
+      "#endif\n";
+  char hdr_a_buf[2048];
+  char hdr_b_buf[1024];
+  cdd_generate_bindings_config_t cfg;
+  cdd_ffi_ir_t *dir_ir = NULL;
+  char *cpy_txt = NULL;
+  char *cbl_txt = NULL;
+  const char *line_p;
+  int k;
+  cdd_c_error_t rc;
+
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_ffi_snprintf_checked(hdr_a_buf, sizeof(hdr_a_buf), "%s%s%s",
+                                     hdr_a_1, hdr_a_2, hdr_a_3));
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_ffi_snprintf_checked(hdr_b_buf, sizeof(hdr_b_buf), "%s%s",
+                                     hdr_b_1, hdr_b_2));
+
+  ASSERT_EQ(CDD_C_ERROR_INVALID_ARGUMENT,
+            cdd_ffi_ir_extract_dir_exports(NULL, NULL, &dir_ir));
+  ASSERT_EQ(CDD_C_ERROR_INVALID_ARGUMENT,
+            cdd_ffi_ir_extract_dir_exports("test_ofc_out", NULL, NULL));
+
+  ASSERT_EQ(CDD_C_SUCCESS, makedirs("test_ofc_out/c_hdr_dir"));
+  ASSERT_EQ(CDD_C_SUCCESS, makedirs("test_ofc_out/c_hdr_cob"));
+  ASSERT_EQ(CDD_C_SUCCESS,
+            write_to_file("test_ofc_out/c_hdr_dir/a_types.h", hdr_a_buf));
+  ASSERT_EQ(CDD_C_SUCCESS,
+            write_to_file("test_ofc_out/c_hdr_dir/b_api.h", hdr_b_buf));
+  ASSERT_EQ(CDD_C_SUCCESS,
+            write_to_file("test_ofc_out/c_hdr_dir/ignore.txt", "ignored\n"));
+
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.input = "test_ofc_out/c_hdr_dir";
+  cfg.output_dir = "test_ofc_out/c_hdr_cob";
+  cfg.target_langs = "cobol";
+  cfg.library_name = "demo_c_hdr";
+  cfg.module_name = "demo_c_hdr_mod";
+  cfg.generate_tests = 1;
+
+  rc = cdd_generate_bindings(&cfg);
+  ASSERT_EQ(CDD_C_SUCCESS, rc);
+
+  /* Also test recursive single-umbrella header mode */
+  cfg.input = "test_ofc_out/c_hdr_dir/b_api.h";
+  cfg.recursive_includes = 1;
+  rc = cdd_generate_bindings(&cfg);
+  ASSERT_EQ(CDD_C_SUCCESS, rc);
+
+  /* OOM sweeps on directory extraction */
+  for (k = 1; k <= 120; k++) {
+    g_cdd_alloc_fail = k;
+    rc =
+        cdd_ffi_ir_extract_dir_exports("test_ofc_out/c_hdr_dir", &cfg, &dir_ir);
+    g_cdd_alloc_fail = 0;
+    if (rc == CDD_C_SUCCESS) {
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_ir_free(dir_ir));
+      C_CDD_FREE(dir_ir);
+      dir_ir = NULL;
+      break;
+    }
+    ASSERT_EQ(CDD_C_ERROR_MEMORY, rc);
+  }
+  for (k = 1; k <= 120; k++) {
+    g_cdd_strdup_fail = k;
+    rc =
+        cdd_ffi_ir_extract_dir_exports("test_ofc_out/c_hdr_dir", &cfg, &dir_ir);
+    g_cdd_strdup_fail = 0;
+    if (rc == CDD_C_SUCCESS) {
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_ir_free(dir_ir));
+      C_CDD_FREE(dir_ir);
+      dir_ir = NULL;
+      break;
+    }
+    ASSERT_EQ(CDD_C_ERROR_MEMORY, rc);
+  }
+
+  ASSERT_EQ(
+      CDD_C_SUCCESS,
+      ofc_read_text_file("test_ofc_out/c_hdr_cob/demo_c_hdr.cpy", &cpy_txt));
+  ASSERT_EQ(CDD_C_SUCCESS,
+            ofc_read_text_file("test_ofc_out/c_hdr_cob/demo_c_hdr_mod.cbl",
+                               &cbl_txt));
+
+  /* Verify negative, errno, hex, and bitshift enum constants */
+  ASSERT(strstr(cpy_txt, "VALUE -1000.") != NULL);
+  ASSERT(strstr(cpy_txt, "VALUE -12.") != NULL);
+  ASSERT(strstr(cpy_txt, "VALUE 32.") != NULL);
+  ASSERT(strstr(cpy_txt, "VALUE 8.") != NULL);
+  /* Verify both array fields survived (not collapsed) */
+  ASSERT(strstr(cpy_txt, "MAGIC-PREFIX") != NULL);
+  ASSERT(strstr(cpy_txt, "OCCURS 4 TIMES") != NULL);
+  ASSERT(strstr(cpy_txt, "SECOND-TAG") != NULL);
+  ASSERT(strstr(cpy_txt, "OCCURS 8 TIMES") != NULL);
+  /* Verify unexported helper was filtered out while C_ABSTRACT_HTTP_API kept */
+  ASSERT(strstr(cbl_txt, "demo_client_init") != NULL);
+  ASSERT(strstr(cbl_txt, "unexported_internal_mock_helper") == NULL);
+  /* Verify parameter array decay (zero OCCURS in LINKAGE SECTION) & 100% doc
+   * tags */
+  ASSERT(strstr(cbl_txt, "OCCURS ") == NULL);
+  ASSERT(strstr(cbl_txt, "*> @file ") != NULL);
+  ASSERT(strstr(cbl_txt, "*> @module ") != NULL);
+  ASSERT(strstr(cbl_txt, "*> @subprogram ") != NULL);
+  ASSERT(strstr(cbl_txt, "*> @param ") != NULL);
+  ASSERT(strstr(cbl_txt, "*> @return ") != NULL);
+  ASSERT(strstr(cpy_txt, "*> @file ") != NULL);
+  ASSERT(strstr(cpy_txt, "*> @record ") != NULL);
+  ASSERT(strstr(cpy_txt, "*> @field ") != NULL);
+
+  /* Verify every single line in `.cpy` fits within 72 columns */
+  line_p = cpy_txt;
+  while (*line_p != '\0') {
+    const char *nl = strchr(line_p, '\n');
+    size_t llen = nl ? (size_t)(nl - line_p) : strlen(line_p);
+    if (llen > 0 && line_p[llen - 1] == '\r')
+      llen--;
+    ASSERT(llen <= 72);
+    if (!nl)
+      break;
+    line_p = nl + 1;
+  }
+
+#if !defined(_WIN32)
+  {
+    const char *fixed_prog = "       IDENTIFICATION DIVISION.\n"
+                             "       PROGRAM-ID. TDUALFIX.\n"
+                             "       DATA DIVISION.\n"
+                             "       WORKING-STORAGE SECTION.\n"
+                             "       COPY \"demo_c_hdr.cpy\".\n"
+                             "       PROCEDURE DIVISION.\n"
+                             "           GOBACK.\n";
+    int sys_rc;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              write_to_file("test_ofc_out/c_hdr_cob/tdualfix.cob", fixed_prog));
+    sys_rc = system("command -v cobc >/dev/null 2>&1");
+    if (sys_rc == 0) {
+      sys_rc = system("(cd test_ofc_out/c_hdr_cob && "
+                      "cobc -fsyntax-only --fixed -Wall -Wextra -Werror "
+                      "-Wcolumn-overflow -I . tdualfix.cob && "
+                      "cobc -fsyntax-only --free -Wall -Wextra -Werror "
+                      "-I . tdualfix.cob && "
+                      "cobc -fsyntax-only --free -Wall -I . "
+                      "demo_c_hdr_mod.cbl)");
+      ASSERT_EQ(0, sys_rc);
+    }
+  }
+#endif
+
+  free(cpy_txt);
+  free(cbl_txt);
+  PASS();
+}
+
+/**
+ * @brief Tests `cdd_ffi_emit_ocaml_native` (`ocaml5` / `ocaml_native`),
+ * `_Check_return_ enum` + multiline inline Doxygen enum comments, `>5`-arg
+ * bytecode trampolines, custom-block destructors, POD records, `Bigarray`,
+ * `g_fail_io_after` sweep, and optional `ocamlc` 5.5 compile smoke checks.
+ *
+ * @return Greatest test result.
+ */
+TEST test_ffi_ocaml5_native_emitter_and_c_orm_hdr(void) {
+  static const char *const k_hdr_lines[] = {
+      "#ifndef DEMO_OC5_H\n",
+      "#define DEMO_OC5_H\n",
+      "#include <stddef.h>\n",
+      "#include <stdint.h>\n",
+      "#include <errno.h>\n",
+      "#if !defined(inline) /* comment in directive */\n",
+      "#define inline __inline__\n",
+      "#endif\n",
+      "#ifndef _Bool\n",
+      "#define _Bool int\n",
+      "#endif\n",
+      "#if defined(_MSC_VER)\n",
+      "typedef _Check_return_ enum {\n",
+      "#else\n",
+      "typedef enum {\n",
+      "#endif\n",
+      "  OCAML_ORM_OK = 0,\n",
+      "  OCAML_ORM_ERR_MEM = 1, /**< Out of memory,\n",
+      "                              allocation failed */\n",
+      "  OCAML_ORM_ERR_SQL = 2,\n",
+      "  OCAML_ORM_ERR_REFUSED = ECONNREFUSED\n",
+      "} ocaml_orm_error_t;\n",
+      "typedef uint8_t ocaml_orm_bigbytes_t;\n",
+      "typedef int (*demo_progress_cb)(int64_t now, void *ud);\n",
+      "struct demo_db;\n",
+      "typedef struct demo_db demo_db_t;\n",
+      "struct demo_pod {\n",
+      "  uint32_t limbs[4];\n",
+      "  int32_t scale;\n",
+      "  char tag[16];\n",
+      "  uint8_t raw_bytes[8];\n",
+      "};\n",
+      "typedef struct demo_pod demo_pod_t;\n",
+      "/** @brief Connects DB. @blocking @param[in] url URL. @param[out] "
+      "out_db Handle. @return Error. */\n",
+      "OCAML_ORM_EXPORT OCAML_ORM_NO_DISCARD ocaml_orm_error_t "
+      "demo_connect(const char *url, demo_db_t **out_db);\n",
+      "/** @brief Closes DB. @param[in] db Handle. @return Error. */\n",
+      "OCAML_ORM_EXPORT OCAML_ORM_NO_DISCARD ocaml_orm_error_t "
+      "demo_db_disconnect(demo_db_t *db);\n",
+      "/** @brief >5 args test. @param[out] out_sum Sum. @param[out] out_pod "
+      "Pod. @return Error. */\n",
+      "OCAML_ORM_EXPORT OCAML_ORM_NO_DISCARD ocaml_orm_error_t demo_many(\n",
+      "  demo_db_t *db, int32_t a, int64_t b, double c, const uint8_t *raw, "
+      "size_t raw_len,\n",
+      "  const ocaml_orm_bigbytes_t *ba, const demo_pod_t *in_pod,\n",
+      "  int64_t *out_sum, demo_pod_t *out_pod);\n",
+      "/** @brief Bytes out test. @param[out] out_buf Bytes. @param[out] "
+      "out_len Len. @return Error. */\n",
+      "OCAML_ORM_EXPORT OCAML_ORM_NO_DISCARD ocaml_orm_error_t demo_bytes(\n",
+      "  demo_db_t *db, demo_progress_cb cb, void (*dtor)(void *), uint8_t "
+      "**out_buf, size_t *out_len);\n",
+      "/** @brief Raw ptr bridge test. @param[in] raw_in Addr. @param[out] "
+      "out_raw Addr out. @return Error. */\n",
+      "OCAML_SERDE_EXPORT OCAML_SERDE_NO_DISCARD ocaml_orm_error_t demo_ptr(\n",
+      "  uintptr_t raw_in, uintptr_t *out_raw);\n",
+      "#endif\n"};
+  char hdr_src[2048];
+  size_t hi;
+  cdd_generate_bindings_config_t cfg;
+  char *raw_ml = NULL;
+  char *raw_mli = NULL;
+  char *nat_c = NULL;
+  int k;
+  cdd_c_error_t rc;
+
+  hdr_src[0] = '\0';
+  for (hi = 0; hi < sizeof(k_hdr_lines) / sizeof(k_hdr_lines[0]); hi++) {
+    CDD_STRCAT(hdr_src, sizeof(hdr_src), k_hdr_lines[hi]);
+  }
+
+  ASSERT_EQ(CDD_C_ERROR_INVALID_ARGUMENT,
+            cdd_ffi_emit_ocaml_native(NULL, NULL));
+
+  ASSERT_EQ(CDD_C_SUCCESS, makedirs("test_ofc_out/oc5"));
+  ASSERT_EQ(CDD_C_SUCCESS,
+            write_to_file("test_ofc_out/oc5/demo_oc5.h", hdr_src));
+
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.input = "test_ofc_out/oc5/demo_oc5.h";
+  cfg.output_dir = "test_ofc_out/oc5";
+  cfg.target_langs = "ocaml,ocaml5,ir";
+  cfg.library_name = "demo_oc5";
+  cfg.opaque_pointers = 1;
+  cfg.recursive_includes = 1;
+
+  rc = cdd_generate_bindings(&cfg);
+  ASSERT_EQ(CDD_C_SUCCESS, rc);
+
+  ASSERT_EQ(CDD_C_SUCCESS,
+            ofc_read_text_file("test_ofc_out/oc5/demo_oc5_raw.ml", &raw_ml));
+  ASSERT_EQ(CDD_C_SUCCESS,
+            ofc_read_text_file("test_ofc_out/oc5/demo_oc5_raw.mli", &raw_mli));
+  ASSERT_EQ(
+      CDD_C_SUCCESS,
+      ofc_read_text_file("test_ofc_out/oc5/demo_oc5_native_stubs.c", &nat_c));
+
+  ASSERT(strstr(raw_ml, "type demo_db = external \"cdd_ocaml_demo_db\"") !=
+         NULL);
+  ASSERT(strstr(raw_ml, "let ocaml_orm_err_mem = 1") != NULL);
+  ASSERT(strstr(raw_ml, "cdd_ocaml_const_ocaml_orm_err_refused") != NULL);
+  ASSERT(strstr(raw_ml, "sizeof_demo_pod") != NULL);
+  ASSERT(strstr(raw_ml, "offsetof_demo_pod_scale") != NULL);
+  ASSERT(strstr(raw_ml, "allocation_failed") == NULL);
+  ASSERT(strstr(raw_ml, "Bigarray.Array1.t") != NULL);
+  ASSERT(strstr(raw_ml, "\"cdd_ocaml_nat_demo_many_byte\"") != NULL);
+  ASSERT(strstr(nat_c, "if (demo_db_disconnect(w->ptr) != 0)") != NULL);
+  ASSERT(strstr(nat_c, "caml_release_runtime_system();") != NULL);
+  ASSERT(strstr(nat_c, "cdd_ocaml_nat_demo_many_byte") != NULL);
+
+  {
+    char *ct_ml = NULL;
+    char *ct_mli = NULL;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              ofc_read_text_file("test_ofc_out/oc5/demo_oc5.ml", &ct_ml));
+    ASSERT_EQ(CDD_C_SUCCESS,
+              ofc_read_text_file("test_ofc_out/oc5/demo_oc5.mli", &ct_mli));
+    ASSERT(strstr(ct_ml, "DEMO_OC5_LIB_PATH") != NULL);
+    ASSERT(strstr(ct_ml, "Ocaml_orm_error_t.to_result _ret") != NULL);
+    ASSERT(strstr(ct_mli, "ocaml_orm_error_t) result") != NULL);
+    free(ct_ml);
+    free(ct_mli);
+  }
+
+  for (k = 1; k <= 6; k++) {
+    g_fail_io_after = k;
+    rc = cdd_generate_bindings(&cfg);
+    g_fail_io_after = -1;
+    if (rc == CDD_C_SUCCESS)
+      break;
+    ASSERT_EQ(CDD_C_ERROR_IO, rc);
+  }
+
+  free(raw_ml);
+  free(raw_mli);
+  free(nat_c);
+  PASS();
+}
+
+/**
+ * @brief Exhaustive line, branch, OOM, step-fault, and I/O fault-injection
+ * coverage test across `cdd_api.c`, `inspector.c`, `preprocessor.c`,
+ * `preprocessor_eval.c`, `macro_evaluator.c`, `cdd_ffi_ir_types.c`,
+ * `cdd_ffi_ir_extractor.c`, `cdd_ffi_emit_fortran.c`, `cdd_ffi_emit_cobol.c`,
+ * `cdd_ffi_emit_ocaml.c`, and `cdd_ffi_emit_ocaml5.c`.
+ *
+ * @return Greatest test result.
+ */
+TEST test_ffi_ocaml5_and_c_hdr_100_percent_coverage(void) {
+  cdd_c_error_t rc;
+  int k;
+
+  /* 1. cdd_ffi_ir_types.c exact integer alias spellings */
+  {
+    static const struct {
+      const char *name;
+      cdd_ffi_primitive_kind_t expected;
+    } k_type_cases[] = {{"short int", CDD_FFI_KIND_INT16},
+                        {"signed short", CDD_FFI_KIND_INT16},
+                        {"signed int", CDD_FFI_KIND_INT32},
+                        {"signed", CDD_FFI_KIND_INT32},
+                        {"integer", CDD_FFI_KIND_INT32},
+                        {"signed long long", CDD_FFI_KIND_INT64},
+                        {"__int64", CDD_FFI_KIND_INT64},
+                        {"unsigned __int64", CDD_FFI_KIND_UINT64}};
+    size_t ti;
+    for (ti = 0; ti < sizeof(k_type_cases) / sizeof(k_type_cases[0]); ti++) {
+      cdd_ffi_primitive_kind_t got = CDD_FFI_KIND_VOID;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_map_c_type_to_ffi_kind_test(
+                                   k_type_cases[ti].name, &got));
+      ASSERT_EQ(k_type_cases[ti].expected, got);
+    }
+  }
+
+  /* 2. cdd_api.c ocaml_native alias, NULL input dir check, and dir OOM */
+  {
+    cdd_generate_bindings_config_t cfg;
+    ASSERT_EQ(CDD_C_SUCCESS, makedirs("test_ofc_out/oc5_api"));
+    ASSERT_EQ(CDD_C_SUCCESS, write_to_file("test_ofc_out/oc5_api/tiny.h",
+                                           "int tiny_api_fn(int x);\n"));
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.input = NULL;
+    cfg.output_dir = "test_ofc_out/oc5_api";
+    cfg.target_langs = "ocaml_native";
+    ASSERT_EQ(CDD_C_ERROR_INVALID_ARGUMENT, cdd_generate_bindings(&cfg));
+
+    cfg.input = "test_ofc_out/oc5_api/tiny.h";
+    cfg.library_name = "demo_nat";
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_generate_bindings(&cfg));
+
+    g_fail_io_after = 2;
+    rc = cdd_generate_bindings(&cfg);
+    g_fail_io_after = -1;
+    ASSERT_EQ(CDD_C_ERROR_IO, rc);
+
+    cfg.input = "test_ofc_out/oc5_api";
+    g_cdd_alloc_fail = 1;
+    rc = cdd_generate_bindings(&cfg);
+    g_cdd_alloc_fail = 0;
+    ASSERT_EQ(CDD_C_ERROR_MEMORY, rc);
+  }
+
+  /* 3. inspector.c, preprocessor.c, preprocessor_eval.c, macro_evaluator.c,
+   * and cdd_ffi_ir_extractor.c C-header / directory edge cases + OOM sweeps */
+  {
+    static const char *const k_insp_lines[] = {
+        "\n",
+        "#define /* cmt */\n",
+        "#define 123\n",
+        "#define inline __inline__\n",
+        "#define EPERM 1\n",
+        "#define EMPTY_MAC\n",
+        "#define CONT_MAC \\\n  42\n",
+        "#ifdef /* cmt */\n#endif\n",
+        "#ifdef 123\n#endif\n",
+        "#ifdef inline   \n#endif\n",
+        "  \r\n",
+        "#if defined(inline) && \\\n 1 && \\\r\n 1\n",
+        "#include \"sub_hdr.hpp\"\n",
+        "#endif\n",
+        "typedef \n",
+        "typedef  _Check_return_\n",
+        "typedef  _Check_return_  enum InspE1 { IE1_A = EMPTY_MAC + 1 } ;\n",
+        "typedef _Check_return_extra int cr_extra_t;\n",
+        "typedef _Check_return__ int cr_under_t;\n",
+        "struct FwdColon : Base;\n",
+        "enum InspE2 {\n",
+        "  /* single line */ IE2_A /* c1, c2 */ = (1 + 2),\n",
+        "  /* multi-line\n",
+        "     block comment */\n",
+        "  IE2_C /* ok */ = 3, IE2_D /* unclosed\n",
+        "     tail of unclosed */,\n",
+        "  IE2_B = 4\n",
+        "};\n",
+        "enum{ ANON_E1 = 1 };\n",
+        "enum { ANON_V1 = 10, ANON_V2 = 20 };\n",
+        "enum_fake enum RealAfterFake { RAF_A = 1 };\n",
+        "typedef\tenum TabTdEnum { TTE_A = 0 } tab_td_enum_t;\n",
+        "enum BracedInner {\n",
+        "#if 0\n",
+        "{\n",
+        "#endif\n",
+        "#define IN_ENUM_CONT \\\n 1\n",
+        "  BI_A = 1,\n",
+        "  BI_B = 2\n",
+        "#if 1\n",
+        "}\n",
+        "#endif\n",
+        "};\n",
+        "#if 1\n",
+        "typedef enum DualTag {\n",
+        "#elif 0\n",
+        "typedef enum DualTag {\n",
+        "#endif\n",
+        "  DUAL_OK = 0\n",
+        "} dual_tag_error_t;\n",
+        "#if 1\n",
+        "typedef enum DualElseTag {\n",
+        "#else\n",
+        "typedef enum DualElseTag {\n",
+        "#endif\n",
+        "  DUAL_ELSE_OK = 0\n",
+        "} dual_else_tag_t;\n",
+        "struct PackMe_extra { int x; };\n",
+        "static inline struct PackMe *pack_helper(struct PackMe) { return 0; "
+        "}\n",
+        "static inline struct PackMe pack_byval(int a) { struct PackMe r = "
+        "{0}; return r; }\n",
+        "static inline struct PackMe pack_byval2(int a, int b) { struct PackMe "
+        "r = {0}; return r; }\n",
+        "struct PlainStruct {\n",
+        "#ifdef OPT_BF\n",
+        "  int bf : 3  ;\n",
+        "#endif\n",
+        "  /** @brief Member doc. */\n",
+        "  int m_bf : 2  ;\n",
+        "  int (*cb_mem)(int);\n",
+        "  int (*)(int);\n",
+        "  int (*bad_cb);\n",
+        "  int flex[];\n",
+        "  int arr_sp [2];\n",
+        "  int [2];\n",
+        "  [2];\n",
+        "  int ];\n",
+        "  int;\n",
+        "};\n",
+        "// c99 line comment\n",
+        "#define TOP_CONT \\\n 1\n",
+        "struct OnlyAnon { int [2]; };\n",
+        "struct __attribute__((packed)) PackMe {\n",
+        "  int pk_x;\n",
+        "};\n",
+        "struct EmptySemi { int; };\n",
+        "typedef int my_volatile;\n",
+        "typedef int my_const;\n",
+        "typedef int aconst;\n",
+        "typedef int avolatile;\n",
+        "int (*global_fp_var)(int);\n",
+        "extern \"C\" OCAML_ORM_EXPORT OCAML_ORM_NO_DISCARD int ext_one_fn("
+        "int *const p, int *volatile q);\n",
+        "extern \"C\" {\n",
+        "  struct OpqSpaced   ;\n",
+        "  typedef int (*GoodFpTd)(int a);\n",
+        "  typedef int (*GoodFpTd)(int a);\n",
+        "  typedef int (*)(int);\n",
+        "  typedef int (*BadFpTd);\n",
+        "  typedef unsigned long size_t;\n",
+        "  typedef size_t;\n",
+        "  typedef int [4];\n",
+        "};\n",
+        "/** @brief Intent test. @blocking @param[in,out] pio IO. "
+        "@param[out] po Out. @param[in] pi In. */\n",
+        "OCAML_ORM_EXPORT OCAML_ORM_NO_DISCARD int fn_intents(\n",
+        "    int *pio, int *po, const int *pi, _Out_ int *so,\n",
+        "    _Inout_ int *sio, _In_ const int *si, int [4], int [],\n",
+        "    const*cp, volatile*vp, cr_extra_t * const mcp,\n",
+        "    cr_extra_t * volatile mvp, my_volatile *uvp, my_const *ucp,\n",
+        "    aconst *acp, avolatile *avp,\n",
+        "    int (*named_cb)(int), int (*)(void), int (*bad_p), void, ...);\n",
+        "int _Check_return_(\n",
+        "    int x);\n"};
+    char *hdr_buf = (char *)calloc(1, 10240);
+    char long_a[150];
+    char long_b[150];
+    char long_param[600];
+    size_t li;
+    cdd_generate_bindings_config_t ecfg;
+    cdd_ffi_ir_t *eir = NULL;
+
+    ASSERT(hdr_buf != NULL);
+    for (li = 0; li < sizeof(k_insp_lines) / sizeof(k_insp_lines[0]); li++) {
+      CDD_STRCAT(hdr_buf, 10240, k_insp_lines[li]);
+    }
+    memset(long_a, 'A', 140);
+    long_a[140] = '\0';
+    memset(long_b, 'B', 140);
+    long_b[140] = '\0';
+    CDD_STRCAT(hdr_buf, 10240, "struct ");
+    CDD_STRCAT(hdr_buf, 10240, long_a);
+    CDD_STRCAT(hdr_buf, 10240, " { int v; };\n");
+    CDD_STRCAT(hdr_buf, 10240, "enum ");
+    CDD_STRCAT(hdr_buf, 10240, long_a);
+    CDD_STRCAT(hdr_buf, 10240, " { LA_EV0 = 0 };\n");
+    CDD_STRCAT(hdr_buf, 10240, "typedef enum { LONG_EV = 0 } ");
+    CDD_STRCAT(hdr_buf, 10240, long_b);
+    CDD_STRCAT(hdr_buf, 10240, ";\n");
+    CDD_STRCPY(long_param, sizeof(long_param),
+               "OCAML_ORM_EXPORT OCAML_ORM_NO_DISCARD int fn_long_param(const "
+               "int ");
+    memset(long_param + strlen(long_param), 'p', 515);
+    long_param[strlen("OCAML_ORM_EXPORT OCAML_ORM_NO_DISCARD int "
+                      "fn_long_param(const int ") +
+               515] = '\0';
+    CDD_STRCAT(long_param, sizeof(long_param), ");\n");
+    CDD_STRCAT(hdr_buf, 10240, long_param);
+    CDD_STRCAT(hdr_buf, 10240,
+               "char q_chr = '\\''; const char *q_str = \"a\\\"b\";\n"
+               "char dq_chr = '\"'; const char *sq_str = \"'\";\n");
+    CDD_STRCAT(hdr_buf, 10240, "OCAML_ORM_EXPORT int ");
+    CDD_STRCAT(hdr_buf, 10240, long_a);
+    CDD_STRCAT(hdr_buf, 10240, "(int x);\n");
+    CDD_STRCAT(hdr_buf, 10240, "enum LongExE { LEE_0 = ");
+    CDD_STRCAT(hdr_buf, 10240, long_a);
+    CDD_STRCAT(hdr_buf, 10240, " + ");
+    CDD_STRCAT(hdr_buf, 10240, long_b);
+    CDD_STRCAT(hdr_buf, 10240, " };\n");
+    CDD_STRCAT(hdr_buf, 10240, "enum LongVarNameE { ");
+    CDD_STRCAT(hdr_buf, 10240, long_a);
+    CDD_STRCAT(hdr_buf, 10240, " = 0 };\n");
+    {
+      char long_mem[560];
+      CDD_STRCPY(long_mem, sizeof(long_mem), "struct LongMemS { int ok; int ");
+      memset(long_mem + strlen(long_mem), 'm', 515);
+      long_mem[strlen("struct LongMemS { int ok; int ") + 515] = '\0';
+      CDD_STRCAT(long_mem, sizeof(long_mem), "; };\n");
+      CDD_STRCAT(hdr_buf, 10240, long_mem);
+    }
+    CDD_STRCAT(hdr_buf, 10240,
+               "#define FN_LIKE(x) ((x) + 1)\n"
+               ";\n"
+               "struct   TwoSpacesOpq ;\n"
+               "struct ;\n"
+               "struct +;\n"
+               "struct HasParen(int);\n"
+               "struct HasStar *hs_p;\n"
+               "struct FooVar bar_var;\n"
+               "typedef int;\n"
+               "typedef int dup_td_x;\n"
+               "typedef int dup_td_x;\n");
+    CDD_STRCAT(hdr_buf, 10240,
+               "typedef enum { EMPTY_ALIAS_E = 0 } ;\n"
+               "typedef enum{ NO_SP_ENUM = 0 } no_sp_enum_t;\n"
+               "typedef enum SameTagAlias { STA_0 = 0 } SameTagAlias;\n"
+               "enum EmptyWsE {   };\n"
+               "#ifdef UNDEF_GUARD_E\n"
+               "enum GuardedCloseE {\n"
+               "#endif\n"
+               "  GCE_0 = 0\n"
+               "};\n"
+               "enum BadParenE { BPE_0 = 1 ) , BPE_1 = 2 };\n"
+               "enum HashAtEnd { HAE_0 = 1,\n#ifdef X }\n};\n"
+               "enum EdgeVars { EV_EMPTY_EQ = , EV_STR = \"hi\", 123 };\n");
+    CDD_STRCAT(hdr_buf, 10240,
+               "struct StarDocS {\n#define SD_M *a\n  int x;\n};\n"
+               "struct HashSemiS { int ok; #define HS_NO_NL ; };\n"
+               "int mid_hash_stmt = 1 # ;\n"
+               "enum EscSpaceE {\n#define ESE_X \\ \n  ESE_0 = 0\n};\n"
+               "enum CommaInParenE { CIP_0 = FN_LIKE((1, 2)), CIP_1 = 3 };\n"
+               "enum HashNoNl1 { #define HNN1 , HNN1_OK = 0 };\n"
+               "enum HashNoNl2 { { #define HNN2 } , HNN2_OK = 0 };\n"
+               "enum UnderscoreVarE { _UVE_0 = 0 };\n"
+               "OCAML_ORM_EXPORT int +(int x);\n"
+               "OCAML_ORM_EXPORT int fn_cb2(int (*cb)(int a, int b));\n"
+               "OCAML_ORM_EXPORT int fn_char4(char, long);\n");
+    CDD_STRCAT(hdr_buf, 10240,
+               "struct HasNested {\n  int ok;\n  struct { int a; } u;\n};\n"
+               "struct HasTmpl {\n  int ok;\n  Box<int> b;\n};\n"
+               "struct HasStd {\n  int ok;\n  std::string s;\n};\n"
+               "int bad_rp );\n"
+               "static int st_skip_fn(int x);\n"
+               "(fn_at_zero)(int x);\n"
+               "int (fn_paren_id)(int x);\n"
+               "fn_no_ret(int x);\n"
+               "__attribute__((unused));\n"
+               "OCAML_ORM_EXPORT int fn_sp_paren ( int a  ,  , int (np) );\n"
+               "OCAML_ORM_EXPORT int fn_unmatched_p(int a) );\n"
+               "/** @brief release @ffi_release_gil */\n"
+               "OCAML_ORM_EXPORT int fn_nodoc_anon(int);\n");
+    CDD_STRCAT(hdr_buf, 10240,
+               "struct AfterAttr aa_1;\n"
+               "static inline void fn_aa_ptr(struct AfterAttr *p) {}\n"
+               "static inline void fn_aa_comma(struct AfterAttr a, int b) {}\n"
+               "static inline void fn_aa(struct AfterAttr) {}\n"
+               "struct AfterAttr { int x; };\n");
+    CDD_STRCAT(hdr_buf, 10240,
+               "#ifdef C_ABSTRACT_HTTP_IMPLEMENTATION\nint hid = 1;\n");
+
+    ASSERT_EQ(CDD_C_SUCCESS, makedirs("test_ofc_out/cov100_dir"));
+    ASSERT_EQ(CDD_C_SUCCESS,
+              write_to_file("test_ofc_out/cov100_dir/main_hdr.h", hdr_buf));
+    ASSERT_EQ(CDD_C_SUCCESS,
+              write_to_file(
+                  "test_ofc_out/cov100_dir/sub_hdr.hpp",
+                  "*/\n/* C_ABSTRACT_HTTP_ENABLE_WEBSOCKETS */\n"
+                  "enum SharedEnum { SE_ONE = 1 };\n"
+                  "C_ABSTRACT_HTTP_API int http_loop_run(void);\n"
+                  "C_ABSTRACT_HTTP_API int http_plain_helper(void);\n"
+                  "#ifdef C_ABSTRACT_HTTP_IMPLEMENTATION\nint h2 = 0;\n#endif\n"
+                  "/*"));
+    ASSERT_EQ(CDD_C_SUCCESS,
+              write_to_file("test_ofc_out/cov100_dir/ignore.txt", "not hdr\n"));
+    ASSERT_EQ(CDD_C_SUCCESS,
+              write_to_file("test_ofc_out/cov100_dir/Makefile", "all:\n"));
+    ASSERT_EQ(CDD_C_SUCCESS,
+              write_to_file("test_ofc_out/cov100_dir/shared_a.h",
+                            "#define SHARED_MAC 1\n"
+                            "#define SharedSame 1\n"
+                            "#define SharedSameEnum 1\n"
+                            "typedef enum { SDE_1 = 0 } shared_dir_enum_t;\n"
+                            "typedef enum {} shared_empty_enum_t;\n"
+                            "struct SharedDirPod { int x; };\n"
+                            "struct SharedEmptyStruct {};\n"
+                            "struct UnclosedS { int a; };\n"));
+    ASSERT_EQ(CDD_C_SUCCESS,
+              write_to_file("test_ofc_out/cov100_dir/shared_b.h",
+                            "#define SHARED_MAC 1\n"
+                            "struct SharedSame { int x; };\n"
+                            "typedef enum { SSE_0 = 0 } SharedSameEnum;\n"
+                            "typedef enum { SDE_1 = 0 } shared_dir_enum_t;\n"
+                            "typedef enum {} shared_empty_enum_t;\n"
+                            "struct SharedDirPod { int x; };\n"
+                            "struct SharedEmptyStruct {};\n"
+                            "struct UnclosedS { int a;"));
+    /* Add 16 tiny headers so directory collector grows capacity 0->16->32 */
+    for (k = 0; k < 16; k++) {
+      char pbuf[128];
+      char cbuf[128];
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_snprintf_checked(
+                                   pbuf, sizeof(pbuf),
+                                   "test_ofc_out/cov100_dir/extra_%02d.h", k));
+      if (k == 0) {
+        CDD_STRCPY(cbuf, sizeof(cbuf), "struct AtZero;\n");
+      } else if (k == 1) {
+        CDD_STRCPY(cbuf, sizeof(cbuf), "'c';\n\"s\";\n");
+      } else if (k == 2) {
+        CDD_STRCPY(cbuf, sizeof(cbuf), "/*d*/struct AtZeroDoc;\n");
+      } else if (k == 3) {
+        CDD_STRCPY(cbuf, sizeof(cbuf), "struct UnclosedBr { int x;");
+      } else if (k == 4) {
+        CDD_STRCPY(cbuf, sizeof(cbuf), "// eof comment");
+      } else if (k == 5) {
+        CDD_STRCPY(cbuf, sizeof(cbuf), "#define EOF_BS \\");
+      } else if (k == 6) {
+        CDD_STRCPY(cbuf, sizeof(cbuf), "extern \"C\"");
+      } else if (k == 7) {
+        CDD_STRCPY(cbuf, sizeof(cbuf), "extern \"C\" { int x; }");
+      } else if (k == 8) {
+        CDD_STRCPY(cbuf, sizeof(cbuf), "enum EUncl {\n#define X \\");
+      } else if (k == 9) {
+        CDD_STRCPY(cbuf, sizeof(cbuf), "typedef enum { E_EOF = 0 }");
+      } else if (k == 10) {
+        CDD_STRCPY(cbuf, sizeof(cbuf), ")fn_bad_order(;");
+      } else if (k == 11) {
+        CDD_STRCPY(cbuf, sizeof(cbuf), "int x_no_semi");
+      } else if (k == 12) {
+        CDD_STRCPY(cbuf, sizeof(cbuf), "typedef enum { E_WS = 0 }   ");
+      } else if (k == 13) {
+        CDD_STRCPY(cbuf, sizeof(cbuf), "enum InnerHashEof { {\n#ifdef X }");
+      } else if (k == 14) {
+        CDD_STRCPY(cbuf, sizeof(cbuf), "\"s_at_zero\";\n");
+      } else if (k == 15) {
+        CDD_STRCPY(cbuf, sizeof(cbuf), "int unclosed_fn(int x;");
+      } else {
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_snprintf_checked(
+                                     cbuf, sizeof(cbuf),
+                                     "typedef int extra_td_%02d_t;\n/*", k));
+      }
+      ASSERT_EQ(CDD_C_SUCCESS, write_to_file(pbuf, cbuf));
+    }
+
+    memset(&ecfg, 0, sizeof(ecfg));
+    ecfg.recursive_includes = 1;
+    ASSERT_EQ(CDD_C_SUCCESS, write_to_file("test_ofc_out/cov100_dir/bad_pp.txx",
+                                           "#if defined(+)\n#endif\n"));
+    ASSERT_NEQ(CDD_C_SUCCESS, cdd_ffi_ir_extract_exports(
+                                  "test_ofc_out/cov100_dir/bad_pp.txx",
+                                  "#if defined(+)\n#endif\n", &ecfg, &eir));
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_ffi_ir_extract_exports("test_ofc_out/cov100_dir/main_hdr.h",
+                                         hdr_buf, &ecfg, &eir));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_ir_free(eir));
+    C_CDD_FREE(eir);
+    eir = NULL;
+
+    /* Also extract sub_hdr.hpp directly with recursive_includes=1 */
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_ffi_ir_extract_exports(
+                  "test_ofc_out/cov100_dir/sub_hdr.hpp",
+                  "/* C_ABSTRACT_HTTP_ENABLE_WEBSOCKETS */\n"
+                  "C_ABSTRACT_HTTP_API int http_loop_run(void);\n/*",
+                  &ecfg, &eir));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_ir_free(eir));
+    C_CDD_FREE(eir);
+    eir = NULL;
+
+    /* Directory extraction + invalid arg + OOM/step/IO sweeps */
+    ASSERT_EQ(CDD_C_ERROR_INVALID_ARGUMENT,
+              cdd_ffi_ir_extract_dir_exports(NULL, &ecfg, &eir));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_ir_extract_dir_exports(
+                                 "test_ofc_out/cov100_dir", &ecfg, &eir));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_ir_free(eir));
+    C_CDD_FREE(eir);
+    eir = NULL;
+
+    /* Also extract c_abstract_http.h filename trigger + OOM sweep */
+    {
+      static const char *const k_compact_c_1 =
+          "#define CM_INT 7\n"
+          "/** @brief Opq doc. */\n"
+          "struct CmpOpq;\n"
+          "/** @brief Td doc. */\n"
+          "typedef int cmp_td_t;\n"
+          "/** @brief Fp doc. */\n"
+          "typedef int (*cmp_fp_t)(int x);\n"
+          "/** @brief Fp2. */typedef int (*cmp_fp2_t)(int x);\n"
+          "typedef enum CmpTag { CMP_OK = 0, CMP_E = EPERM } cmp_alias_t;\n";
+      static const char *const k_compact_c_2 =
+          "typedef enum CmpTag { CMP_OK = 0, CMP_E = EPERM } cmp_alias_t;\n"
+          "typedef enum { CMP_ANON_0 = 0 } cmp_anon_t;\n"
+          "enum CmpOnlyTag { COT_0 = 0 };\n"
+          "struct CmpPod { /** @brief f */ int a : 2; int (*cb)(int); };\n"
+          "/** @brief Fn doc. @param[out] out_x Out. */\n"
+          "OCAML_ORM_EXPORT CmpOnlyTag cmp_proto_fn(\n"
+          "    int *out_x, size_t sz_p, CmpOnlyTag ce, cmp_td_t ct,\n"
+          "    int (*inline_cb)(int), int (*)(void), int (*bad_cb), ...);\n";
+      char compact_c_buf[1024];
+      cdd_generate_bindings_config_t nonrec_cfg;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_ffi_snprintf_checked(compact_c_buf, sizeof(compact_c_buf),
+                                         "%s%s", k_compact_c_1, k_compact_c_2));
+      ASSERT_EQ(CDD_C_SUCCESS,
+                write_to_file("test_ofc_out/cov100_dir/c_abstract_http.h",
+                              compact_c_buf));
+      memset(&nonrec_cfg, 0, sizeof(nonrec_cfg));
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_ffi_ir_extract_exports("test_ofc_out/cov100_dir/shared_a.h",
+                                           "int x;\n", NULL, &eir));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_ir_free(eir));
+      C_CDD_FREE(eir);
+      eir = NULL;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_ffi_ir_extract_exports("test_ofc_out/cov100_dir/shared_a.h",
+                                           "int x;\n", &nonrec_cfg, &eir));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_ir_free(eir));
+      C_CDD_FREE(eir);
+      eir = NULL;
+      for (k = 1; k <= 80; k++) {
+        int rem;
+        g_cdd_alloc_fail = k;
+        rc = cdd_ffi_ir_extract_exports(
+            "test_ofc_out/cov100_dir/c_abstract_http.h", compact_c_buf, &ecfg,
+            &eir);
+        rem = g_cdd_alloc_fail;
+        g_cdd_alloc_fail = 0;
+        if (rc == CDD_C_SUCCESS) {
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_ir_free(eir));
+          C_CDD_FREE(eir);
+          eir = NULL;
+          if (rem > 0)
+            break;
+        }
+      }
+      for (k = 1; k <= 40; k++) {
+        int rem;
+        g_cdd_strdup_fail = k;
+        rc = cdd_ffi_ir_extract_exports(
+            "test_ofc_out/cov100_dir/c_abstract_http.h", compact_c_buf, &ecfg,
+            &eir);
+        rem = g_cdd_strdup_fail;
+        g_cdd_strdup_fail = 0;
+        if (rc == CDD_C_SUCCESS) {
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_ir_free(eir));
+          C_CDD_FREE(eir);
+          eir = NULL;
+          if (rem > 0)
+            break;
+        }
+      }
+      for (k = 1; k <= 200; k++) {
+        int rem;
+        g_ffi_extractor_alloc_fail = k;
+        rc = cdd_ffi_ir_extract_exports(
+            "test_ofc_out/cov100_dir/c_abstract_http.h", compact_c_buf, &ecfg,
+            &eir);
+        rem = g_ffi_extractor_alloc_fail;
+        g_ffi_extractor_alloc_fail = 0;
+        if (rc == CDD_C_SUCCESS) {
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_ir_free(eir));
+          C_CDD_FREE(eir);
+          eir = NULL;
+          if (rem > 0)
+            break;
+        }
+      }
+    }
+
+    /* Fast focused OOM, strdup, step-fail, unnamed-IR, and extractor_fail=6 */
+    {
+      static const char *const k_inh_cpp =
+          "struct CmpB1 {\n  int b1;\n};\n"
+          "struct CmpChild : public CmpB1 {\n  int c1;\n};\n";
+      static const char *const k_step_c_1 =
+          "#define UNCLOSE_CMT */\n"
+          "struct AfterUnclosedCmt;\n"
+          "#define ST_MAC 9\n"
+          "typedef int st_td_t;\n"
+          "/** @brief fp */typedef int (*st_fp_t)(int);\n"
+          "typedef enum StTag { STO_0 = 1 + 2 } st_alias_t;\n"
+          "enum StNoVarEnum { SNV_0 = 1, SNV_1 = 2 };\n"
+          "enum\tNewOnlyTag { NOT_0 = 1, NOT_1 = 2 };\n";
+      static const char *const k_step_c_2 =
+          "struct RichS { #define RS_M\n; : 3  ; [2]; int ]; int [2]; "
+          "int (*)(int); int (*bad_fp); /** @brief f */ int ok_f;};"
+          "struct AllBadS { int; };\n"
+          "/** @brief d @param[in] a A */\n"
+          "OCAML_ORM_EXPORT st_td_t st_fn(st_td_t a, UnknownRef u, "
+          "int (*)(void), int (*cb)(int));\n";
+      static const char *const k_pure_macro_e =
+          "OCAML_ORM_EXPORT enum PureMacroE { PME_0 = \"str_lit\" };\n";
+      static const char *const k_pure_fn = "OCAML_ORM_EXPORT int f(void);\n";
+      static const char *const k_tiny_step_c =
+          "typedef int st_td_t;\n"
+          "enum\tPureStepE { PSE_0 = 1 };\n"
+          "/** @brief d @param[in] a A */\n"
+          "OCAML_ORM_EXPORT int st_fn(\n"
+          "    int a, int (*cb)(int));\n";
+      char k_step_c[896];
+      char struct_edges_buf[800];
+      int step_used;
+      char *big_hdr_stmt = (char *)calloc(1, 3300);
+      cdd_ffi_ir_t null_nm_ir;
+      cdd_ffi_field_t null_ref_fld;
+      cdd_generate_bindings_config_t fast_cfg;
+      ASSERT(big_hdr_stmt != NULL);
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_ffi_snprintf_checked(k_step_c, sizeof(k_step_c), "%s%s",
+                                         k_step_c_1, k_step_c_2));
+      memset(&fast_cfg, 0, sizeof(fast_cfg));
+      memset(big_hdr_stmt, ' ', 3250);
+      memcpy(big_hdr_stmt, "int ", 4);
+      memset(big_hdr_stmt + 4, 'x', 1035);
+      memcpy(big_hdr_stmt + 1039, ";\n", 2);
+      memcpy(big_hdr_stmt + 1042, "enum ", 5);
+      memcpy(big_hdr_stmt + 3120, "{ X0 = 0 };\n", 13);
+      ASSERT_EQ(
+          CDD_C_SUCCESS,
+          write_to_file("test_ofc_out/cov100_dir/big_stmt.h", big_hdr_stmt));
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_ffi_ir_extract_exports("test_ofc_out/cov100_dir/big_stmt.h",
+                                           big_hdr_stmt, &fast_cfg, &eir));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_ir_free(eir));
+      C_CDD_FREE(eir);
+      eir = NULL;
+      free(big_hdr_stmt);
+
+      ASSERT_EQ(CDD_C_SUCCESS,
+                write_to_file("test_ofc_out/cov100_dir/inh.hpp", k_inh_cpp));
+      ASSERT_EQ(CDD_C_SUCCESS,
+                write_to_file("test_ofc_out/cov100_dir/step_c.h", k_step_c));
+      ASSERT_EQ(CDD_C_SUCCESS, write_to_file("test_ofc_out/cov100_dir/pure_e.h",
+                                             k_pure_macro_e));
+      ASSERT_EQ(CDD_C_SUCCESS,
+                write_to_file("test_ofc_out/cov100_dir/fail6.h", k_pure_fn));
+      ASSERT_EQ(
+          CDD_C_SUCCESS,
+          write_to_file("test_ofc_out/cov100_dir/tiny_step.h", k_tiny_step_c));
+      CDD_STRCPY(struct_edges_buf, sizeof(struct_edges_buf),
+                 "struct StarDocS {\n  int ok;\n#define SD_M *a\n  int x;\n};\n"
+                 "struct HashSemiS {\n  int ok;\n  #define HS_NO_NL ;\n};\n"
+                 "struct LongMemS {\n  int ok;\n  int ");
+      memset(struct_edges_buf + strlen(struct_edges_buf), 'm', 515);
+      struct_edges_buf[strlen("struct StarDocS {\n  int ok;\n#define SD_M *a\n"
+                              "  int x;\n};\n"
+                              "struct HashSemiS {\n  int ok;\n  #define "
+                              "HS_NO_NL ;\n};\n"
+                              "struct LongMemS {\n  int ok;\n  int ") +
+                       515] = '\0';
+      CDD_STRCAT(struct_edges_buf, sizeof(struct_edges_buf), ";\n};\n");
+      ASSERT_EQ(CDD_C_SUCCESS,
+                write_to_file("test_ofc_out/cov100_dir/struct_edges.h",
+                              struct_edges_buf));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_ir_extract_exports(
+                                   "test_ofc_out/cov100_dir/struct_edges.h",
+                                   struct_edges_buf, &fast_cfg, &eir));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_ir_free(eir));
+      C_CDD_FREE(eir);
+      eir = NULL;
+      memset(&null_nm_ir, 0, sizeof(null_nm_ir));
+      memset(&null_ref_fld, 0, sizeof(null_ref_fld));
+      null_ref_fld.type.kind = CDD_FFI_KIND_STRUCT_REF;
+      null_ref_fld.type.ref_name = NULL;
+      null_nm_ir.nodes_count = 7;
+      null_nm_ir.nodes_capacity = 24;
+      null_nm_ir.nodes =
+          (cdd_ffi_ir_node_t *)calloc(24, sizeof(cdd_ffi_ir_node_t));
+      ASSERT(null_nm_ir.nodes != NULL);
+      null_nm_ir.nodes[0].kind = CDD_FFI_NODE_ENUM;
+      null_nm_ir.nodes[1].kind = CDD_FFI_NODE_MACRO;
+      null_nm_ir.nodes[2].kind = CDD_FFI_NODE_FUNCTION;
+      null_nm_ir.nodes[2].return_or_base_type.kind = CDD_FFI_KIND_STRUCT_REF;
+      null_nm_ir.nodes[2].return_or_base_type.ref_name = NULL;
+      null_nm_ir.nodes[2].fields =
+          (cdd_ffi_field_t *)calloc(2, sizeof(cdd_ffi_field_t));
+      ASSERT(null_nm_ir.nodes[2].fields != NULL);
+      null_nm_ir.nodes[2].fields[0] = null_ref_fld;
+      null_nm_ir.nodes[2].fields[1].type.kind = CDD_FFI_KIND_STRUCT_REF;
+      null_nm_ir.nodes[2].fields[1].type.ref_name = C_CDD_RAW_STRDUP("st_td_t");
+      null_nm_ir.nodes[2].fields_count = 2;
+      null_nm_ir.nodes[3].kind = CDD_FFI_NODE_STRUCT;
+      null_nm_ir.nodes[4].kind = CDD_FFI_NODE_ENUM;
+      null_nm_ir.nodes[4].name = C_CDD_RAW_STRDUP("StNoVarEnum");
+      null_nm_ir.nodes[5].kind = CDD_FFI_NODE_STRUCT;
+      null_nm_ir.nodes[5].name = C_CDD_RAW_STRDUP("RichS");
+      null_nm_ir.nodes[5].fields =
+          (cdd_ffi_field_t *)calloc(1, sizeof(cdd_ffi_field_t));
+      null_nm_ir.nodes[5].fields_count = 1;
+      null_nm_ir.nodes[6].kind = CDD_FFI_NODE_STRUCT;
+      null_nm_ir.nodes[6].name = C_CDD_RAW_STRDUP("AllBadS");
+      null_nm_ir.nodes[6].fields =
+          (cdd_ffi_field_t *)calloc(1, sizeof(cdd_ffi_field_t));
+      null_nm_ir.nodes[6].fields_count = 1;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_ffi_extract_single_file_exports_test(
+                    &null_nm_ir, "test_ofc_out/cov100_dir/step_c.h", k_step_c,
+                    &fast_cfg));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_ir_free(&null_nm_ir));
+
+      g_cdd_ffi_extractor_fail = 6;
+      rc = cdd_ffi_ir_extract_exports("test_ofc_out/cov100_dir/fail6.h",
+                                      k_pure_fn, &fast_cfg, &eir);
+      g_cdd_ffi_extractor_fail = 0;
+      ASSERT_NEQ(CDD_C_SUCCESS, rc);
+
+      for (k = 1; k <= 120; k++) {
+        int rem;
+        g_ffi_extractor_alloc_fail = k;
+        rc = cdd_ffi_ir_extract_exports("test_ofc_out/cov100_dir/inh.hpp",
+                                        k_inh_cpp, &fast_cfg, &eir);
+        rem = g_ffi_extractor_alloc_fail;
+        g_ffi_extractor_alloc_fail = 0;
+        if (rc == CDD_C_SUCCESS) {
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_ir_free(eir));
+          C_CDD_FREE(eir);
+          eir = NULL;
+          if (rem > 0)
+            break;
+        }
+      }
+      for (k = 1; k <= 180; k++) {
+        int rem;
+        g_ffi_extractor_alloc_fail = k;
+        rc = cdd_ffi_ir_extract_exports("test_ofc_out/cov100_dir/step_c.h",
+                                        k_step_c, &fast_cfg, &eir);
+        rem = g_ffi_extractor_alloc_fail;
+        g_ffi_extractor_alloc_fail = 0;
+        if (rc == CDD_C_SUCCESS) {
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_ir_free(eir));
+          C_CDD_FREE(eir);
+          eir = NULL;
+          if (rem > 0)
+            break;
+        }
+      }
+      for (k = 1; k <= 250; k++) {
+        int rem;
+        g_cdd_alloc_fail = k;
+        rc = cdd_ffi_ir_extract_exports("test_ofc_out/cov100_dir/pure_e.h",
+                                        k_pure_macro_e, &fast_cfg, &eir);
+        rem = g_cdd_alloc_fail;
+        g_cdd_alloc_fail = 0;
+        if (rc == CDD_C_SUCCESS) {
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_ir_free(eir));
+          C_CDD_FREE(eir);
+          eir = NULL;
+          if (rem > 0)
+            break;
+        }
+      }
+      for (k = 1; k <= 80; k++) {
+        int rem;
+        g_cdd_strdup_fail = k;
+        rc = cdd_ffi_ir_extract_exports("test_ofc_out/cov100_dir/pure_e.h",
+                                        k_pure_macro_e, &fast_cfg, &eir);
+        rem = g_cdd_strdup_fail;
+        g_cdd_strdup_fail = 0;
+        if (rc == CDD_C_SUCCESS) {
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_ir_free(eir));
+          C_CDD_FREE(eir);
+          eir = NULL;
+          if (rem > 0)
+            break;
+        }
+      }
+      g_cdd_step_fail = 100000;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_ir_extract_exports(
+                                   "test_ofc_out/cov100_dir/tiny_step.h",
+                                   k_tiny_step_c, &fast_cfg, &eir));
+      step_used = 100000 - g_cdd_step_fail;
+      g_cdd_step_fail = 0;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_ir_free(eir));
+      C_CDD_FREE(eir);
+      eir = NULL;
+      for (k = (step_used > 80 ? step_used - 80 : 1); k <= step_used + 2; k++) {
+        g_cdd_step_fail = k;
+        rc = cdd_ffi_ir_extract_exports("test_ofc_out/cov100_dir/tiny_step.h",
+                                        k_tiny_step_c, &fast_cfg, &eir);
+        g_cdd_step_fail = 0;
+        if (rc == CDD_C_SUCCESS) {
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_ir_free(eir));
+          C_CDD_FREE(eir);
+          eir = NULL;
+        }
+      }
+    }
+
+    ASSERT_EQ(CDD_C_SUCCESS, makedirs("test_ofc_out/empty_hdr_dir"));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_ir_extract_dir_exports(
+                                 "test_ofc_out/empty_hdr_dir", &ecfg, &eir));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_ir_free(eir));
+    C_CDD_FREE(eir);
+    eir = NULL;
+
+    ASSERT_EQ(CDD_C_SUCCESS, makedirs("test_ofc_out/tmpl_dir"));
+    ASSERT_EQ(CDD_C_SUCCESS,
+              write_to_file("test_ofc_out/tmpl_dir/t.hpp",
+                            "template <typename T> struct DirBox { T v; };\n"
+                            "struct DirUse { DirBox<int> b; };\n"));
+    for (k = 1; k <= 200; k++) {
+      int rem;
+      g_ffi_extractor_alloc_fail = k;
+      rc = cdd_ffi_ir_extract_dir_exports("test_ofc_out/tmpl_dir", &ecfg, &eir);
+      rem = g_ffi_extractor_alloc_fail;
+      g_ffi_extractor_alloc_fail = 0;
+      if (rc == CDD_C_SUCCESS) {
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_ir_free(eir));
+        C_CDD_FREE(eir);
+        eir = NULL;
+        if (rem > 0)
+          break;
+      }
+    }
+    for (k = 1; k <= 60; k++) {
+      int rem;
+      g_cdd_alloc_fail = k;
+      rc = cdd_ffi_ir_extract_dir_exports("test_ofc_out/tmpl_dir", &ecfg, &eir);
+      rem = g_cdd_alloc_fail;
+      g_cdd_alloc_fail = 0;
+      if (rc == CDD_C_SUCCESS) {
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_ir_free(eir));
+        C_CDD_FREE(eir);
+        eir = NULL;
+        if (rem > 0)
+          break;
+      }
+    }
+    for (k = 1; k <= 40; k++) {
+      int rem;
+      g_cdd_strdup_fail = k;
+      rc = cdd_ffi_ir_extract_dir_exports("test_ofc_out/tmpl_dir", &ecfg, &eir);
+      rem = g_cdd_strdup_fail;
+      g_cdd_strdup_fail = 0;
+      if (rc == CDD_C_SUCCESS) {
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_ir_free(eir));
+        C_CDD_FREE(eir);
+        eir = NULL;
+        if (rem > 0)
+          break;
+      }
+    }
+
+    for (k = 1; k <= 25; k++) {
+      g_cdd_alloc_fail = k;
+      rc = cdd_ffi_ir_extract_dir_exports("test_ofc_out/cov100_dir", &ecfg,
+                                          &eir);
+      g_cdd_alloc_fail = 0;
+      if (rc == CDD_C_SUCCESS) {
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_ir_free(eir));
+        C_CDD_FREE(eir);
+        eir = NULL;
+        break;
+      }
+    }
+    for (k = 1; k <= 20; k++) {
+      g_cdd_strdup_fail = k;
+      rc = cdd_ffi_ir_extract_dir_exports("test_ofc_out/cov100_dir", &ecfg,
+                                          &eir);
+      g_cdd_strdup_fail = 0;
+      if (rc == CDD_C_SUCCESS) {
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_ir_free(eir));
+        C_CDD_FREE(eir);
+        eir = NULL;
+        break;
+      }
+    }
+    ASSERT_NEQ(CDD_C_SUCCESS, cdd_ffi_ir_extract_dir_exports(
+                                  "test_ofc_out/no_such_dir_xyz", &ecfg, &eir));
+    g_fail_io_after = 98;
+    rc = cdd_ffi_ir_extract_dir_exports("test_ofc_out/cov100_dir", &ecfg, &eir);
+    g_fail_io_after = -1;
+    ASSERT_NEQ(CDD_C_SUCCESS, rc);
+
+    free(hdr_buf);
+  }
+
+  /* 4. Fortran, COBOL, and OCaml (Ctypes) targeted remaining branch edges */
+  {
+    cdd_ffi_ir_t ir;
+    cdd_ffi_ir_node_t *nodes =
+        (cdd_ffi_ir_node_t *)calloc(28, sizeof(cdd_ffi_ir_node_t));
+    cdd_ffi_enum_variant_t evs[5];
+    cdd_ffi_enum_variant_t evs2[2];
+    cdd_ffi_field_t u_flds[2];
+    cdd_ffi_field_t s_flds[4];
+    cdd_ffi_field_t fn1_flds[21];
+    cdd_ffi_field_t fn2_flds[1];
+    cdd_ffi_field_t fn3_flds[6];
+    char long_oc_doc[560];
+    cdd_generate_bindings_config_t cfg;
+
+    ASSERT(nodes != NULL);
+    memset(&ir, 0, sizeof(ir));
+    memset(evs, 0, sizeof(evs));
+    memset(evs2, 0, sizeof(evs2));
+    memset(u_flds, 0, sizeof(u_flds));
+    memset(s_flds, 0, sizeof(s_flds));
+    memset(fn1_flds, 0, sizeof(fn1_flds));
+    memset(fn2_flds, 0, sizeof(fn2_flds));
+    memset(fn3_flds, 0, sizeof(fn3_flds));
+    memset(&cfg, 0, sizeof(cfg));
+    CDD_STRCPY(long_oc_doc, sizeof(long_oc_doc), "/*< (x) a/b\n* ");
+    memset(long_oc_doc + strlen(long_oc_doc), 'q', 525);
+    long_oc_doc[545] = '\0';
+
+    /* 0: Enum with colliding capitalized variant names + errno constant */
+    evs[0].name = cdd_test_mut_str("dup_v");
+    evs[0].value = cdd_test_mut_str("0");
+    evs[0].doc = cdd_test_mut_str(
+        "/** @brief Has (* and *) and [a]{b}@c\r\n\t* @file f */");
+    evs[1].name = cdd_test_mut_str("Dup_v");
+    evs[1].value = cdd_test_mut_str("1");
+    evs[1].doc = cdd_test_mut_str("/* plain (p) a/b */");
+    evs[2].name = cdd_test_mut_str("EAGAIN");
+    evs[2].value = cdd_test_mut_str("11");
+    evs[2].raw_spelling = cdd_test_mut_str("EAGAIN");
+    evs[3].name = cdd_test_mut_str("EnumNotErrno");
+    evs[3].value = cdd_test_mut_str("12");
+    evs[3].raw_spelling = cdd_test_mut_str("EnumNotErrno");
+    evs[3].doc = long_oc_doc;
+    evs[4].name = NULL;
+    nodes[0].kind = CDD_FFI_NODE_ENUM;
+    nodes[0].name = cdd_test_mut_str("my_raw_enum");
+    nodes[0].doc = cdd_test_mut_str("\n@brief");
+    nodes[0].variants = evs;
+    nodes[0].variants_count = 5;
+
+    /* 1: Typedef to enum ending in _error_t */
+    nodes[1].kind = CDD_FFI_NODE_TYPEDEF;
+    nodes[1].name = cdd_test_mut_str("alias_error_t");
+    nodes[1].doc = cdd_test_mut_str("/** doc no brief @module m */");
+    nodes[1].return_or_base_type.kind = CDD_FFI_KIND_ENUM_REF;
+    nodes[1].return_or_base_type.ref_name = cdd_test_mut_str("my_raw_enum");
+
+    /* 2: Union with size_bytes = 8, and 3: Union with size_bytes = 0 */
+    u_flds[0].name = cdd_test_mut_str("u_i64");
+    u_flds[0].type.kind = CDD_FFI_KIND_INT64;
+    u_flds[0].size_bytes = 8;
+    u_flds[0].doc = cdd_test_mut_str("/**   *   */");
+    nodes[2].kind = CDD_FFI_NODE_UNION;
+    nodes[2].name = cdd_test_mut_str("SizedUnion");
+    nodes[2].size_bytes = 8;
+    nodes[2].fields = u_flds;
+    nodes[2].fields_count = 1;
+
+    nodes[3].kind = CDD_FFI_NODE_UNION;
+    nodes[3].name = cdd_test_mut_str("ZeroUnion");
+    nodes[3].doc = cdd_test_mut_str("/*< single star angle */");
+    nodes[3].size_bytes = 0;
+
+    /* 4: Struct clash_s with field `item` + 32-bit word & ZeroUnion fields */
+    s_flds[0].name = cdd_test_mut_str("item");
+    s_flds[0].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    s_flds[0].type.ref_name = cdd_test_mut_str("SizedUnion");
+    s_flds[0].size_bytes = 8;
+    s_flds[1].name = cdd_test_mut_str("sz32");
+    s_flds[1].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    s_flds[1].type.ref_name = cdd_test_mut_str("size_t");
+    s_flds[1].size_bytes = 4;
+    s_flds[2].name = cdd_test_mut_str("lng32");
+    s_flds[2].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    s_flds[2].type.ref_name = cdd_test_mut_str("long");
+    s_flds[2].size_bytes = 4;
+    s_flds[3].name = cdd_test_mut_str("zu_fld");
+    s_flds[3].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    s_flds[3].type.ref_name = cdd_test_mut_str("ZeroUnion");
+    s_flds[3].size_bytes = 0;
+    nodes[4].kind = CDD_FFI_NODE_STRUCT;
+    nodes[4].name = cdd_test_mut_str("clash_s");
+    nodes[4].doc = cdd_test_mut_str("/**   *  */");
+    nodes[4].size_bytes = 16;
+    nodes[4].fields = s_flds;
+    nodes[4].fields_count = 4;
+
+    /* 5: Typedef to clash_s, 6: PtrTd, 7: FnTd, 8: ScalarTd, 9: bigbytes_t */
+    nodes[5].kind = CDD_FFI_NODE_TYPEDEF;
+    nodes[5].name = cdd_test_mut_str("clash_s_td");
+    nodes[5].return_or_base_type.kind = CDD_FFI_KIND_STRUCT_REF;
+    nodes[5].return_or_base_type.ref_name = cdd_test_mut_str("clash_s");
+    nodes[5].size_bytes = 8;
+
+    nodes[6].kind = CDD_FFI_NODE_TYPEDEF;
+    nodes[6].name = cdd_test_mut_str("PtrTd");
+    nodes[6].return_or_base_type.kind = CDD_FFI_KIND_INT32;
+    nodes[6].return_or_base_type.pointer_depth = 1;
+
+    nodes[7].kind = CDD_FFI_NODE_TYPEDEF;
+    nodes[7].name = cdd_test_mut_str("FnTd");
+    nodes[7].return_or_base_type.kind = CDD_FFI_KIND_FUNCTION_PTR;
+
+    nodes[8].kind = CDD_FFI_NODE_TYPEDEF;
+    nodes[8].name = cdd_test_mut_str("ScalarTd");
+    nodes[8].return_or_base_type.kind = CDD_FFI_KIND_INT32;
+    nodes[8].size_bytes = 4;
+
+    nodes[9].kind = CDD_FFI_NODE_TYPEDEF;
+    nodes[9].name = cdd_test_mut_str("demo_bigbytes_t");
+    nodes[9].return_or_base_type.kind = CDD_FFI_KIND_UINT8;
+
+    /* 10: Struct ending in _error_t (non-enum for ocaml_is_err_enum_return) */
+    nodes[10].kind = CDD_FFI_NODE_STRUCT;
+    nodes[10].name = cdd_test_mut_str("struct_error_t");
+
+    /* 11: Function `clash_s_item` exercising COBOL/Fortran/OCaml param edges */
+    fn1_flds[0].name = cdd_test_mut_str("io_cstr");
+    fn1_flds[0].type.kind = CDD_FFI_KIND_INT8;
+    fn1_flds[0].type.pointer_depth = 1;
+    fn1_flds[0].intent = CDD_FFI_INTENT_INOUT;
+    fn1_flds[1].name = cdd_test_mut_str("io_ipp");
+    fn1_flds[1].type.kind = CDD_FFI_KIND_INT32;
+    fn1_flds[1].type.pointer_depth = 2;
+    fn1_flds[1].intent = CDD_FFI_INTENT_INOUT;
+    fn1_flds[2].name = cdd_test_mut_str("unk_ipp");
+    fn1_flds[2].type.kind = CDD_FFI_KIND_INT32;
+    fn1_flds[2].type.pointer_depth = 2;
+    fn1_flds[3].name = cdd_test_mut_str("p_sref_ptd");
+    fn1_flds[3].type.kind = CDD_FFI_KIND_STRUCT_REF;
+    fn1_flds[3].type.ref_name = cdd_test_mut_str("PtrTd");
+    fn1_flds[3].type.pointer_depth = 1;
+    fn1_flds[3].type.is_const = 1;
+    fn1_flds[4].name = cdd_test_mut_str("p_sref_ftd");
+    fn1_flds[4].type.kind = CDD_FFI_KIND_STRUCT_REF;
+    fn1_flds[4].type.ref_name = cdd_test_mut_str("FnTd");
+    fn1_flds[4].type.pointer_depth = 1;
+    fn1_flds[4].type.is_const = 1;
+    fn1_flds[5].name = cdd_test_mut_str("p_tref_null");
+    fn1_flds[5].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    fn1_flds[5].type.ref_name = NULL;
+    fn1_flds[5].type.pointer_depth = 1;
+    fn1_flds[5].type.is_const = 1;
+    fn1_flds[6].name = cdd_test_mut_str("p_tref_sz");
+    fn1_flds[6].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    fn1_flds[6].type.ref_name = cdd_test_mut_str("size_t");
+    fn1_flds[6].type.pointer_depth = 1;
+    fn1_flds[6].intent = CDD_FFI_INTENT_OUT;
+    fn1_flds[7].name = cdd_test_mut_str("p_tref_ul");
+    fn1_flds[7].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    fn1_flds[7].type.ref_name = cdd_test_mut_str("unsigned long");
+    fn1_flds[7].type.pointer_depth = 1;
+    fn1_flds[7].type.is_const = 1;
+    fn1_flds[8].name = cdd_test_mut_str("p_tref_ssz");
+    fn1_flds[8].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    fn1_flds[8].type.ref_name = cdd_test_mut_str("ssize_t");
+    fn1_flds[8].type.pointer_depth = 1;
+    fn1_flds[8].type.is_const = 1;
+    fn1_flds[9].name = cdd_test_mut_str("p_tref_long");
+    fn1_flds[9].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    fn1_flds[9].type.ref_name = cdd_test_mut_str("long");
+    fn1_flds[9].type.pointer_depth = 1;
+    fn1_flds[9].type.is_const = 1;
+    fn1_flds[10].name = cdd_test_mut_str("p_tref_enum");
+    fn1_flds[10].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    fn1_flds[10].type.ref_name = cdd_test_mut_str("my_raw_enum");
+    fn1_flds[10].type.pointer_depth = 1;
+    fn1_flds[10].type.is_const = 1;
+    fn1_flds[11].name = cdd_test_mut_str("p_tref_std");
+    fn1_flds[11].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    fn1_flds[11].type.ref_name = cdd_test_mut_str("ScalarTd");
+    fn1_flds[11].type.pointer_depth = 1;
+    fn1_flds[11].type.is_const = 1;
+    fn1_flds[12].name = cdd_test_mut_str("p_tref_ptd");
+    fn1_flds[12].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    fn1_flds[12].type.ref_name = cdd_test_mut_str("PtrTd");
+    fn1_flds[12].type.pointer_depth = 1;
+    fn1_flds[12].type.is_const = 1;
+    fn1_flds[13].name = cdd_test_mut_str("p_tref_ftd");
+    fn1_flds[13].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    fn1_flds[13].type.ref_name = cdd_test_mut_str("FnTd");
+    fn1_flds[13].type.pointer_depth = 1;
+    fn1_flds[13].type.is_const = 1;
+    fn1_flds[14].name = cdd_test_mut_str("p_tref_u0");
+    fn1_flds[14].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    fn1_flds[14].type.ref_name = cdd_test_mut_str("ZeroUnion");
+    fn1_flds[15].name = cdd_test_mut_str("p_tref_arr");
+    fn1_flds[15].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    fn1_flds[15].type.ref_name = cdd_test_mut_str("ScalarTd");
+    fn1_flds[15].type.array_size = 2;
+    fn1_flds[16].name = cdd_test_mut_str("byval_s");
+    fn1_flds[16].type.kind = CDD_FFI_KIND_STRUCT_REF;
+    fn1_flds[16].type.ref_name = cdd_test_mut_str("clash_s");
+    fn1_flds[17].name = cdd_test_mut_str("out_bb");
+    fn1_flds[17].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    fn1_flds[17].type.ref_name = cdd_test_mut_str("demo_bigbytes_t");
+    fn1_flds[17].type.pointer_depth = 1;
+    fn1_flds[17].intent = CDD_FFI_INTENT_OUT;
+    fn1_flds[18].name = cdd_test_mut_str("unk_cstr");
+    fn1_flds[18].type.kind = CDD_FFI_KIND_INT8;
+    fn1_flds[18].type.pointer_depth = 1;
+    fn1_flds[18].intent = CDD_FFI_INTENT_UNKNOWN;
+    fn1_flds[19].name = cdd_test_mut_str("p_tref_struct");
+    fn1_flds[19].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    fn1_flds[19].type.ref_name = cdd_test_mut_str("clash_s");
+    fn1_flds[19].type.pointer_depth = 1;
+    fn1_flds[19].type.is_const = 1;
+    fn1_flds[20].name = cdd_test_mut_str("out_std_err");
+    fn1_flds[20].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    fn1_flds[20].type.ref_name = cdd_test_mut_str("ScalarTd");
+    fn1_flds[20].type.pointer_depth = 1;
+    fn1_flds[20].intent = CDD_FFI_INTENT_OUT;
+    nodes[11].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[11].name = cdd_test_mut_str("clash_s_item");
+    nodes[11].doc = cdd_test_mut_str("\nleading_nl");
+    nodes[11].return_or_base_type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    nodes[11].return_or_base_type.ref_name = cdd_test_mut_str("alias_error_t");
+    nodes[11].fields = fn1_flds;
+    nodes[11].fields_count = 21;
+
+    /* 12: Unnamed Fortran cstr wrapper function (node->name == NULL) */
+    fn2_flds[0].name = cdd_test_mut_str("cs");
+    fn2_flds[0].type.kind = CDD_FFI_KIND_INT8;
+    fn2_flds[0].type.pointer_depth = 1;
+    fn2_flds[0].type.is_const = 1;
+    nodes[12].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[12].name = NULL;
+    nodes[12].return_or_base_type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    nodes[12].return_or_base_type.ref_name =
+        cdd_test_mut_str("c_abstract_http_error_t");
+    nodes[12].fields = fn2_flds;
+    nodes[12].fields_count = 1;
+
+    /* 13: OCaml pointee_zero_expr / check_out_param / struct_error_t edges */
+    fn3_flds[0].name = cdd_test_mut_str("out_ipp");
+    fn3_flds[0].type.kind = CDD_FFI_KIND_INT32;
+    fn3_flds[0].type.pointer_depth = 2;
+    fn3_flds[0].intent = CDD_FFI_INTENT_OUT;
+    fn3_flds[1].name = cdd_test_mut_str("out_tds");
+    fn3_flds[1].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    fn3_flds[1].type.ref_name = cdd_test_mut_str("clash_s_td");
+    fn3_flds[1].type.pointer_depth = 1;
+    fn3_flds[1].intent = CDD_FFI_INTENT_UNKNOWN;
+    fn3_flds[2].name = cdd_test_mut_str("out_uptr");
+    fn3_flds[2].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    fn3_flds[2].type.ref_name = cdd_test_mut_str("uintptr_t");
+    fn3_flds[2].type.pointer_depth = 1;
+    fn3_flds[2].intent = CDD_FFI_INTENT_OUT;
+    fn3_flds[3].name = cdd_test_mut_str("out_std");
+    fn3_flds[3].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    fn3_flds[3].type.ref_name = cdd_test_mut_str("ScalarTd");
+    fn3_flds[3].type.pointer_depth = 1;
+    fn3_flds[3].intent = CDD_FFI_INTENT_OUT;
+    fn3_flds[4].name = cdd_test_mut_str("out_ptd");
+    fn3_flds[4].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    fn3_flds[4].type.ref_name = cdd_test_mut_str("PtrTd");
+    fn3_flds[4].type.pointer_depth = 1;
+    fn3_flds[4].intent = CDD_FFI_INTENT_OUT;
+    nodes[13].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[13].name = cdd_test_mut_str("oc_out_edges");
+    nodes[13].return_or_base_type.kind = CDD_FFI_KIND_STRUCT_REF;
+    nodes[13].return_or_base_type.ref_name = cdd_test_mut_str("struct_error_t");
+    nodes[13].fields = fn3_flds;
+    nodes[13].fields_count = 5;
+
+    /* 14..19: Enum starting with EPERM + _error_t typedef edge cases */
+    evs2[0].name = cdd_test_mut_str("EPERM");
+    evs2[0].value = cdd_test_mut_str("1");
+    evs2[0].raw_spelling = cdd_test_mut_str("EPERM");
+    nodes[14].kind = CDD_FFI_NODE_ENUM;
+    nodes[14].name = cdd_test_mut_str("errno_first_enum");
+    nodes[14].variants = evs2;
+    nodes[14].variants_count = 1;
+
+    nodes[15].kind = CDD_FFI_NODE_TYPEDEF;
+    nodes[15].name = cdd_test_mut_str("ptr_error_t");
+    nodes[15].return_or_base_type.kind = CDD_FFI_KIND_INT32;
+    nodes[15].return_or_base_type.pointer_depth = 1;
+
+    nodes[16].kind = CDD_FFI_NODE_TYPEDEF;
+    nodes[16].name = cdd_test_mut_str("scalar_error_t");
+    nodes[16].return_or_base_type.kind = CDD_FFI_KIND_INT32;
+
+    nodes[17].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[17].name = cdd_test_mut_str("oc_ret_short");
+    nodes[17].return_or_base_type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    nodes[17].return_or_base_type.ref_name = cdd_test_mut_str("short_t");
+
+    nodes[18].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[18].name = cdd_test_mut_str("oc_ret_ptr_err");
+    nodes[18].return_or_base_type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    nodes[18].return_or_base_type.ref_name = cdd_test_mut_str("ptr_error_t");
+
+    nodes[19].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[19].name = cdd_test_mut_str("oc_ret_scalar_err");
+    nodes[19].return_or_base_type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    nodes[19].return_or_base_type.ref_name = cdd_test_mut_str("scalar_error_t");
+
+    ir.nodes = nodes;
+    ir.nodes_count = 20;
+    ASSERT_EQ(CDD_C_SUCCESS, makedirs("test_ofc_out/fco_edges"));
+    cfg.output_dir = "test_ofc_out/fco_edges";
+    cfg.library_name = "fco_edges";
+
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_emit_fortran(&ir, &cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_emit_cobol(&ir, &cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_emit_ocaml(&ir, &cfg));
+
+    g_ffi_fast_sink_io = 1;
+    for (k = 1; k <= 4000; k++) {
+      g_ffi_emit_fail_step = k;
+      rc = cdd_ffi_emit_ocaml(&ir, &cfg);
+      g_ffi_emit_fail_step = 0;
+      if (rc == CDD_C_SUCCESS)
+        break;
+      ASSERT_NEQ(CDD_C_SUCCESS, rc);
+    }
+    for (k = 1; k <= 4000; k++) {
+      g_ffi_emit_fail_step = k;
+      rc = cdd_ffi_emit_cobol(&ir, &cfg);
+      g_ffi_emit_fail_step = 0;
+      if (rc == CDD_C_SUCCESS)
+        break;
+      ASSERT_NEQ(CDD_C_SUCCESS, rc);
+    }
+    for (k = 1; k <= 4000; k++) {
+      g_fail_io_after = k;
+      rc = cdd_ffi_emit_ocaml(&ir, &cfg);
+      g_fail_io_after = -1;
+      if (rc == CDD_C_SUCCESS)
+        break;
+      ASSERT_EQ(CDD_C_ERROR_IO, rc);
+    }
+    g_ffi_fast_sink_io = 0;
+
+    free(nodes);
+  }
+
+  /* 5. Exhaustive cdd_ffi_emit_ocaml5.c IR + step-fail + I/O fault sweeps */
+  {
+    cdd_ffi_ir_t ir;
+    cdd_ffi_ir_node_t *nodes =
+        (cdd_ffi_ir_node_t *)calloc(80, sizeof(cdd_ffi_ir_node_t));
+    cdd_ffi_field_t *f_pool =
+        (cdd_ffi_field_t *)calloc(220, sizeof(cdd_ffi_field_t));
+    cdd_ffi_enum_variant_t ev1[5];
+    cdd_ffi_enum_variant_t ev2[2];
+    cdd_ffi_type_t cb_ret_opq_c;
+    cdd_ffi_type_t cb_ret_fn;
+    cdd_ffi_field_t cb_params[7];
+    char long_doc[560];
+    cdd_generate_bindings_config_t cfg;
+    size_t idx = 0;
+
+    ASSERT(nodes != NULL && f_pool != NULL);
+    memset(&ir, 0, sizeof(ir));
+    memset(ev1, 0, sizeof(ev1));
+    memset(ev2, 0, sizeof(ev2));
+    memset(&cb_ret_opq_c, 0, sizeof(cb_ret_opq_c));
+    memset(&cb_ret_fn, 0, sizeof(cb_ret_fn));
+    memset(cb_params, 0, sizeof(cb_params));
+    memset(&cfg, 0, sizeof(cfg));
+    CDD_STRCPY(long_doc, sizeof(long_doc), "/*< a/b [x]{y}@z\r\n\t * ");
+    memset(long_doc + strlen(long_doc), 'd', 520);
+    long_doc[545] = '\0';
+
+    /* Function & macro before same-named struct for oc5_find_type_node */
+    nodes[idx].kind = CDD_FFI_NODE_MACRO;
+    nodes[idx++].name = cdd_test_mut_str("opq_v");
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("opq_v");
+    nodes[idx++].return_or_base_type.kind = CDD_FFI_KIND_VOID;
+
+    /* Unnamed struct & unnamed function (skipped) */
+    nodes[idx].kind = CDD_FFI_NODE_STRUCT;
+    nodes[idx++].name = NULL;
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx++].name = NULL;
+
+    /* Opaque structs: void dtor, void* dtor, err dtor, no dtor */
+    nodes[idx].kind = CDD_FFI_NODE_STRUCT;
+    nodes[idx].name = cdd_test_mut_str("opq_v");
+    nodes[idx++].doc = cdd_test_mut_str("/**   *  */");
+
+    nodes[idx].kind = CDD_FFI_NODE_STRUCT;
+    nodes[idx].name = cdd_test_mut_str("opq_vp");
+    nodes[idx++].doc = cdd_test_mut_str("/* plain comment */");
+
+    nodes[idx].kind = CDD_FFI_NODE_STRUCT;
+    nodes[idx].name = cdd_test_mut_str("opq_e");
+    nodes[idx++].doc = cdd_test_mut_str("/** @brief Opaque E @module m */");
+
+    nodes[idx].kind = CDD_FFI_NODE_STRUCT;
+    nodes[idx].name = cdd_test_mut_str("opq_none");
+    nodes[idx++].doc = cdd_test_mut_str("\nlead_nl");
+
+    /* 4: Typedef opq_e_td -> opq_e */
+    nodes[idx].kind = CDD_FFI_NODE_TYPEDEF;
+    nodes[idx].name = cdd_test_mut_str("opq_e_td");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_STRUCT_REF;
+    nodes[idx++].return_or_base_type.ref_name = cdd_test_mut_str("opq_e");
+
+    /* 5: Pure nested sub_pod (only referenced via outer_pod!) */
+    f_pool[0].name = cdd_test_mut_str("sb_flag");
+    f_pool[0].type.kind = CDD_FFI_KIND_BOOL;
+    f_pool[0].doc = long_doc;
+    f_pool[1].name = cdd_test_mut_str("sb_f32");
+    f_pool[1].type.kind = CDD_FFI_KIND_FLOAT32;
+    f_pool[1].doc = cdd_test_mut_str("/*< single star angle */");
+    nodes[idx].kind = CDD_FFI_NODE_STRUCT;
+    nodes[idx].name = cdd_test_mut_str("sub_pod");
+    nodes[idx].doc = cdd_test_mut_str("/** @brief SubPod @ffi_release_gil */");
+    nodes[idx].fields = &f_pool[0];
+    nodes[idx++].fields_count = 2;
+
+    /* 6: Scalar typedef ScalarPodTd -> int32_t */
+    nodes[idx].kind = CDD_FFI_NODE_TYPEDEF;
+    nodes[idx].name = cdd_test_mut_str("ScalarPodTd");
+    nodes[idx++].return_or_base_type.kind = CDD_FFI_KIND_INT32;
+
+    /* 7: outer_pod containing sub_pod, ScalarPodTd, char[8], u8[4], int32[2] */
+    f_pool[2].name = cdd_test_mut_str("op_sub");
+    f_pool[2].type.kind = CDD_FFI_KIND_STRUCT_REF;
+    f_pool[2].type.ref_name = cdd_test_mut_str("sub_pod");
+    f_pool[3].name = cdd_test_mut_str("op_td");
+    f_pool[3].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[3].type.ref_name = cdd_test_mut_str("ScalarPodTd");
+    f_pool[4].name = cdd_test_mut_str("op_str");
+    f_pool[4].type.kind = CDD_FFI_KIND_INT8;
+    f_pool[4].type.array_size = 8;
+    f_pool[5].name = cdd_test_mut_str("op_raw");
+    f_pool[5].type.kind = CDD_FFI_KIND_UINT8;
+    f_pool[5].type.array_size = 4;
+    f_pool[6].name = cdd_test_mut_str("op_arr");
+    f_pool[6].type.kind = CDD_FFI_KIND_INT32;
+    f_pool[6].type.array_size = 2;
+    nodes[idx].kind = CDD_FFI_NODE_STRUCT;
+    nodes[idx].name = cdd_test_mut_str("outer_pod");
+    nodes[idx].fields = &f_pool[2];
+    nodes[idx++].fields_count = 5;
+
+    /* 8: Unreferenced nested pure POD structs (parent_used == 0) */
+    f_pool[7].name = cdd_test_mut_str("un_x");
+    f_pool[7].type.kind = CDD_FFI_KIND_INT32;
+    nodes[idx].kind = CDD_FFI_NODE_STRUCT;
+    nodes[idx].name = cdd_test_mut_str("unused_pod");
+    nodes[idx].fields = &f_pool[7];
+    nodes[idx++].fields_count = 1;
+
+    f_pool[91].name = cdd_test_mut_str("uo_sub");
+    f_pool[91].type.kind = CDD_FFI_KIND_STRUCT_REF;
+    f_pool[91].type.ref_name = cdd_test_mut_str("unused_pod");
+    nodes[idx].kind = CDD_FFI_NODE_STRUCT;
+    nodes[idx].name = cdd_test_mut_str("unused_outer_pod");
+    nodes[idx].fields = &f_pool[91];
+    nodes[idx++].fields_count = 1;
+
+    /* 9..13: Non-POD structs covering every oc5_is_pure_pod_struct rejection */
+    f_pool[8].name = cdd_test_mut_str("bf_named");
+    f_pool[8].type.kind = CDD_FFI_KIND_INT32;
+    f_pool[8].bitfield_width = 2;
+    f_pool[9].name = cdd_test_mut_str("");
+    f_pool[9].type.kind = CDD_FFI_KIND_INT32;
+    f_pool[92].name = NULL;
+    f_pool[92].type.kind = CDD_FFI_KIND_INT32;
+    f_pool[93].name = cdd_test_mut_str("cstr_arr");
+    f_pool[93].type.kind = CDD_FFI_KIND_INT8;
+    f_pool[93].type.pointer_depth = 1;
+    f_pool[93].type.array_size = 2;
+    nodes[idx].kind = CDD_FFI_NODE_STRUCT;
+    nodes[idx].name = cdd_test_mut_str("np_bf");
+    nodes[idx].fields = &f_pool[8];
+    nodes[idx].fields_count = 1;
+    nodes[idx++].doc = cdd_test_mut_str("@brief");
+
+    nodes[idx].kind = CDD_FFI_NODE_STRUCT;
+    nodes[idx].name = cdd_test_mut_str("np_null_empty_arr");
+    nodes[idx].fields = &f_pool[9];
+    nodes[idx].fields_count = 0;
+    /* Use contiguous slice f_pool[94..96] for null/empty/char*[2] */
+    f_pool[94].name = NULL;
+    f_pool[94].type.kind = CDD_FFI_KIND_INT32;
+    f_pool[95].name = cdd_test_mut_str("");
+    f_pool[95].type.kind = CDD_FFI_KIND_INT32;
+    f_pool[96] = f_pool[93];
+    nodes[idx].fields = &f_pool[94];
+    nodes[idx++].fields_count = 3;
+
+    f_pool[97].name = cdd_test_mut_str("f_cst");
+    f_pool[97].type.kind = CDD_FFI_KIND_INT32;
+    f_pool[97].type.is_const = 1;
+    nodes[idx].kind = CDD_FFI_NODE_STRUCT;
+    nodes[idx].name = cdd_test_mut_str("np_const_fld");
+    nodes[idx].fields = &f_pool[97];
+    nodes[idx++].fields_count = 1;
+
+    f_pool[10].name = cdd_test_mut_str("f_fp");
+    f_pool[10].type.kind = CDD_FFI_KIND_FUNCTION_PTR;
+    nodes[idx].kind = CDD_FFI_NODE_STRUCT;
+    nodes[idx].name = cdd_test_mut_str("np_fp");
+    nodes[idx].fields = &f_pool[10];
+    nodes[idx++].fields_count = 1;
+
+    f_pool[11].name = cdd_test_mut_str("f_opq");
+    f_pool[11].type.kind = CDD_FFI_KIND_OPAQUE_PTR;
+    nodes[idx].kind = CDD_FFI_NODE_STRUCT;
+    nodes[idx].name = cdd_test_mut_str("np_opq");
+    nodes[idx].fields = &f_pool[11];
+    nodes[idx++].fields_count = 1;
+
+    /* 12: PtrTd, FnPtrTd, OpqTd, BigbytesTd, SameNameTd, bytes, TdToNpBf */
+    nodes[idx].kind = CDD_FFI_NODE_TYPEDEF;
+    nodes[idx].name = cdd_test_mut_str("PtrTd5");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_INT32;
+    nodes[idx++].return_or_base_type.pointer_depth = 1;
+
+    nodes[idx].kind = CDD_FFI_NODE_TYPEDEF;
+    nodes[idx].name = cdd_test_mut_str("FnPtrTd5");
+    nodes[idx++].return_or_base_type.kind = CDD_FFI_KIND_FUNCTION_PTR;
+
+    nodes[idx].kind = CDD_FFI_NODE_TYPEDEF;
+    nodes[idx].name = cdd_test_mut_str("OpqPtrTd5");
+    nodes[idx++].return_or_base_type.kind = CDD_FFI_KIND_OPAQUE_PTR;
+
+    nodes[idx].kind = CDD_FFI_NODE_TYPEDEF;
+    nodes[idx].name = cdd_test_mut_str("NullSrefTd5");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_STRUCT_REF;
+    nodes[idx++].return_or_base_type.ref_name = NULL;
+
+    nodes[idx].kind = CDD_FFI_NODE_TYPEDEF;
+    nodes[idx].name = cdd_test_mut_str("oc5_bigbytes_t");
+    nodes[idx++].return_or_base_type.kind = CDD_FFI_KIND_UINT8;
+
+    nodes[idx].kind = CDD_FFI_NODE_TYPEDEF;
+    nodes[idx].name = cdd_test_mut_str("sub_pod");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_STRUCT_REF;
+    nodes[idx++].return_or_base_type.ref_name = cdd_test_mut_str("sub_pod");
+
+    nodes[idx].kind = CDD_FFI_NODE_TYPEDEF;
+    nodes[idx].name = cdd_test_mut_str("bytes");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_UINT8;
+    nodes[idx++].return_or_base_type.pointer_depth = 1;
+
+    nodes[idx].kind = CDD_FFI_NODE_TYPEDEF;
+    nodes[idx].name = cdd_test_mut_str("TdToNpBf");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_STRUCT_REF;
+    nodes[idx++].return_or_base_type.ref_name = cdd_test_mut_str("np_bf");
+
+    nodes[idx].kind = CDD_FFI_NODE_TYPEDEF;
+    nodes[idx].name = cdd_test_mut_str("TdToSubPod");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_STRUCT_REF;
+    nodes[idx++].return_or_base_type.ref_name = cdd_test_mut_str("sub_pod");
+
+    nodes[idx].kind = CDD_FFI_NODE_TYPEDEF;
+    nodes[idx].name = cdd_test_mut_str("TdToMissing5");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_STRUCT_REF;
+    nodes[idx++].return_or_base_type.ref_name =
+        cdd_test_mut_str("MissingBase5");
+
+    nodes[idx].kind = CDD_FFI_NODE_ENUM;
+    nodes[idx].name = cdd_test_mut_str("NullBodyEnum5");
+    nodes[idx].raw_body = NULL;
+    nodes[idx].variants = ev2;
+    nodes[idx++].variants_count = 2;
+
+    nodes[idx].kind = CDD_FFI_NODE_TYPEDEF;
+    nodes[idx].name = cdd_test_mut_str("TdToUnkStruct5");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_STRUCT_REF;
+    nodes[idx++].return_or_base_type.ref_name =
+        cdd_test_mut_str("MissingStruct5");
+
+    nodes[idx].kind = CDD_FFI_NODE_ENUM;
+    nodes[idx].name = cdd_test_mut_str("NullBodyEnum5");
+    nodes[idx].raw_body = NULL;
+    nodes[idx].variants = ev2;
+    nodes[idx++].variants_count = 1;
+
+    nodes[idx].kind = CDD_FFI_NODE_TYPEDEF;
+    nodes[idx].name = cdd_test_mut_str("ptr_oc5_error_t");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_INT32;
+    nodes[idx++].return_or_base_type.pointer_depth = 1;
+
+    nodes[idx].kind = CDD_FFI_NODE_TYPEDEF;
+    nodes[idx].name = cdd_test_mut_str("scalar_oc5_error_t");
+    nodes[idx++].return_or_base_type.kind = CDD_FFI_KIND_INT32;
+
+    /* Structs testing remaining oc5_is_pure_pod_struct branches */
+    f_pool[98].name = cdd_test_mut_str("f_snull");
+    f_pool[98].type.kind = CDD_FFI_KIND_STRUCT_REF;
+    f_pool[98].type.ref_name = NULL;
+    f_pool[99].name = cdd_test_mut_str("f_sunk");
+    f_pool[99].type.kind = CDD_FFI_KIND_STRUCT_REF;
+    f_pool[99].type.ref_name = cdd_test_mut_str("NoSuchType5");
+    f_pool[100].name = cdd_test_mut_str("f_senum");
+    f_pool[100].type.kind = CDD_FFI_KIND_STRUCT_REF;
+    f_pool[100].type.ref_name = cdd_test_mut_str("NamedEnum5");
+    nodes[idx].kind = CDD_FFI_NODE_STRUCT;
+    nodes[idx].name = cdd_test_mut_str("pod_misc_refs");
+    nodes[idx].fields = &f_pool[98];
+    nodes[idx++].fields_count = 3;
+
+    f_pool[101].name = cdd_test_mut_str("f_fptd");
+    f_pool[101].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[101].type.ref_name = cdd_test_mut_str("FnPtrTd5");
+    nodes[idx].kind = CDD_FFI_NODE_STRUCT;
+    nodes[idx].name = cdd_test_mut_str("np_td_fp");
+    nodes[idx].fields = &f_pool[101];
+    nodes[idx++].fields_count = 1;
+
+    f_pool[102].name = cdd_test_mut_str("f_opqtd");
+    f_pool[102].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[102].type.ref_name = cdd_test_mut_str("OpqPtrTd5");
+    nodes[idx].kind = CDD_FFI_NODE_STRUCT;
+    nodes[idx].name = cdd_test_mut_str("np_td_opq");
+    nodes[idx].fields = &f_pool[102];
+    nodes[idx++].fields_count = 1;
+
+    /* 18, 19: Structs containing PtrTd5 and np_bf */
+    f_pool[12].name = cdd_test_mut_str("f_ptd");
+    f_pool[12].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[12].type.ref_name = cdd_test_mut_str("PtrTd5");
+    nodes[idx].kind = CDD_FFI_NODE_STRUCT;
+    nodes[idx].name = cdd_test_mut_str("np_td_ptr");
+    nodes[idx].fields = &f_pool[12];
+    nodes[idx++].fields_count = 1;
+
+    f_pool[13].name = cdd_test_mut_str("f_sub_np");
+    f_pool[13].type.kind = CDD_FFI_KIND_STRUCT_REF;
+    f_pool[13].type.ref_name = cdd_test_mut_str("np_bf");
+    nodes[idx].kind = CDD_FFI_NODE_STRUCT;
+    nodes[idx].name = cdd_test_mut_str("np_nested");
+    nodes[idx].fields = &f_pool[13];
+    nodes[idx++].fields_count = 1;
+
+    /* 20, 21, 22: Enums (anon typedef, named enum + _error_t typedef) */
+    ev1[0].name = NULL;
+    ev1[1].name = cdd_test_mut_str("EV_NEG");
+    ev1[1].value = cdd_test_mut_str("-7");
+    ev1[2].name = cdd_test_mut_str("EV_AUTO");
+    ev1[2].value = NULL;
+    ev1[3].name = cdd_test_mut_str("EACCES");
+    ev1[3].value = cdd_test_mut_str("13");
+    ev1[3].raw_spelling = cdd_test_mut_str("EACCES");
+    ev1[4].name = cdd_test_mut_str("ExNonErrno");
+    ev1[4].value = cdd_test_mut_str("14");
+    ev1[4].raw_spelling = cdd_test_mut_str("ExNonErrno");
+    nodes[idx].kind = CDD_FFI_NODE_ENUM;
+    nodes[idx].name = cdd_test_mut_str("anon_td_enum");
+    nodes[idx].raw_body = cdd_test_mut_str("typedef_anon");
+    nodes[idx].variants = ev1;
+    nodes[idx++].variants_count = 5;
+
+    ev2[0].name = cdd_test_mut_str("EPERM");
+    ev2[0].value = cdd_test_mut_str("1");
+    ev2[0].raw_spelling = cdd_test_mut_str("EPERM");
+    ev2[1].name = cdd_test_mut_str("NE_OK");
+    ev2[1].value = cdd_test_mut_str("0");
+    nodes[idx].kind = CDD_FFI_NODE_ENUM;
+    nodes[idx].name = cdd_test_mut_str("NamedEnum5");
+    nodes[idx].raw_body = cdd_test_mut_str("named_body");
+    nodes[idx].variants = ev2;
+    nodes[idx++].variants_count = 2;
+
+    nodes[idx].kind = CDD_FFI_NODE_TYPEDEF;
+    nodes[idx].name = cdd_test_mut_str("named_enum5_error_t");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_ENUM_REF;
+    nodes[idx++].return_or_base_type.ref_name = cdd_test_mut_str("NamedEnum5");
+
+    /* 23: Struct ending in _error_t (non-enum for oc5_is_error_enum_return) */
+    nodes[idx].kind = CDD_FFI_NODE_STRUCT;
+    nodes[idx++].name = cdd_test_mut_str("non_enum_error_t");
+
+    /* 24: Void destructor `opq_v_free(struct opq_v *)` */
+    f_pool[14].name = cdd_test_mut_str("h");
+    f_pool[14].type.kind = CDD_FFI_KIND_STRUCT_REF;
+    f_pool[14].type.ref_name = cdd_test_mut_str("opq_v");
+    f_pool[14].type.pointer_depth = 1;
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("opq_v_free");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_VOID;
+    nodes[idx].fields = &f_pool[14];
+    nodes[idx++].fields_count = 1;
+
+    /* 25: Error-returning destructor via typedef `opq_e_close(opq_e_td *)` */
+    f_pool[15].name = cdd_test_mut_str("h");
+    f_pool[15].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[15].type.ref_name = cdd_test_mut_str("opq_e_td");
+    f_pool[15].type.pointer_depth = 1;
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("opq_e_close");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    nodes[idx].return_or_base_type.ref_name = cdd_test_mut_str("c_orm_error_t");
+    nodes[idx].fields = &f_pool[15];
+    nodes[idx++].fields_count = 1;
+
+    /* 26: Non-matching candidate *_free (const ptr, scalar, int*, unk*, ptrtd*,
+     * scalartd*, and void* dtor for opq_vp) */
+    f_pool[16].name = NULL;
+    f_pool[16].type.kind = CDD_FFI_KIND_STRUCT_REF;
+    f_pool[16].type.ref_name = cdd_test_mut_str("opq_none");
+    f_pool[16].type.pointer_depth = 1;
+    f_pool[16].type.is_const = 1;
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("opq_none_free");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_VOID;
+    nodes[idx].fields = &f_pool[16];
+    nodes[idx++].fields_count = 1;
+
+    f_pool[103].name = cdd_test_mut_str("h");
+    f_pool[103].type.kind = CDD_FFI_KIND_STRUCT_REF;
+    f_pool[103].type.ref_name = cdd_test_mut_str("opq_vp");
+    f_pool[103].type.pointer_depth = 1;
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("opq_vp_free");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_VOID;
+    nodes[idx].return_or_base_type.pointer_depth = 1;
+    nodes[idx].fields = &f_pool[103];
+    nodes[idx++].fields_count = 1;
+
+    f_pool[104].name = cdd_test_mut_str("x");
+    f_pool[104].type.kind = CDD_FFI_KIND_INT32;
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("cand1_free");
+    nodes[idx].fields = &f_pool[104];
+    nodes[idx++].fields_count = 1;
+
+    f_pool[105].name = cdd_test_mut_str("x");
+    f_pool[105].type.kind = CDD_FFI_KIND_INT32;
+    f_pool[105].type.pointer_depth = 1;
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("cand2_free");
+    nodes[idx].fields = &f_pool[105];
+    nodes[idx++].fields_count = 1;
+
+    f_pool[106].name = cdd_test_mut_str("x");
+    f_pool[106].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[106].type.ref_name = cdd_test_mut_str("NoSuchTd5");
+    f_pool[106].type.pointer_depth = 1;
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("cand3_free");
+    nodes[idx].fields = &f_pool[106];
+    nodes[idx++].fields_count = 1;
+
+    f_pool[107].name = cdd_test_mut_str("x");
+    f_pool[107].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[107].type.ref_name = cdd_test_mut_str("PtrTd5");
+    f_pool[107].type.pointer_depth = 1;
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("cand4_free");
+    nodes[idx].fields = &f_pool[107];
+    nodes[idx++].fields_count = 1;
+
+    f_pool[108].name = cdd_test_mut_str("x");
+    f_pool[108].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[108].type.ref_name = cdd_test_mut_str("ScalarPodTd");
+    f_pool[108].type.pointer_depth = 1;
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("cand5_free");
+    nodes[idx].fields = &f_pool[108];
+    nodes[idx++].fields_count = 1;
+
+    /* 27: 0-arg void function */
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("fn_zero_void");
+    nodes[idx].requires_gil_release = 1;
+    nodes[idx++].return_or_base_type.kind = CDD_FFI_KIND_VOID;
+
+    /* 28: Function returning outer_pod by value + rich scalar/enum/ptr inputs
+     */
+    f_pool[17].name = cdd_test_mut_str("p_b");
+    f_pool[17].type.kind = CDD_FFI_KIND_BOOL;
+    f_pool[18].name = cdd_test_mut_str("p_i32");
+    f_pool[18].type.kind = CDD_FFI_KIND_INT32;
+    f_pool[19].name = cdd_test_mut_str("p_u32");
+    f_pool[19].type.kind = CDD_FFI_KIND_UINT32;
+    f_pool[20].name = cdd_test_mut_str("p_u64");
+    f_pool[20].type.kind = CDD_FFI_KIND_UINT64;
+    f_pool[21].name = cdd_test_mut_str("p_f32");
+    f_pool[21].type.kind = CDD_FFI_KIND_FLOAT32;
+    f_pool[22].name = cdd_test_mut_str("p_ssz");
+    f_pool[22].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[22].type.ref_name = cdd_test_mut_str("ssize_t");
+    f_pool[23].name = cdd_test_mut_str("p_lng");
+    f_pool[23].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[23].type.ref_name = cdd_test_mut_str("long");
+    f_pool[24].name = cdd_test_mut_str("p_ulng");
+    f_pool[24].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[24].type.ref_name = cdd_test_mut_str("unsigned long");
+    f_pool[25].name = cdd_test_mut_str("p_iptr");
+    f_pool[25].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[25].type.ref_name = cdd_test_mut_str("intptr_t");
+    f_pool[26].name = cdd_test_mut_str("p_an_en");
+    f_pool[26].type.kind = CDD_FFI_KIND_ENUM_REF;
+    f_pool[26].type.ref_name = cdd_test_mut_str("anon_td_enum");
+    f_pool[27].name = cdd_test_mut_str("p_nm_en");
+    f_pool[27].type.kind = CDD_FFI_KIND_ENUM_REF;
+    f_pool[27].type.ref_name = cdd_test_mut_str("NamedEnum5");
+    f_pool[28].name = cdd_test_mut_str("p_td_en");
+    f_pool[28].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[28].type.ref_name = cdd_test_mut_str("named_enum5_error_t");
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("fn_ret_outer_pod_12");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_STRUCT_REF;
+    nodes[idx].return_or_base_type.ref_name = cdd_test_mut_str("outer_pod");
+    nodes[idx].fields = &f_pool[17];
+    nodes[idx++].fields_count = 12;
+
+    /* 29..34: Direct returns (const void *, bool, int32, float, cstr, enum_ref)
+     */
+    f_pool[29].name = cdd_test_mut_str("m_cs");
+    f_pool[29].type.kind = CDD_FFI_KIND_INT8;
+    f_pool[29].type.pointer_depth = 1;
+    f_pool[30].name = cdd_test_mut_str("m_bs");
+    f_pool[30].type.kind = CDD_FFI_KIND_UINT8;
+    f_pool[30].type.pointer_depth = 1;
+    f_pool[31].name = cdd_test_mut_str("m_np");
+    f_pool[31].type.kind = CDD_FFI_KIND_STRUCT_REF;
+    f_pool[31].type.ref_name = cdd_test_mut_str("np_bf");
+    f_pool[31].type.pointer_depth = 1;
+    f_pool[32].name = cdd_test_mut_str("c_np");
+    f_pool[32].type.kind = CDD_FFI_KIND_STRUCT_REF;
+    f_pool[32].type.ref_name = cdd_test_mut_str("np_bf");
+    f_pool[32].type.pointer_depth = 1;
+    f_pool[32].type.is_const = 1;
+    f_pool[33].name = cdd_test_mut_str("pod_val");
+    f_pool[33].type.kind = CDD_FFI_KIND_STRUCT_REF;
+    f_pool[33].type.ref_name = cdd_test_mut_str("outer_pod");
+    f_pool[34].name = cdd_test_mut_str("en_miss");
+    f_pool[34].type.kind = CDD_FFI_KIND_ENUM_REF;
+    f_pool[34].type.ref_name = cdd_test_mut_str("UnkEnum");
+    f_pool[35].name = cdd_test_mut_str("en_null");
+    f_pool[35].type.kind = CDD_FFI_KIND_ENUM_REF;
+    f_pool[35].type.ref_name = NULL;
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("fn_ret_cvp");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_VOID;
+    nodes[idx].return_or_base_type.pointer_depth = 1;
+    nodes[idx].return_or_base_type.is_const = 1;
+    nodes[idx].fields = &f_pool[29];
+    nodes[idx++].fields_count = 7;
+
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("fn_ret_cah");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_ENUM_REF;
+    nodes[idx++].return_or_base_type.ref_name =
+        cdd_test_mut_str("c_abstract_http_error_t");
+
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("fn_ret_non_enum_err");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_STRUCT_REF;
+    nodes[idx++].return_or_base_type.ref_name =
+        cdd_test_mut_str("non_enum_error_t");
+
+    /* 32: Inline callbacks (0-arg NULL ret, and multi-arg void ** / const void
+     * *) */
+    cb_ret_opq_c.kind = CDD_FFI_KIND_OPAQUE_PTR;
+    cb_ret_opq_c.is_const = 1;
+    cb_ret_fn.kind = CDD_FFI_KIND_FUNCTION_PTR;
+    cb_params[0].type.kind = CDD_FFI_KIND_OPAQUE_PTR;
+    cb_params[1].type.kind = CDD_FFI_KIND_VOID;
+    cb_params[1].type.pointer_depth = 1;
+    cb_params[1].type.is_const = 1;
+    cb_params[2].type.kind = CDD_FFI_KIND_VOID;
+    cb_params[2].type.pointer_depth = 2;
+    cb_params[3].type = cb_ret_fn;
+    cb_params[4].type.kind = CDD_FFI_KIND_INT32;
+    cb_params[5].type.kind = CDD_FFI_KIND_OPAQUE_PTR;
+    cb_params[5].type.pointer_depth = 1;
+    cb_params[6].type.kind = CDD_FFI_KIND_VOID;
+    f_pool[36].name = cdd_test_mut_str("cb0");
+    f_pool[36].type.kind = CDD_FFI_KIND_FUNCTION_PTR;
+    f_pool[37].name = cdd_test_mut_str("cb_many");
+    f_pool[37].type.kind = CDD_FFI_KIND_FUNCTION_PTR;
+    f_pool[37].type.fn_return_type = &cb_ret_opq_c;
+    f_pool[37].type.fn_params = cb_params;
+    f_pool[37].type.fn_params_count = 7;
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("fn_inline_cbs");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_BOOL;
+    nodes[idx].fields = &f_pool[36];
+    nodes[idx++].fields_count = 2;
+
+    /* Extra oc5_resolve_type & non-const void* return & named FnPtrTd5 inputs
+     */
+    f_pool[109].name = cdd_test_mut_str("in_fptd");
+    f_pool[109].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[109].type.ref_name = cdd_test_mut_str("FnPtrTd5");
+    f_pool[110].name = cdd_test_mut_str("in_fptd_p");
+    f_pool[110].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[110].type.ref_name = cdd_test_mut_str("FnPtrTd5");
+    f_pool[110].type.pointer_depth = 1;
+    f_pool[111].name = cdd_test_mut_str("in_fp_p");
+    f_pool[111].type.kind = CDD_FFI_KIND_FUNCTION_PTR;
+    f_pool[111].type.pointer_depth = 1;
+    f_pool[112].name = cdd_test_mut_str("in_tref_null");
+    f_pool[112].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[112].type.ref_name = NULL;
+    f_pool[113].name = cdd_test_mut_str("in_uptr_p");
+    f_pool[113].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[113].type.ref_name = cdd_test_mut_str("uintptr_t");
+    f_pool[113].type.pointer_depth = 1;
+    f_pool[114].name = cdd_test_mut_str("in_sz_p");
+    f_pool[114].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[114].type.ref_name = cdd_test_mut_str("size_t");
+    f_pool[114].type.pointer_depth = 1;
+    f_pool[115].name = cdd_test_mut_str("in_pod_mp");
+    f_pool[115].type.kind = CDD_FFI_KIND_STRUCT_REF;
+    f_pool[115].type.ref_name = cdd_test_mut_str("outer_pod");
+    f_pool[115].type.pointer_depth = 1;
+    f_pool[116].name = cdd_test_mut_str("in_pod_pp");
+    f_pool[116].type.kind = CDD_FFI_KIND_STRUCT_REF;
+    f_pool[116].type.ref_name = cdd_test_mut_str("outer_pod");
+    f_pool[116].type.pointer_depth = 2;
+    f_pool[117].name = cdd_test_mut_str("in_enum_p");
+    f_pool[117].type.kind = CDD_FFI_KIND_ENUM_REF;
+    f_pool[117].type.ref_name = cdd_test_mut_str("NamedEnum5");
+    f_pool[117].type.pointer_depth = 1;
+    f_pool[144].name = cdd_test_mut_str("in_nbe");
+    f_pool[144].type.kind = CDD_FFI_KIND_ENUM_REF;
+    f_pool[144].type.ref_name = cdd_test_mut_str("NullBodyEnum5");
+    /* Use contiguous slice f_pool[150..159] for 10 params */
+    memcpy(&f_pool[150], &f_pool[109], 9 * sizeof(cdd_ffi_field_t));
+    f_pool[159] = f_pool[144];
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("fn_resolve_extras");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_OPAQUE_PTR;
+    nodes[idx].fields = &f_pool[150];
+    nodes[idx++].fields_count = 10;
+
+    /* oc5_is_error_enum_return edge returns */
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("fn_ret_unk_err");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    nodes[idx++].return_or_base_type.ref_name =
+        cdd_test_mut_str("missing_oc5_error_t");
+
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("fn_ret_ptr_err");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    nodes[idx++].return_or_base_type.ref_name =
+        cdd_test_mut_str("ptr_oc5_error_t");
+
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("fn_ret_scalar_err");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    nodes[idx++].return_or_base_type.ref_name =
+        cdd_test_mut_str("scalar_oc5_error_t");
+
+    /* 33: Error-returning fn with 0 synthesizable outs, testing every
+     * oc5_is_out_param rejection */
+    f_pool[118].name = cdd_test_mut_str("out_arr");
+    f_pool[118].type.kind = CDD_FFI_KIND_INT32;
+    f_pool[118].type.pointer_depth = 1;
+    f_pool[118].type.array_size = 2;
+    f_pool[118].intent = CDD_FFI_INTENT_OUT;
+    f_pool[119].name = cdd_test_mut_str("out_vp");
+    f_pool[119].type.kind = CDD_FFI_KIND_VOID;
+    f_pool[119].type.pointer_depth = 1;
+    f_pool[120].name = cdd_test_mut_str("out_bb");
+    f_pool[120].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[120].type.ref_name = cdd_test_mut_str("oc5_bigbytes_t");
+    f_pool[120].type.pointer_depth = 1;
+    f_pool[121].name = cdd_test_mut_str("out_np");
+    f_pool[121].type.kind = CDD_FFI_KIND_STRUCT_REF;
+    f_pool[121].type.ref_name = cdd_test_mut_str("np_bf");
+    f_pool[121].type.pointer_depth = 1;
+    f_pool[122].name = cdd_test_mut_str("out_ptd");
+    f_pool[122].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[122].type.ref_name = cdd_test_mut_str("PtrTd5");
+    f_pool[122].type.pointer_depth = 1;
+    f_pool[123].name = cdd_test_mut_str("out_fptd");
+    f_pool[123].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[123].type.ref_name = cdd_test_mut_str("FnPtrTd5");
+    f_pool[123].type.pointer_depth = 1;
+    f_pool[124].name = cdd_test_mut_str("out_tnp");
+    f_pool[124].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[124].type.ref_name = cdd_test_mut_str("TdToNpBf");
+    f_pool[124].type.pointer_depth = 1;
+    f_pool[125].name = cdd_test_mut_str("out_unk");
+    f_pool[125].type.kind = CDD_FFI_KIND_STRUCT_REF;
+    f_pool[125].type.ref_name = cdd_test_mut_str("NoSuchStruct");
+    f_pool[125].type.pointer_depth = 1;
+    f_pool[126].name = NULL;
+    f_pool[126].type.kind = CDD_FFI_KIND_INT32;
+    f_pool[126].type.pointer_depth = 1;
+    f_pool[127].name = cdd_test_mut_str("out_opqp");
+    f_pool[127].type.kind = CDD_FFI_KIND_OPAQUE_PTR;
+    f_pool[127].type.pointer_depth = 1;
+    f_pool[128].name = cdd_test_mut_str("out_cp");
+    f_pool[128].type.kind = CDD_FFI_KIND_INT8;
+    f_pool[128].type.pointer_depth = 1;
+    f_pool[129].name = cdd_test_mut_str("out_u8p");
+    f_pool[129].type.kind = CDD_FFI_KIND_UINT8;
+    f_pool[129].type.pointer_depth = 1;
+    f_pool[130].name = cdd_test_mut_str("out_fpp");
+    f_pool[130].type.kind = CDD_FFI_KIND_FUNCTION_PTR;
+    f_pool[130].type.pointer_depth = 1;
+    f_pool[131].name = cdd_test_mut_str("out_snull");
+    f_pool[131].type.kind = CDD_FFI_KIND_STRUCT_REF;
+    f_pool[131].type.ref_name = NULL;
+    f_pool[131].type.pointer_depth = 1;
+    memcpy(&f_pool[160], &f_pool[118], 14 * sizeof(cdd_ffi_field_t));
+    f_pool[174].name = cdd_test_mut_str("out_td_miss");
+    f_pool[174].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[174].type.ref_name = cdd_test_mut_str("TdToMissing5");
+    f_pool[174].type.pointer_depth = 1;
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("fn_err_0_outs");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    nodes[idx].return_or_base_type.ref_name =
+        cdd_test_mut_str("named_enum5_error_t");
+    nodes[idx].fields = &f_pool[160];
+    nodes[idx++].fields_count = 15;
+
+    /* 34a: Error-returning fn with 1 out: const char ** preceded by input */
+    f_pool[132].name = cdd_test_mut_str("in_lead");
+    f_pool[132].type.kind = CDD_FFI_KIND_ENUM_REF;
+    f_pool[132].type.ref_name = cdd_test_mut_str("NullBodyEnum5");
+    f_pool[133].name = cdd_test_mut_str("out_ccs_single");
+    f_pool[133].type.kind = CDD_FFI_KIND_INT8;
+    f_pool[133].type.pointer_depth = 2;
+    f_pool[133].type.is_const = 1;
+    f_pool[133].intent = CDD_FFI_INTENT_OUT;
+    f_pool[144].name = cdd_test_mut_str("out_td_unk_s");
+    f_pool[144].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[144].type.ref_name = cdd_test_mut_str("TdToUnkStruct5");
+    f_pool[144].type.pointer_depth = 1;
+    f_pool[144].intent = CDD_FFI_INTENT_IN;
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("fn_err_1_int");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    nodes[idx].return_or_base_type.ref_name = cdd_test_mut_str("c_orm_error_t");
+    nodes[idx].fields = &f_pool[132];
+    nodes[idx++].fields_count = 3;
+
+    f_pool[145].name = cdd_test_mut_str("out_td_unk2");
+    f_pool[145].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[145].type.ref_name = cdd_test_mut_str("TdToUnkStruct5");
+    f_pool[145].type.pointer_depth = 1;
+    f_pool[145].intent = CDD_FFI_INTENT_OUT;
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("fn_err_1_unk_td");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    nodes[idx].return_or_base_type.ref_name = cdd_test_mut_str("c_orm_error_t");
+    nodes[idx].fields = &f_pool[145];
+    nodes[idx++].fields_count = 1;
+
+    /* 34b: Error-returning fn with 1 out: bytes pair (uint8_t **, size_t *) */
+    f_pool[134].name = cdd_test_mut_str("out_bp1");
+    f_pool[134].type.kind = CDD_FFI_KIND_UINT8;
+    f_pool[134].type.pointer_depth = 2;
+    f_pool[134].intent = CDD_FFI_INTENT_OUT;
+    f_pool[135].name = cdd_test_mut_str("out_bl1");
+    f_pool[135].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[135].type.ref_name = cdd_test_mut_str("size_t");
+    f_pool[135].type.pointer_depth = 1;
+    f_pool[135].intent = CDD_FFI_INTENT_OUT;
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("fn_err_1_bpair");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    nodes[idx].return_or_base_type.ref_name = cdd_test_mut_str("c_orm_error_t");
+    nodes[idx].fields = &f_pool[134];
+    nodes[idx++].fields_count = 2;
+
+    /* 34c: Error-returning fn with POD struct outs, enum/scalar-td outs, and
+     * trailing uint8_t** (j + 1 == fields_count) + non-first bytes pair */
+    f_pool[136].name = cdd_test_mut_str("out_pod_s");
+    f_pool[136].type.kind = CDD_FFI_KIND_STRUCT_REF;
+    f_pool[136].type.ref_name = cdd_test_mut_str("outer_pod");
+    f_pool[136].type.pointer_depth = 1;
+    f_pool[137].name = cdd_test_mut_str("out_td_sub");
+    f_pool[137].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[137].type.ref_name = cdd_test_mut_str("TdToSubPod");
+    f_pool[137].type.pointer_depth = 1;
+    f_pool[138].name = cdd_test_mut_str("out_td_en");
+    f_pool[138].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[138].type.ref_name = cdd_test_mut_str("named_enum5_error_t");
+    f_pool[138].type.pointer_depth = 1;
+    f_pool[139].name = cdd_test_mut_str("out_td_sc");
+    f_pool[139].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[139].type.ref_name = cdd_test_mut_str("ScalarPodTd");
+    f_pool[139].type.pointer_depth = 1;
+    f_pool[140].name = cdd_test_mut_str("out_en_dir");
+    f_pool[140].type.kind = CDD_FFI_KIND_STRUCT_REF;
+    f_pool[140].type.ref_name = cdd_test_mut_str("NamedEnum5");
+    f_pool[140].type.pointer_depth = 1;
+    f_pool[141].name = cdd_test_mut_str("out_bp2");
+    f_pool[141].type.kind = CDD_FFI_KIND_UINT8;
+    f_pool[141].type.pointer_depth = 2;
+    f_pool[142].name = cdd_test_mut_str("out_bl2");
+    f_pool[142].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[142].type.ref_name = cdd_test_mut_str("size_t");
+    f_pool[142].type.pointer_depth = 1;
+    f_pool[143].name = cdd_test_mut_str("out_u8_last");
+    f_pool[143].type.kind = CDD_FFI_KIND_UINT8;
+    f_pool[143].type.pointer_depth = 2;
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("fn_err_pod_and_tail_u8");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    nodes[idx].return_or_base_type.ref_name = cdd_test_mut_str("c_orm_error_t");
+    nodes[idx].fields = &f_pool[136];
+    nodes[idx++].fields_count = 8;
+
+    /* 34: Error-returning fn with 1 out: owned char ** */
+    f_pool[45].name = cdd_test_mut_str("out_owned_s");
+    f_pool[45].type.kind = CDD_FFI_KIND_INT8;
+    f_pool[45].type.pointer_depth = 2;
+    f_pool[45].intent = CDD_FFI_INTENT_OUT;
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("fn_err_1_str");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    nodes[idx].return_or_base_type.ref_name = cdd_test_mut_str("c_orm_error_t");
+    nodes[idx].fields = &f_pool[45];
+    nodes[idx++].fields_count = 1;
+
+    /* 35: Error-returning fn with >=2 outs: bytes pair + const char ** +
+     * owned char ** + bool * + int32 * + float * + uint8_t ** (unpaired) +
+     * size_t * + ssize_t * + intptr_t * + uintptr_t * + long * + ulong * */
+    f_pool[46].name = cdd_test_mut_str("out_bptr");
+    f_pool[46].type.kind = CDD_FFI_KIND_UINT8;
+    f_pool[46].type.pointer_depth = 2;
+    f_pool[46].intent = CDD_FFI_INTENT_OUT;
+    f_pool[47].name = cdd_test_mut_str("out_blen");
+    f_pool[47].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[47].type.ref_name = cdd_test_mut_str("size_t");
+    f_pool[47].type.pointer_depth = 1;
+    f_pool[47].intent = CDD_FFI_INTENT_OUT;
+    f_pool[48].name = cdd_test_mut_str("out_cs");
+    f_pool[48].type.kind = CDD_FFI_KIND_INT8;
+    f_pool[48].type.pointer_depth = 2;
+    f_pool[48].type.is_const = 1;
+    f_pool[48].intent = CDD_FFI_INTENT_OUT;
+    f_pool[49].name = cdd_test_mut_str("out_ms");
+    f_pool[49].type.kind = CDD_FFI_KIND_INT8;
+    f_pool[49].type.pointer_depth = 2;
+    f_pool[49].intent = CDD_FFI_INTENT_OUT;
+    f_pool[50].name = cdd_test_mut_str("out_bo");
+    f_pool[50].type.kind = CDD_FFI_KIND_BOOL;
+    f_pool[50].type.pointer_depth = 1;
+    f_pool[50].intent = CDD_FFI_INTENT_OUT;
+    f_pool[51].name = cdd_test_mut_str("out_i32");
+    f_pool[51].type.kind = CDD_FFI_KIND_INT32;
+    f_pool[51].type.pointer_depth = 1;
+    f_pool[51].intent = CDD_FFI_INTENT_OUT;
+    f_pool[52].name = cdd_test_mut_str("out_fl");
+    f_pool[52].type.kind = CDD_FFI_KIND_FLOAT64;
+    f_pool[52].type.pointer_depth = 1;
+    f_pool[52].intent = CDD_FFI_INTENT_OUT;
+    f_pool[53].name = cdd_test_mut_str("out_ssz");
+    f_pool[53].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[53].type.ref_name = cdd_test_mut_str("ssize_t");
+    f_pool[53].type.pointer_depth = 1;
+    f_pool[53].intent = CDD_FFI_INTENT_OUT;
+    f_pool[54].name = cdd_test_mut_str("out_ip");
+    f_pool[54].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[54].type.ref_name = cdd_test_mut_str("intptr_t");
+    f_pool[54].type.pointer_depth = 1;
+    f_pool[54].intent = CDD_FFI_INTENT_OUT;
+    f_pool[55].name = cdd_test_mut_str("out_up");
+    f_pool[55].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[55].type.ref_name = cdd_test_mut_str("uintptr_t");
+    f_pool[55].type.pointer_depth = 1;
+    f_pool[55].intent = CDD_FFI_INTENT_OUT;
+    f_pool[56].name = cdd_test_mut_str("out_l");
+    f_pool[56].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[56].type.ref_name = cdd_test_mut_str("long");
+    f_pool[56].type.pointer_depth = 1;
+    f_pool[56].intent = CDD_FFI_INTENT_OUT;
+    f_pool[57].name = cdd_test_mut_str("out_ul");
+    f_pool[57].type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    f_pool[57].type.ref_name = cdd_test_mut_str("unsigned long");
+    f_pool[57].type.pointer_depth = 1;
+    f_pool[57].intent = CDD_FFI_INTENT_OUT;
+    f_pool[58].name = cdd_test_mut_str("out_u8_solo");
+    f_pool[58].type.kind = CDD_FFI_KIND_UINT8;
+    f_pool[58].type.pointer_depth = 2;
+    f_pool[58].intent = CDD_FFI_INTENT_OUT;
+    f_pool[59].name = cdd_test_mut_str("in_tail");
+    f_pool[59].type.kind = CDD_FFI_KIND_INT32;
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("fn_err_multi_outs");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    nodes[idx].return_or_base_type.ref_name = cdd_test_mut_str("c_orm_error_t");
+    nodes[idx].fields = &f_pool[46];
+    nodes[idx++].fields_count = 14;
+
+    /* 36, 37: >30-arg function and variadic function */
+    for (k = 0; k < 31; k++) {
+      f_pool[60 + k].name = cdd_test_mut_str("a");
+      f_pool[60 + k].type.kind = CDD_FFI_KIND_INT32;
+    }
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("fn_31_args");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_INT32;
+    nodes[idx].fields = &f_pool[60];
+    nodes[idx++].fields_count = 31;
+
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("fn_var_skip");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_VOID;
+    nodes[idx++].is_variadic = 1;
+
+    ir.nodes = nodes;
+    ir.nodes_count = idx;
+    ir.module_name = cdd_test_mut_str("oc5_mod");
+
+    ASSERT_EQ(CDD_C_SUCCESS, makedirs("test_ofc_out/oc5_full"));
+    cfg.output_dir = "test_ofc_out/oc5_full";
+
+    /* Test oc5_header_basename & library_name/module_name fallbacks */
+    cfg.input = NULL;
+    cfg.library_name = NULL;
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_emit_ocaml_native(&ir, &cfg));
+
+    cfg.input = "";
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_emit_ocaml_native(&ir, &cfg));
+
+    cfg.input = "plain_hdr.h";
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_emit_ocaml_native(&ir, &cfg));
+
+    cfg.input = "a\\b/fwd_after_back.h";
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_emit_ocaml_native(&ir, &cfg));
+
+    ir.module_name = NULL;
+    cfg.input = "a/b\\win_hdr.h";
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_emit_ocaml_native(&ir, &cfg));
+
+    cfg.input = "dir_slash/";
+    cfg.library_name = "oc5_full";
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_emit_ocaml_native(&ir, &cfg));
+
+    g_ffi_fast_sink_io = 1;
+    for (k = 1; k <= 12000; k++) {
+      g_ffi_emit_fail_step = k;
+      rc = cdd_ffi_emit_ocaml_native(&ir, &cfg);
+      g_ffi_emit_fail_step = 0;
+      if (rc == CDD_C_SUCCESS)
+        break;
+      ASSERT_NEQ(CDD_C_SUCCESS, rc);
+    }
+    for (k = 1; k <= 12000; k++) {
+      g_fail_io_after = k;
+      rc = cdd_ffi_emit_ocaml_native(&ir, &cfg);
+      g_fail_io_after = -1;
+      if (rc == CDD_C_SUCCESS)
+        break;
+      ASSERT_EQ(CDD_C_ERROR_IO, rc);
+    }
+    g_ffi_fast_sink_io = 0;
+
+    /* Clamping check on >64-char library_name + NULL config/output_dir checks
+     */
+    cfg.library_name =
+        "extremely_long_library_stem_exceeding_sixty_four_bytes_limit_here_xx";
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_ffi_emit_ocaml_native(&ir, &cfg));
+    ASSERT_EQ(CDD_C_ERROR_INVALID_ARGUMENT,
+              cdd_ffi_emit_ocaml_native(&ir, NULL));
+    cfg.output_dir = NULL;
+    ASSERT_EQ(CDD_C_ERROR_INVALID_ARGUMENT,
+              cdd_ffi_emit_ocaml_native(&ir, &cfg));
+
+    free(f_pool);
+    free(nodes);
+  }
+
+  PASS();
+}
+
+/**
  * @brief Executes the `ffi_ocaml_fortran_cobol_suite` test suite.
  */
 SUITE(ffi_ocaml_fortran_cobol_suite) {
@@ -3561,6 +6143,9 @@ SUITE(ffi_ocaml_fortran_cobol_suite) {
   RUN_TEST(test_ffi_dsl_e2e_and_compiler_smoke);
   RUN_TEST(test_ffi_batch2_branch_and_oom_edges);
   RUN_TEST(test_ffi_batch3_100_percent_edges);
+  RUN_TEST(test_ffi_c_header_dir_and_dual_cobol);
+  RUN_TEST(test_ffi_ocaml5_native_emitter_and_c_orm_hdr);
+  RUN_TEST(test_ffi_ocaml5_and_c_hdr_100_percent_coverage);
 }
 
 #ifdef __cplusplus

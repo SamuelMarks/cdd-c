@@ -28,6 +28,9 @@ extern "C" {
 #ifdef CDD_BUILD_TESTS
 /** @brief Countdown fault-injection counter for FFI emitter steps. */
 extern C_CDD_EXPORT int g_ffi_emit_fail_step;
+/** @brief Non-zero to bypass host filesystem syscalls during FFI fault sweeps.
+ */
+extern C_CDD_EXPORT int g_ffi_fast_sink_io;
 #endif
 
 /**

@@ -404,6 +404,7 @@ parse_c_simple_type_str(const char *raw, size_t len, cdd_ffi_type_t *out_type) {
   size_t end;
   int ptr_depth;
   int is_const;
+  int had_record_kw;
   cdd_c_error_t rc;
 
   memset(out_type, 0, sizeof(*out_type));
@@ -421,33 +422,80 @@ parse_c_simple_type_str(const char *raw, size_t len, cdd_ffi_type_t *out_type) {
   }
 
   is_const = 0;
-  if (strncmp(p, "const ", 6) == 0) {
-    is_const = 1;
-    p += 6;
-    while (memchr(" \t", (unsigned char)*p, 2) != NULL)
+  for (;;) {
+    static const char *const k_prefixes[] = {"volatile ",
+                                             "extern ",
+                                             "NO_DISCARD_FN_PTR ",
+                                             "NO_DISCARD ",
+                                             "C_ABSTRACT_HTTP_API ",
+                                             "C_CDD_EXPORT ",
+                                             "C_ORM_EXPORT ",
+                                             "C_ORM_NO_DISCARD ",
+                                             "OCAML_ORM_EXPORT ",
+                                             "OCAML_ORM_NO_DISCARD ",
+                                             "OCAML_SERDE_EXPORT ",
+                                             "OCAML_SERDE_NO_DISCARD ",
+                                             "_Check_return_ ",
+                                             "_Out_ ",
+                                             "_In_ ",
+                                             "_Inout_ ",
+                                             "__inline__ ",
+                                             "__inline ",
+                                             "inline "};
+    size_t pi;
+    int matched_pfx = 0;
+    if (strncmp(p, "const ", 6) == 0) {
+      is_const = 1;
+      p += 6;
+      matched_pfx = 1;
+    } else {
+      for (pi = 0; pi < sizeof(k_prefixes) / sizeof(k_prefixes[0]); pi++) {
+        size_t plen = strlen(k_prefixes[pi]);
+        if (strncmp(p, k_prefixes[pi], plen) == 0) {
+          p += plen;
+          matched_pfx = 1;
+          break;
+        }
+      }
+    }
+    if (!matched_pfx)
+      break;
+    while (memchr(" \t\r\n", (unsigned char)*p, 4) != NULL)
       p++;
   }
 
   end = strlen(p);
   ptr_depth = 0;
-  while (end > 0 && memchr("* \t", (unsigned char)p[end - 1], 3) != NULL) {
-    if (p[end - 1] == '*')
-      ptr_depth++;
-    p[--end] = '\0';
-  }
-
-  if (end >= 6 && strcmp(p + end - 6, " const") == 0) {
-    is_const = 1;
-    end -= 6;
-    p[end] = '\0';
-    while (memchr(" \t", (unsigned char)p[end - 1], 2) != NULL)
+  for (;;) {
+    while (end > 0 &&
+           memchr("* \t\r\n", (unsigned char)p[end - 1], 5) != NULL) {
+      if (p[end - 1] == '*')
+        ptr_depth++;
       p[--end] = '\0';
+    }
+    if (end >= 5 && strcmp(p + end - 5, "const") == 0 &&
+        (end == 5 ||
+         (!isalnum((unsigned char)p[end - 6]) && p[end - 6] != '_'))) {
+      is_const = 1;
+      end -= 5;
+      p[end] = '\0';
+    } else if (end >= 8 && strcmp(p + end - 8, "volatile") == 0 &&
+               (end == 8 ||
+                (!isalnum((unsigned char)p[end - 9]) && p[end - 9] != '_'))) {
+      end -= 8;
+      p[end] = '\0';
+    } else {
+      break;
+    }
   }
 
+  had_record_kw = 0;
   if (strncmp(p, "struct ", 7) == 0) {
     p += 7;
+    had_record_kw = 1;
   } else if (strncmp(p, "union ", 6) == 0) {
     p += 6;
+    had_record_kw = 1;
   } else if (strncmp(p, "enum ", 5) == 0) {
     p += 5;
     while (memchr(" \t", (unsigned char)*p, 2) != NULL)
@@ -467,42 +515,83 @@ parse_c_simple_type_str(const char *raw, size_t len, cdd_ffi_type_t *out_type) {
     return CDD_C_SUCCESS;
   }
 
-  rc = map_c_type_to_ffi_kind(p, &out_type->kind);
-  if (rc != CDD_C_SUCCESS)
-    return rc;
-  out_type->is_const = is_const;
-  out_type->pointer_depth = ptr_depth;
-  if (out_type->kind == CDD_FFI_KIND_STRUCT_REF) {
-    out_type->ref_name = CDD_STRDUP(p);
-    if (!out_type->ref_name)
-      return CDD_C_ERROR_MEMORY;
+  if (!had_record_kw) {
+    static const char *const k_word_tds[] = {
+        "size_t",           "ssize_t",     "ptrdiff_t",
+        "intptr_t",         "uintptr_t",   "long",
+        "unsigned long",    "signed long", "long int",
+        "unsigned long int"};
+    size_t wi;
+    for (wi = 0; wi < sizeof(k_word_tds) / sizeof(k_word_tds[0]); wi++) {
+      if (strcmp(p, k_word_tds[wi]) == 0) {
+        out_type->kind = CDD_FFI_KIND_TYPEDEF_REF;
+        out_type->is_const = is_const;
+        out_type->pointer_depth = ptr_depth;
+        out_type->ref_name = CDD_STRDUP(p);
+        return out_type->ref_name ? CDD_C_SUCCESS : CDD_C_ERROR_MEMORY;
+      }
+    }
+  }
+
+  {
+    const char *eff_p = p[0] != '\0' ? p : "int";
+    rc = map_c_type_to_ffi_kind(eff_p, &out_type->kind);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    out_type->is_const = is_const;
+    out_type->pointer_depth = ptr_depth;
+    if (out_type->kind == CDD_FFI_KIND_STRUCT_REF) {
+      out_type->ref_name = CDD_STRDUP(eff_p);
+      if (!out_type->ref_name)
+        return CDD_C_ERROR_MEMORY;
+    }
   }
   return CDD_C_SUCCESS;
 }
 
 /**
- * @brief Splits a single trimmed C parameter declaration into type and optional
- * name.
+ * @brief Splits a single trimmed C declaration/parameter into type and optional
+ * name (preserving `[N]` as `array_size` for struct members when
+ * `keep_fixed_array != 0`, or decaying to `pointer_depth++` for parameters).
  *
- * @param[in] param_str Trimmed parameter slice (`param_len > 0`).
+ * @param[in] param_str Trimmed declaration slice (`param_len > 0`).
  * @param[in] param_len Length of `param_str`.
- * @param[out] out_field Destination parameter field structure.
+ * @param[in] keep_fixed_array Non-zero for struct members, 0 for parameters.
+ * @param[out] out_field Destination field structure.
  * @return CDD_C_SUCCESS on success, or CDD_C_ERROR_MEMORY on OOM.
  */
-static NO_DISCARD cdd_c_error_t parse_c_param_item(const char *param_str,
-                                                   size_t param_len,
-                                                   cdd_ffi_field_t *out_field) {
+static NO_DISCARD cdd_c_error_t parse_c_decl_item(const char *param_str,
+                                                  size_t param_len,
+                                                  int keep_fixed_array,
+                                                  cdd_ffi_field_t *out_field) {
   size_t id_start;
+  size_t eff_len = param_len;
+  long arr_sz = 0;
 
   memset(out_field, 0, sizeof(*out_field));
-  id_start = param_len;
+  if (eff_len > 2 && param_str[eff_len - 1] == ']') {
+    size_t lb = eff_len - 1;
+    while (lb > 0 && param_str[lb] != '[')
+      lb--;
+    if (param_str[lb] == '[') {
+      arr_sz = strtol(param_str + lb + 1, NULL, 10);
+      if (arr_sz <= 0)
+        arr_sz = -1;
+      eff_len = lb;
+      while (eff_len > 0 &&
+             memchr(" \t", (unsigned char)param_str[eff_len - 1], 2) != NULL)
+        eff_len--;
+    }
+  }
+
+  id_start = eff_len;
   while (id_start > 0 && (isalnum((unsigned char)param_str[id_start - 1]) ||
                           param_str[id_start - 1] == '_')) {
     id_start--;
   }
 
-  if (id_start > 0 && id_start < param_len) {
-    size_t name_len = param_len - id_start;
+  if (id_start > 0 && id_start < eff_len) {
+    size_t name_len = eff_len - id_start;
     char kw_probe[32];
     int is_type_kw = 0;
 
@@ -512,21 +601,61 @@ static NO_DISCARD cdd_c_error_t parse_c_param_item(const char *param_str,
       kw_probe[name_len + 1] = ' ';
       kw_probe[name_len + 2] = '\0';
       if (strstr(" int long short char void bool float double signed unsigned "
-                 "const ",
+                 "const volatile ",
                  kw_probe) != NULL) {
         is_type_kw = 1;
       }
     }
     if (!is_type_kw) {
+      cdd_c_error_t rc;
       out_field->name = (char *)CDD_CALLOC(name_len + 1, 1);
       if (!out_field->name)
         return CDD_C_ERROR_MEMORY;
       memcpy(out_field->name, param_str + id_start, name_len);
-      return parse_c_simple_type_str(param_str, id_start, &out_field->type);
+      rc = parse_c_simple_type_str(param_str, id_start, &out_field->type);
+      if (rc != CDD_C_SUCCESS) {
+        C_CDD_FREE(out_field->name);
+        out_field->name = NULL;
+        return rc;
+      }
+      if (arr_sz > 0 && keep_fixed_array) {
+        out_field->type.array_size = arr_sz;
+      } else if (arr_sz != 0) {
+        out_field->type.pointer_depth++;
+        out_field->type.array_size = 0;
+      }
+      return CDD_C_SUCCESS;
     }
   }
 
-  return parse_c_simple_type_str(param_str, param_len, &out_field->type);
+  {
+    cdd_c_error_t rc =
+        parse_c_simple_type_str(param_str, eff_len, &out_field->type);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    if (arr_sz > 0 && keep_fixed_array) {
+      out_field->type.array_size = arr_sz;
+    } else if (arr_sz != 0) {
+      out_field->type.pointer_depth++;
+      out_field->type.array_size = 0;
+    }
+    return CDD_C_SUCCESS;
+  }
+}
+
+/**
+ * @brief Splits a single trimmed C parameter declaration into type and optional
+ * name (decaying `[N]` parameter arrays to pointers per ISO C).
+ *
+ * @param[in] param_str Trimmed parameter slice (`param_len > 0`).
+ * @param[in] param_len Length of `param_str`.
+ * @param[out] out_field Destination parameter field structure.
+ * @return CDD_C_SUCCESS on success, or CDD_C_ERROR_MEMORY on OOM.
+ */
+static NO_DISCARD cdd_c_error_t parse_c_param_item(const char *param_str,
+                                                   size_t param_len,
+                                                   cdd_ffi_field_t *out_field) {
+  return parse_c_decl_item(param_str, param_len, 0, out_field);
 }
 
 /**
@@ -582,22 +711,22 @@ static NO_DISCARD cdd_c_error_t parse_c_func_ptr_decl(
   if (!open1)
     return CDD_C_ERROR_NOT_FOUND;
   star = open1 + 1;
-  while (memchr(" \t", (unsigned char)*star, 2) != NULL)
+  while (memchr(" \t\r\n", (unsigned char)*star, 4) != NULL)
     star++;
   if (*star != '*')
     return CDD_C_ERROR_NOT_FOUND;
   id_s = star + 1;
-  while (memchr(" \t*", (unsigned char)*id_s, 3) != NULL)
+  while (memchr(" \t\r\n*", (unsigned char)*id_s, 5) != NULL)
     id_s++;
   close1 = strchr(id_s, ')');
   if (!close1)
     return CDD_C_ERROR_NOT_FOUND;
   id_e = close1;
-  while (id_e > id_s && memchr(" \t", (unsigned char)id_e[-1], 2) != NULL)
+  while (id_e > id_s && memchr(" \t\r\n", (unsigned char)id_e[-1], 4) != NULL)
     id_e--;
 
   open2 = close1 + 1;
-  while (memchr(" \t", (unsigned char)*open2, 2) != NULL)
+  while (memchr(" \t\r\n", (unsigned char)*open2, 4) != NULL)
     open2++;
   if (*open2 != '(')
     return CDD_C_ERROR_NOT_FOUND;
@@ -784,16 +913,44 @@ extract_func_ptr_typedefs_and_packed(cdd_ffi_ir_t *ir, const char *content) {
          ir->nodes[k].kind == CDD_FFI_NODE_UNION) &&
         ir->nodes[k].name) {
       char pattern[256];
+      const char *search_p;
+      const char *cand;
       const char *found;
+      size_t pat_len;
 #if defined(_MSC_VER)
       sprintf_s(pattern, sizeof(pattern), "struct %s", ir->nodes[k].name);
 #else
       CDD_SNPRINTF(pattern, sizeof(pattern), "struct %s", ir->nodes[k].name);
 #endif
-      found = strstr(content, pattern);
+      pat_len = strlen(pattern);
+      search_p = content;
+      found = NULL;
+      while ((cand = strstr(search_p, pattern)) != NULL) {
+        const char *after = cand + pat_len;
+        const char *lb = strchr(after, '{');
+        search_p = after;
+        if (isalnum((unsigned char)*after) || *after == '_')
+          continue;
+        if (!lb)
+          break;
+        {
+          size_t span_to_lb = (size_t)(lb - after);
+          if (memchr(after, ';', span_to_lb) != NULL ||
+              memchr(after, '*', span_to_lb) != NULL ||
+              memchr(after, ',', span_to_lb) != NULL) {
+            continue;
+          }
+          if (memchr(after, ')', span_to_lb) != NULL &&
+              strstr(after, "__attribute__") == NULL) {
+            continue;
+          }
+        }
+        found = cand;
+        break;
+      }
       if (found) {
         const char *lbrace = strchr(found, '{');
-        const char *rbrace = lbrace ? strchr(lbrace, '}') : NULL;
+        const char *rbrace = strchr(lbrace, '}');
         if (rbrace) {
           const char *semi = strchr(rbrace, ';');
           if (semi) {
@@ -1056,6 +1213,10 @@ extract_func_ptr_typedefs_and_packed(cdd_ffi_ir_t *ir, const char *content) {
   return CDD_C_SUCCESS;
 }
 
+static NO_DISCARD cdd_c_error_t
+ffi_enrich_c_header_exports(cdd_ffi_ir_t *ir, const char *raw_content,
+                            struct PreprocessorContext *pp_ctx);
+
 /**
  * @brief Extracts types, functions, macros, base classes, and virtual method
  * trampolines from a single header file into the FFI IR.
@@ -1088,10 +1249,31 @@ static cdd_c_error_t extract_single_file_exports_impl(
 
   for (i = 0; i < types.size; i++) {
     cdd_ffi_ir_node_t *node = NULL;
+    size_t ex_i;
+    for (ex_i = 0; ex_i < ir->nodes_count; ex_i++) {
+      if (ir->nodes[ex_i].name &&
+          strcmp(ir->nodes[ex_i].name, types.items[i].name) == 0) {
+        if (types.items[i].kind == KIND_ENUM &&
+            ir->nodes[ex_i].kind == CDD_FFI_NODE_ENUM) {
+          node = &ir->nodes[ex_i];
+          break;
+        }
+        if (types.items[i].kind != KIND_ENUM &&
+            ir->nodes[ex_i].kind == CDD_FFI_NODE_STRUCT) {
+          node = &ir->nodes[ex_i];
+          break;
+        }
+      }
+    }
+    if (node && (node->variants_count > 0 || node->fields_count > 0)) {
+      continue;
+    }
     if (types.items[i].kind == KIND_ENUM) {
-      rc = ir_add_node(ir, CDD_FFI_NODE_ENUM, types.items[i].name, &node);
-      if (rc != CDD_C_SUCCESS)
-        goto cleanup_types;
+      if (!node) {
+        rc = ir_add_node(ir, CDD_FFI_NODE_ENUM, types.items[i].name, &node);
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup_types;
+      }
       if (tree_full) {
         /* CST parser currently does not structure enums as declarations we can
          * look up by name. */
@@ -1116,9 +1298,11 @@ static cdd_c_error_t extract_single_file_exports_impl(
         }
       }
     } else {
-      rc = ir_add_node(ir, CDD_FFI_NODE_STRUCT, types.items[i].name, &node);
-      if (rc != CDD_C_SUCCESS)
-        goto cleanup_types;
+      if (!node) {
+        rc = ir_add_node(ir, CDD_FFI_NODE_STRUCT, types.items[i].name, &node);
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup_types;
+      }
       if (tree_full) {
         cdd_cst_node_t *cst_node = NULL;
         rc = find_class_declaration_by_name(tree_full, types.items[i].name,
@@ -1538,6 +1722,19 @@ cleanup_sigs:
       for (j = 0; j < pp_ctx.macro_count; j++) {
         if (!pp_ctx.macros[j].is_function_like && pp_ctx.macros[j].value) {
           cdd_ffi_ir_node_t *node = NULL;
+          size_t dup_m;
+          int m_exists = 0;
+          for (dup_m = 0; dup_m < ir->nodes_count; dup_m++) {
+            if (ir->nodes[dup_m].kind == CDD_FFI_NODE_MACRO &&
+                ir->nodes[dup_m].name &&
+                strcmp(ir->nodes[dup_m].name, pp_ctx.macros[j].name) == 0) {
+              m_exists = 1;
+              break;
+            }
+          }
+          if (m_exists) {
+            continue;
+          }
           rc =
               ir_add_node(ir, CDD_FFI_NODE_MACRO, pp_ctx.macros[j].name, &node);
           if (rc != CDD_C_SUCCESS) {
@@ -1606,6 +1803,10 @@ cleanup_sigs:
         }
       }
     }
+    rc = ffi_enrich_c_header_exports(ir, content, &pp_ctx);
+    if (rc != CDD_C_SUCCESS) {
+      return cdd_c_keep_err(rc, pp_context_free(&pp_ctx));
+    }
     rc = pp_context_free(&pp_ctx);
   }
 
@@ -1641,15 +1842,19 @@ cleanup_sigs:
           upcast_node->return_or_base_type.kind = CDD_FFI_KIND_STRUCT_REF;
           upcast_node->return_or_base_type.ref_name =
               CDD_STRDUP(ir->nodes[k].base_classes[b].name);
-          upcast_node->fields_count = 1;
+          if (!upcast_node->return_or_base_type.ref_name)
+            return CDD_C_ERROR_MEMORY;
           upcast_node->fields =
               (cdd_ffi_field_t *)CDD_CALLOC(1, sizeof(cdd_ffi_field_t));
-          if (upcast_node->fields) {
-            upcast_node->fields[0].name = CDD_STRDUP("ptr");
-            upcast_node->fields[0].type.kind = CDD_FFI_KIND_STRUCT_REF;
-            upcast_node->fields[0].type.ref_name =
-                CDD_STRDUP(ir->nodes[k].name);
-          }
+          if (!upcast_node->fields)
+            return CDD_C_ERROR_MEMORY;
+          upcast_node->fields_count = 1;
+          upcast_node->fields[0].name = CDD_STRDUP("ptr");
+          upcast_node->fields[0].type.kind = CDD_FFI_KIND_STRUCT_REF;
+          upcast_node->fields[0].type.ref_name = CDD_STRDUP(ir->nodes[k].name);
+          if (!upcast_node->fields[0].name ||
+              !upcast_node->fields[0].type.ref_name)
+            return CDD_C_ERROR_MEMORY;
 
           rc =
               ir_add_node(ir, CDD_FFI_NODE_FUNCTION, down_name, &downcast_node);
@@ -1658,15 +1863,20 @@ cleanup_sigs:
           downcast_node->return_or_base_type.kind = CDD_FFI_KIND_STRUCT_REF;
           downcast_node->return_or_base_type.ref_name =
               CDD_STRDUP(ir->nodes[k].name);
-          downcast_node->fields_count = 1;
+          if (!downcast_node->return_or_base_type.ref_name)
+            return CDD_C_ERROR_MEMORY;
           downcast_node->fields =
               (cdd_ffi_field_t *)CDD_CALLOC(1, sizeof(cdd_ffi_field_t));
-          if (downcast_node->fields) {
-            downcast_node->fields[0].name = CDD_STRDUP("ptr");
-            downcast_node->fields[0].type.kind = CDD_FFI_KIND_STRUCT_REF;
-            downcast_node->fields[0].type.ref_name =
-                CDD_STRDUP(ir->nodes[k].base_classes[b].name);
-          }
+          if (!downcast_node->fields)
+            return CDD_C_ERROR_MEMORY;
+          downcast_node->fields_count = 1;
+          downcast_node->fields[0].name = CDD_STRDUP("ptr");
+          downcast_node->fields[0].type.kind = CDD_FFI_KIND_STRUCT_REF;
+          downcast_node->fields[0].type.ref_name =
+              CDD_STRDUP(ir->nodes[k].base_classes[b].name);
+          if (!downcast_node->fields[0].name ||
+              !downcast_node->fields[0].type.ref_name)
+            return CDD_C_ERROR_MEMORY;
         }
       }
 
@@ -1730,6 +1940,1303 @@ cleanup_sigs:
     }
   }
 
+  return rc;
+}
+
+/**
+ * @brief Produces a byte-offset-preserving copy of `src` with C/C++ comments
+ * and `#ifdef C_ABSTRACT_HTTP_IMPLEMENTATION` sections blanked to spaces.
+ *
+ * @param[in] src Raw C/C++ header source text.
+ * @param[out] out_clean Newly allocated cleaned buffer (`strlen ==
+ * strlen(src)`).
+ * @return CDD_C_SUCCESS on success, or CDD_C_ERROR_MEMORY on OOM.
+ */
+static NO_DISCARD cdd_c_error_t ffi_make_clean_code_view(const char *src,
+                                                         char **out_clean) {
+  size_t len = strlen(src);
+  char *buf;
+  size_t i = 0;
+  int in_str = 0;
+  int in_chr = 0;
+
+  buf = (char *)CDD_MALLOC(len + 1);
+  if (!buf) {
+    *out_clean = NULL;
+    return CDD_C_ERROR_MEMORY;
+  }
+  memcpy(buf, src, len + 1);
+
+  while (i < len) {
+    if (!in_str && !in_chr && buf[i] == '/' && buf[i + 1] == '*') {
+      buf[i++] = ' ';
+      buf[i++] = ' ';
+      while (i < len && !(buf[i] == '*' && buf[i + 1] == '/')) {
+        if (buf[i] != '\n')
+          buf[i] = ' ';
+        i++;
+      }
+      if (i < len) {
+        buf[i++] = ' ';
+        buf[i++] = ' ';
+      }
+      continue;
+    }
+    if (!in_str && !in_chr && buf[i] == '/' && buf[i + 1] == '/') {
+      while (i < len && buf[i] != '\n') {
+        buf[i++] = ' ';
+      }
+      continue;
+    }
+    if (!in_chr && buf[i] == '"' && (i == 0 || buf[i - 1] != '\\')) {
+      in_str = !in_str;
+    } else if (!in_str && buf[i] == '\'' && (i == 0 || buf[i - 1] != '\\')) {
+      in_chr = !in_chr;
+    }
+    i++;
+  }
+
+  /* Blank single-header amalgamation #ifdef C_ABSTRACT_HTTP_IMPLEMENTATION */
+  {
+    char *impl = strstr(buf, "#ifdef C_ABSTRACT_HTTP_IMPLEMENTATION");
+    if (impl) {
+      char *end_impl = strstr(impl, "#endif");
+      size_t k;
+      size_t span = end_impl ? (size_t)(end_impl - impl) : strlen(impl);
+      for (k = 0; k < span; k++) {
+        if (impl[k] != '\n')
+          impl[k] = ' ';
+      }
+    }
+  }
+
+  *out_clean = buf;
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Checks if `name` is a standard C / `<stdint.h>` / `<stddef.h>` builtin
+ * typedef that should not be re-emitted as a user typedef node.
+ *
+ * @param[in] name Candidate typedef alias name.
+ * @param[out] out_is_builtin Receives 1 if builtin, 0 otherwise.
+ * @return CDD_C_SUCCESS.
+ */
+static NO_DISCARD cdd_c_error_t is_builtin_c_typedef_name(const char *name,
+                                                          int *out_is_builtin) {
+  static const char *const k_builtins[] = {
+      "int8_t",    "uint8_t",  "int16_t", "uint16_t", "int32_t",   "uint32_t",
+      "int64_t",   "uint64_t", "size_t",  "ssize_t",  "ptrdiff_t", "intptr_t",
+      "uintptr_t", "bool",     "_Bool",   "wchar_t",  "va_list",   "FILE"};
+  size_t i;
+#ifdef CDD_BUILD_TESTS
+  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+    return CDD_C_ERROR_UNKNOWN;
+#endif
+  *out_is_builtin = 0;
+  for (i = 0; i < sizeof(k_builtins) / sizeof(k_builtins[0]); i++) {
+    if (strcmp(name, k_builtins[i]) == 0) {
+      *out_is_builtin = 1;
+      return CDD_C_SUCCESS;
+    }
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Seeds standard POSIX/ISO `<errno.h>` integer constants into `pp_ctx`
+ * when not already defined in the header, enabling deterministic enum constant
+ * evaluation (e.g. `EACCES`, `EINVAL`, `ENOMEM`).
+ *
+ * @param[in,out] pp_ctx Preprocessor context to seed.
+ * @return CDD_C_SUCCESS on success, or CDD_C_ERROR_MEMORY on OOM.
+ */
+static NO_DISCARD cdd_c_error_t
+ffi_seed_errno_fallbacks(struct PreprocessorContext *pp_ctx) {
+  static const char *const k_err_names[] = {
+      "EPERM",   "ENOENT",       "EIO",          "ENOMEM",    "EACCES",
+      "EEXIST",  "EINVAL",       "ENOSYS",       "ELOOP",     "EMSGSIZE",
+      "ENOTSUP", "ECONNREFUSED", "EHOSTUNREACH", "ECANCELED", "ETIMEDOUT"};
+  static const char *const k_err_vals[] = {"1",  "2",   "5",   "12",  "13",
+                                           "17", "22",  "38",  "40",  "90",
+                                           "95", "111", "113", "125", "110"};
+  size_t i;
+  size_t m;
+
+  for (i = 0; i < sizeof(k_err_names) / sizeof(k_err_names[0]); i++) {
+    int exists = 0;
+    for (m = 0; m < pp_ctx->macro_count; m++) {
+      if (strcmp(pp_ctx->macros[m].name, k_err_names[i]) == 0) {
+        exists = 1;
+        break;
+      }
+    }
+    if (!exists) {
+      cdd_c_error_t rc = pp_add_macro(pp_ctx, k_err_names[i], k_err_vals[i]);
+      if (rc == CDD_C_ERROR_MEMORY)
+        return rc;
+    }
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Frees the `fields` array on an `ir` struct/function node.
+ *
+ * @param[in,out] node Target IR node whose fields will be freed and cleared.
+ * @return CDD_C_SUCCESS.
+ */
+static NO_DISCARD cdd_c_error_t ffi_node_fields_free(cdd_ffi_ir_node_t *node) {
+  size_t i;
+  cdd_c_error_t rc = CDD_C_SUCCESS;
+  if (node->fields) {
+    for (i = 0; i < node->fields_count; i++) {
+      C_CDD_FREE(node->fields[i].name);
+      C_CDD_FREE(node->fields[i].doc);
+      C_CDD_FREE(node->fields[i].array_length_ref);
+      C_CDD_FREE(node->fields[i].type.ref_name);
+      C_CDD_FREE(node->fields[i].type.raw_spelling);
+      if (node->fields[i].type.fn_return_type) {
+        rc = (cdd_c_error_t)((int)rc | (int)parsed_func_ptr_type_free(
+                                           &node->fields[i].type));
+      }
+    }
+    C_CDD_FREE(node->fields);
+    node->fields = NULL;
+  }
+  node->fields_count = 0;
+  return rc;
+}
+
+/**
+ * @brief Extracts a preceding Doxygen or C block comment immediately before
+ * `decl_offset` in `raw_content`.
+ *
+ * @param[in] raw_content Original unstripped C header text.
+ * @param[in] decl_offset Byte offset of declaration start in `raw_content`.
+ * @param[out] out_doc Receives newly allocated docstring or NULL if none.
+ * @return CDD_C_SUCCESS on success, or CDD_C_ERROR_MEMORY on OOM.
+ */
+static NO_DISCARD cdd_c_error_t ffi_extract_preceding_doc(
+    const char *raw_content, size_t decl_offset, char **out_doc) {
+  size_t pos = decl_offset;
+  *out_doc = NULL;
+
+  while (pos > 0 &&
+         memchr(" \t\r\n", (unsigned char)raw_content[pos - 1], 4) != NULL) {
+    pos--;
+  }
+  if (pos >= 4 && raw_content[pos - 2] == '*' && raw_content[pos - 1] == '/') {
+    size_t c_end = pos;
+    size_t c_start = pos - 2;
+    while (c_start > 0 &&
+           (raw_content[c_start - 1] != '/' || raw_content[c_start] != '*')) {
+      c_start--;
+    }
+    if (c_start > 0) {
+      size_t clen;
+      char *doc;
+      c_start--;
+      clen = c_end - c_start;
+      doc = (char *)CDD_CALLOC(clen + 1, 1);
+      if (!doc)
+        return CDD_C_ERROR_MEMORY;
+      memcpy(doc, raw_content + c_start, clen);
+      *out_doc = doc;
+    }
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Infers parameter `[in]` / `[out]` / `[in,out]` intent from `doc` and
+ * SAL annotations in `param_slice`.
+ *
+ * @param[in] doc Optional function Doxygen comment string.
+ * @param[in] param_slice Raw parameter declaration text.
+ * @param[in,out] fld Parameter field to annotate.
+ * @return CDD_C_SUCCESS.
+ */
+static NO_DISCARD cdd_c_error_t ffi_apply_param_intent(const char *doc,
+                                                       const char *param_slice,
+                                                       cdd_ffi_field_t *fld) {
+#ifdef CDD_BUILD_TESTS
+  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+    return CDD_C_ERROR_UNKNOWN;
+#endif
+  if (doc && fld->name) {
+    char s_out[128];
+    char s_in[128];
+    char s_inout[128];
+#if defined(_MSC_VER)
+    sprintf_s(s_out, sizeof(s_out), "@param[out] %.100s", fld->name);
+    sprintf_s(s_in, sizeof(s_in), "@param[in] %.100s", fld->name);
+    sprintf_s(s_inout, sizeof(s_inout), "@param[in,out] %.100s", fld->name);
+#else
+    CDD_SNPRINTF(s_out, sizeof(s_out), "@param[out] %.100s", fld->name);
+    CDD_SNPRINTF(s_in, sizeof(s_in), "@param[in] %.100s", fld->name);
+    CDD_SNPRINTF(s_inout, sizeof(s_inout), "@param[in,out] %.100s", fld->name);
+#endif
+    if (strstr(doc, s_inout)) {
+      fld->intent = CDD_FFI_INTENT_INOUT;
+    } else if (strstr(doc, s_out)) {
+      fld->intent = CDD_FFI_INTENT_OUT;
+    } else if (strstr(doc, s_in)) {
+      fld->intent = CDD_FFI_INTENT_IN;
+    }
+  }
+  if (strstr(param_slice, "_Out_"))
+    fld->intent = CDD_FFI_INTENT_OUT;
+  if (strstr(param_slice, "_Inout_"))
+    fld->intent = CDD_FFI_INTENT_INOUT;
+  if (strstr(param_slice, "_In_"))
+    fld->intent = CDD_FFI_INTENT_IN;
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Reconciles `CDD_FFI_KIND_STRUCT_REF` references across `ir` whose
+ * target node in `ir` is actually a `CDD_FFI_NODE_TYPEDEF` or
+ * `CDD_FFI_NODE_ENUM`.
+ *
+ * @param[in,out] ir Target FFI IR structure.
+ * @return CDD_C_SUCCESS.
+ */
+static NO_DISCARD cdd_c_error_t ffi_reconcile_type_refs(cdd_ffi_ir_t *ir) {
+  size_t i;
+  size_t j;
+  size_t m;
+
+#ifdef CDD_BUILD_TESTS
+  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+    return CDD_C_ERROR_UNKNOWN;
+#endif
+
+  for (i = 0; i < ir->nodes_count; i++) {
+    cdd_ffi_ir_node_t *n = &ir->nodes[i];
+    if (n->return_or_base_type.kind == CDD_FFI_KIND_STRUCT_REF &&
+        n->return_or_base_type.ref_name) {
+      for (m = 0; m < ir->nodes_count; m++) {
+        if (ir->nodes[m].name &&
+            strcmp(ir->nodes[m].name, n->return_or_base_type.ref_name) == 0) {
+          if (ir->nodes[m].kind == CDD_FFI_NODE_TYPEDEF) {
+            n->return_or_base_type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+            break;
+          }
+          if (ir->nodes[m].kind == CDD_FFI_NODE_ENUM) {
+            n->return_or_base_type.kind = CDD_FFI_KIND_ENUM_REF;
+            break;
+          }
+        }
+      }
+    }
+    for (j = 0; j < n->fields_count; j++) {
+      cdd_ffi_type_t *ft = &n->fields[j].type;
+      if (ft->kind == CDD_FFI_KIND_STRUCT_REF && ft->ref_name) {
+        for (m = 0; m < ir->nodes_count; m++) {
+          if (ir->nodes[m].name &&
+              strcmp(ir->nodes[m].name, ft->ref_name) == 0) {
+            if (ir->nodes[m].kind == CDD_FFI_NODE_TYPEDEF) {
+              ft->kind = CDD_FFI_KIND_TYPEDEF_REF;
+              break;
+            }
+            if (ir->nodes[m].kind == CDD_FFI_NODE_ENUM) {
+              ft->kind = CDD_FFI_KIND_ENUM_REF;
+              break;
+            }
+          }
+        }
+      }
+    }
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Enriches `ir` with exact C enum constant values, exact C ABI struct
+ * fields (preserving pointer depth, `long`, `size_t`, arrays, bitfields, and
+ * uncollapsed length fields), opaque forward declarations, scalar typedefs, and
+ * `;`-terminated header function prototypes.
+ *
+ * @param[in,out] ir Target FFI IR structure.
+ * @param[in] raw_content Original C/C++ header source text.
+ * @param[in,out] pp_ctx Preprocessor context seeded with file macros.
+ * @return CDD_C_SUCCESS on success, or error code on OOM.
+ */
+static NO_DISCARD cdd_c_error_t
+ffi_enrich_c_header_exports(cdd_ffi_ir_t *ir, const char *raw_content,
+                            struct PreprocessorContext *pp_ctx) {
+  char *clean = NULL;
+  size_t len;
+  size_t pos;
+  int has_cah_api;
+  cdd_c_error_t rc;
+
+  rc = ffi_seed_errno_fallbacks(pp_ctx);
+  if (rc != CDD_C_SUCCESS)
+    return rc;
+
+  rc = ffi_make_clean_code_view(raw_content, &clean);
+  if (rc != CDD_C_SUCCESS)
+    return rc;
+
+  len = strlen(clean);
+  has_cah_api = (strstr(clean, "C_ABSTRACT_HTTP_API") != NULL) ? 1 : 0;
+
+  /* 1. Rebuild pure-C struct fields directly from `{ ... }` bodies in `clean`
+   * so pointer depths, `long`/`size_t`, and count/len fields are exact. */
+  {
+    size_t k;
+    for (k = 0; k < ir->nodes_count; k++) {
+      cdd_ffi_ir_node_t *sn = &ir->nodes[k];
+      char pat[160];
+      const char *hit;
+
+      if (sn->kind != CDD_FFI_NODE_STRUCT || !sn->name ||
+          sn->fields_count == 0 || sn->base_classes_count > 0) {
+        continue;
+      }
+#if defined(_MSC_VER)
+      sprintf_s(pat, sizeof(pat), "struct %s", sn->name);
+#else
+      CDD_SNPRINTF(pat, sizeof(pat), "struct %s", sn->name);
+#endif
+      hit = strstr(clean, pat);
+      while (hit) {
+        const char *after = hit + strlen(pat);
+        if (!isalnum((unsigned char)*after) && *after != '_') {
+          const char *ws = after;
+          while (memchr(" \t\r\n", (unsigned char)*ws, 4) != NULL)
+            ws++;
+          if (*ws == '{') {
+            const char *rb = strchr(ws + 1, '}');
+            if (rb && memchr(ws + 1, '{', (size_t)(rb - (ws + 1))) == NULL &&
+                memchr(ws + 1, '<', (size_t)(rb - (ws + 1))) == NULL &&
+                strstr(ws + 1, "std::") == NULL) {
+              cdd_ffi_field_t *new_flds = NULL;
+              size_t new_cnt = 0;
+              const char *cur = ws + 1;
+
+              while (cur < rb) {
+                const char *semi =
+                    (const char *)memchr(cur, ';', (size_t)(rb - cur));
+                const char *s_beg;
+                const char *s_end;
+                if (!semi)
+                  break;
+                s_beg = cur;
+                s_end = semi;
+                while (s_beg < s_end &&
+                       memchr(" \t\r\n#", (unsigned char)*s_beg, 5) != NULL) {
+                  if (*s_beg == '#') {
+                    while (s_beg < s_end && *s_beg != '\n')
+                      s_beg++;
+                  } else {
+                    s_beg++;
+                  }
+                }
+                while (s_end > s_beg &&
+                       memchr(" \t\r\n", (unsigned char)s_end[-1], 4) != NULL)
+                  s_end--;
+
+                if (s_end > s_beg && (size_t)(s_end - s_beg) < 512) {
+                  char m_buf[512];
+                  size_t m_len = (size_t)(s_end - s_beg);
+                  cdd_ffi_field_t tmp_f;
+                  char *fp_nm = NULL;
+                  cdd_ffi_type_t fp_t;
+                  int parsed_ok = 0;
+
+                  memcpy(m_buf, s_beg, m_len);
+                  m_buf[m_len] = '\0';
+                  memset(&tmp_f, 0, sizeof(tmp_f));
+
+                  if (strstr(m_buf, "(*") != NULL) {
+                    rc = parse_c_func_ptr_decl(m_buf, &fp_nm, &fp_t);
+                    if (rc == CDD_C_ERROR_MEMORY) {
+                      C_CDD_FREE(fp_nm);
+                      goto cleanup_enrich;
+                    }
+                    if (rc == CDD_C_SUCCESS && fp_nm) {
+                      tmp_f.name = fp_nm;
+                      tmp_f.type = fp_t;
+                      parsed_ok = 1;
+                    } else {
+                      C_CDD_FREE(fp_nm);
+                      if (rc == CDD_C_SUCCESS) {
+                        rc = parsed_func_ptr_type_free(&fp_t);
+                      } else {
+                        rc = CDD_C_SUCCESS;
+                      }
+                    }
+                  } else {
+                    char *colon = strrchr(m_buf, ':');
+                    int bf_w = 0;
+                    if (colon) {
+                      bf_w = atoi(colon + 1);
+                      *colon = '\0';
+                      m_len = strlen(m_buf);
+                      while (m_len > 0 &&
+                             memchr(" \t\r\n", (unsigned char)m_buf[m_len - 1],
+                                    4) != NULL) {
+                        m_buf[--m_len] = '\0';
+                      }
+                    }
+                    rc = parse_c_decl_item(m_buf, m_len, 1, &tmp_f);
+                    if (rc != CDD_C_SUCCESS) {
+                      C_CDD_FREE(tmp_f.name);
+                      C_CDD_FREE(tmp_f.type.ref_name);
+                      goto cleanup_enrich;
+                    }
+                    tmp_f.bitfield_width = bf_w;
+                    if (tmp_f.name) {
+                      parsed_ok = 1;
+                    } else {
+                      C_CDD_FREE(tmp_f.name);
+                      C_CDD_FREE(tmp_f.type.ref_name);
+                    }
+                  }
+
+                  if (parsed_ok) {
+                    cdd_ffi_field_t *grown = (cdd_ffi_field_t *)CDD_REALLOC(
+                        new_flds, (new_cnt + 1) * sizeof(cdd_ffi_field_t));
+                    if (!grown) {
+                      cdd_ffi_ir_node_t wrap_n;
+                      C_CDD_FREE(tmp_f.name);
+                      C_CDD_FREE(tmp_f.type.ref_name);
+                      if (tmp_f.type.fn_return_type) {
+                        rc = parsed_func_ptr_type_free(&tmp_f.type);
+                      }
+                      memset(&wrap_n, 0, sizeof(wrap_n));
+                      wrap_n.fields = new_flds;
+                      wrap_n.fields_count = new_cnt;
+                      C_CDD_FREE(clean);
+                      return cdd_c_keep_err(CDD_C_ERROR_MEMORY,
+                                            ffi_node_fields_free(&wrap_n));
+                    }
+                    new_flds = grown;
+                    rc = ffi_extract_preceding_doc(
+                        raw_content, (size_t)(s_beg - clean), &tmp_f.doc);
+                    if (rc != CDD_C_SUCCESS) {
+                      cdd_ffi_ir_node_t wrap_n;
+                      new_flds[new_cnt++] = tmp_f;
+                      memset(&wrap_n, 0, sizeof(wrap_n));
+                      wrap_n.fields = new_flds;
+                      wrap_n.fields_count = new_cnt;
+                      C_CDD_FREE(clean);
+                      return cdd_c_keep_err(rc, ffi_node_fields_free(&wrap_n));
+                    }
+                    new_flds[new_cnt++] = tmp_f;
+                  }
+                }
+                cur = semi + 1;
+              }
+
+              if (new_cnt > 0) {
+                rc = ffi_node_fields_free(sn);
+                sn->fields = new_flds;
+                sn->fields_count = new_cnt;
+              } else {
+                C_CDD_FREE(new_flds);
+              }
+            }
+            break;
+          }
+        }
+        hit = strstr(after, pat);
+      }
+    }
+  }
+
+  /* 2. Scan top-level declarations in `clean` for enums (with full constant
+   * expression evaluation), opaque struct forward decls, scalar typedefs, and
+   * `;`-terminated C function prototypes. */
+  pos = 0;
+  while (pos < len) {
+    size_t stmt_start;
+    /* Skip whitespace and preprocessor lines */
+    while (pos < len) {
+      while (pos < len &&
+             memchr(" \t\r\n", (unsigned char)clean[pos], 4) != NULL)
+        pos++;
+      if (pos < len && clean[pos] == '#') {
+        while (pos < len && clean[pos] != '\n') {
+          if (clean[pos] == '\\' && pos + 1 < len && clean[pos + 1] == '\n') {
+            pos += 2;
+            continue;
+          }
+          pos++;
+        }
+        continue;
+      }
+      break;
+    }
+    if (pos >= len)
+      break;
+
+    if (strncmp(clean + pos, "extern \"C\"", 10) == 0) {
+      pos += 10;
+      while (pos < len &&
+             memchr(" \t\r\n", (unsigned char)clean[pos], 4) != NULL)
+        pos++;
+      if (pos < len && clean[pos] == '{')
+        pos++;
+      continue;
+    }
+    if (clean[pos] == '}') {
+      pos++;
+      while (pos < len &&
+             memchr(" \t\r\n;", (unsigned char)clean[pos], 5) != NULL)
+        pos++;
+      continue;
+    }
+
+    stmt_start = pos;
+    {
+      int b_depth = 0;
+      int p_depth = 0;
+      int pp_inner_if = 0;
+      size_t body_lbrace = 0;
+      size_t body_rbrace = 0;
+
+      while (pos < len) {
+        if (b_depth <= 1 && p_depth == 0 && clean[pos] == '#' &&
+            clean[pos - 1] == '\n') {
+          if (strncmp(clean + pos, "#if", 3) == 0) {
+            pp_inner_if++;
+          } else if (strncmp(clean + pos, "#endif", 6) == 0) {
+            if (pp_inner_if > 0)
+              pp_inner_if--;
+          } else if (b_depth == 1 && pp_inner_if == 0 &&
+                     (strncmp(clean + pos, "#else", 5) == 0 ||
+                      strncmp(clean + pos, "#elif", 5) == 0)) {
+            b_depth = 0;
+            body_lbrace = 0;
+          }
+          while (pos < len && clean[pos] != '\n') {
+            if (clean[pos] == '\\' && pos + 1 < len && clean[pos + 1] == '\n') {
+              pos += 2;
+              continue;
+            }
+            pos++;
+          }
+          continue;
+        }
+        if (clean[pos] == '(') {
+          p_depth++;
+        } else if (clean[pos] == ')' && p_depth > 0) {
+          p_depth--;
+        } else if (clean[pos] == '{') {
+          if (b_depth == 0 && body_lbrace == 0)
+            body_lbrace = pos;
+          b_depth++;
+        } else if (clean[pos] == '}') {
+          if (b_depth > 0) {
+            b_depth--;
+            if (b_depth == 0) {
+              body_rbrace = pos;
+              /* If function body `{ ... }` without trailing `;`, stop here */
+              if (p_depth == 0) {
+                size_t peek = pos + 1;
+                while (peek < len &&
+                       memchr(" \t\r\n", (unsigned char)clean[peek], 4) != NULL)
+                  peek++;
+                if (peek >= len || clean[peek] != ';') {
+                  /* Check if typedef tail identifier follows `}` */
+                  if (strstr(clean + stmt_start, "typedef") == NULL) {
+                    pos++;
+                    break;
+                  }
+                }
+              }
+            }
+          } else {
+            break;
+          }
+        } else if (clean[pos] == ';' && b_depth == 0 && p_depth == 0) {
+          pos++;
+          break;
+        }
+        pos++;
+      }
+
+      /* Inspect statement [stmt_start .. pos) */
+      if (body_lbrace > stmt_start && body_rbrace > body_lbrace) {
+        /* Check if this is an `enum` or `typedef enum` block */
+        size_t hdr_len = body_lbrace - stmt_start;
+        char hdr_buf[2048];
+        if (hdr_len < sizeof(hdr_buf)) {
+          const char *enum_kw = NULL;
+          const char *scan_kw = hdr_buf;
+          memcpy(hdr_buf, clean + stmt_start, hdr_len);
+          hdr_buf[hdr_len] = '\0';
+          while ((scan_kw = strstr(scan_kw, "enum")) != NULL) {
+            if ((scan_kw == hdr_buf ||
+                 memchr(" \t\r\n", (unsigned char)scan_kw[-1], 4) != NULL) &&
+                (scan_kw[4] == '\0' ||
+                 memchr(" \t\r\n", (unsigned char)scan_kw[4], 4) != NULL)) {
+              enum_kw = scan_kw;
+            }
+            scan_kw += 4;
+          }
+          if (enum_kw) {
+            int is_td = (strstr(hdr_buf, "typedef ") != NULL ||
+                         strncmp(hdr_buf, "typedef\t", 8) == 0)
+                            ? 1
+                            : 0;
+            char enum_tag[128];
+            char enum_alias[128];
+            const char *ts = enum_kw + 4;
+            size_t te;
+
+            enum_tag[0] = '\0';
+            enum_alias[0] = '\0';
+            while (memchr(" \t\r\n", (unsigned char)*ts, 4) != NULL)
+              ts++;
+            te = strlen(ts);
+            while (te > 0 &&
+                   memchr(" \t\r\n:", (unsigned char)ts[te - 1], 5) != NULL)
+              te--;
+            {
+              size_t id_s = te;
+              while (id_s > 0 && (isalnum((unsigned char)ts[id_s - 1]) ||
+                                  ts[id_s - 1] == '_'))
+                id_s--;
+              if (id_s < te && (te - id_s) < sizeof(enum_tag)) {
+                memcpy(enum_tag, ts + id_s, te - id_s);
+                enum_tag[te - id_s] = '\0';
+              }
+            }
+
+            if (is_td && pos > body_rbrace + 1) {
+              const char *as = clean + body_rbrace + 1;
+              const char *ae = clean + pos;
+              while (as < ae &&
+                     memchr(" \t\r\n", (unsigned char)*as, 4) != NULL)
+                as++;
+              {
+                const char *id_e = as;
+                while (id_e < ae &&
+                       (isalnum((unsigned char)*id_e) || *id_e == '_'))
+                  id_e++;
+                if (id_e > as && (size_t)(id_e - as) < sizeof(enum_alias)) {
+                  memcpy(enum_alias, as, (size_t)(id_e - as));
+                  enum_alias[id_e - as] = '\0';
+                }
+              }
+            }
+
+            /* Parse enum body variants and evaluate exact integer values */
+            {
+              const char *b_cur = clean + body_lbrace + 1;
+              const char *b_end = clean + body_rbrace;
+              cdd_ffi_enum_variant_t *ev_arr = NULL;
+              size_t ev_cnt = 0;
+              int64_t next_val = 0;
+
+              while (b_cur < b_end) {
+                const char *comma;
+                int p_d = 0;
+                const char *scan = b_cur;
+                const char *v_beg;
+                const char *v_end;
+
+                while (scan < b_end) {
+                  if (*scan == '(')
+                    p_d++;
+                  else if (*scan == ')' && p_d > 0)
+                    p_d--;
+                  else if (*scan == ',' && p_d == 0)
+                    break;
+                  scan++;
+                }
+                comma = scan;
+                v_beg = b_cur;
+                v_end = comma;
+
+                /* Skip preprocessor lines and duplicate `#elif`/`#else` `{` */
+                for (;;) {
+                  while (v_beg < v_end &&
+                         memchr(" \t\r\n", (unsigned char)*v_beg, 4) != NULL)
+                    v_beg++;
+                  if (v_beg < v_end && *v_beg == '#') {
+                    while (v_beg < v_end && *v_beg != '\n')
+                      v_beg++;
+                    continue;
+                  }
+                  break;
+                }
+                {
+                  const char *inner_b =
+                      (const char *)memchr(v_beg, '{', (size_t)(v_end - v_beg));
+                  while (inner_b) {
+                    v_beg = inner_b + 1;
+                    inner_b = (const char *)memchr(v_beg, '{',
+                                                   (size_t)(v_end - v_beg));
+                  }
+                }
+                for (;;) {
+                  while (v_beg < v_end &&
+                         memchr(" \t\r\n", (unsigned char)*v_beg, 4) != NULL)
+                    v_beg++;
+                  if (v_beg < v_end && *v_beg == '#') {
+                    while (v_beg < v_end && *v_beg != '\n')
+                      v_beg++;
+                    continue;
+                  }
+                  break;
+                }
+                /* Strip trailing `#if ...` lines before `}` */
+                {
+                  const char *hash_p =
+                      (const char *)memchr(v_beg, '#', (size_t)(v_end - v_beg));
+                  if (hash_p)
+                    v_end = hash_p;
+                }
+                while (v_end > v_beg &&
+                       memchr(" \t\r\n", (unsigned char)v_end[-1], 4) != NULL)
+                  v_end--;
+
+                if (v_end > v_beg &&
+                    (isalpha((unsigned char)*v_beg) || *v_beg == '_')) {
+                  const char *eq_p =
+                      (const char *)memchr(v_beg, '=', (size_t)(v_end - v_beg));
+                  const char *nm_end = eq_p ? eq_p : v_end;
+                  char v_name[128];
+                  char v_val_str[64];
+                  char raw_ex_buf[256];
+                  int64_t cur_val = next_val;
+
+                  raw_ex_buf[0] = '\0';
+                  while (memchr(" \t\r\n", (unsigned char)nm_end[-1], 4) !=
+                         NULL)
+                    nm_end--;
+
+                  if ((size_t)(nm_end - v_beg) < sizeof(v_name)) {
+                    memcpy(v_name, v_beg, (size_t)(nm_end - v_beg));
+                    v_name[nm_end - v_beg] = '\0';
+
+                    if (eq_p) {
+                      const char *ex_s = eq_p + 1;
+                      const char *ex_e = v_end;
+                      while (ex_s < ex_e &&
+                             memchr(" \t\r\n", (unsigned char)*ex_s, 4) != NULL)
+                        ex_s++;
+                      if (ex_e > ex_s &&
+                          (size_t)(ex_e - ex_s) < sizeof(raw_ex_buf)) {
+                        cdd_macro_eval_result_t ev_res;
+                        memcpy(raw_ex_buf, ex_s, (size_t)(ex_e - ex_s));
+                        raw_ex_buf[ex_e - ex_s] = '\0';
+                        memset(&ev_res, 0, sizeof(ev_res));
+                        rc = cdd_macro_evaluate(pp_ctx, raw_ex_buf, &ev_res);
+                        if (rc == CDD_C_ERROR_MEMORY)
+                          goto cleanup_ev_arr;
+                        if (rc == CDD_C_SUCCESS &&
+                            ev_res.type == MACRO_EVAL_TYPE_INT) {
+                          cur_val = ev_res.int_val;
+                        }
+                        rc = cdd_macro_eval_result_free(&ev_res);
+                      }
+                    }
+
+                    rc = int64_to_str(cur_val, v_val_str, sizeof(v_val_str));
+                    if (rc != CDD_C_SUCCESS)
+                      goto cleanup_ev_arr;
+                    rc = pp_add_macro(pp_ctx, v_name, v_val_str);
+                    if (rc != CDD_C_SUCCESS)
+                      goto cleanup_ev_arr;
+                    next_val = cur_val + 1;
+
+                    {
+                      cdd_ffi_enum_variant_t *grown_ev =
+                          (cdd_ffi_enum_variant_t *)CDD_REALLOC(
+                              ev_arr,
+                              (ev_cnt + 1) * sizeof(cdd_ffi_enum_variant_t));
+                      if (!grown_ev) {
+                        rc = CDD_C_ERROR_MEMORY;
+                        goto cleanup_ev_arr;
+                      }
+                      ev_arr = grown_ev;
+                      memset(&ev_arr[ev_cnt], 0, sizeof(ev_arr[ev_cnt]));
+                      ev_arr[ev_cnt].name = CDD_STRDUP(v_name);
+                      ev_arr[ev_cnt].value = CDD_STRDUP(v_val_str);
+                      if (raw_ex_buf[0] != '\0') {
+                        ev_arr[ev_cnt].raw_spelling = CDD_STRDUP(raw_ex_buf);
+                        if (!ev_arr[ev_cnt].raw_spelling) {
+                          ev_cnt++;
+                          rc = CDD_C_ERROR_MEMORY;
+                          goto cleanup_ev_arr;
+                        }
+                      }
+                      if (!ev_arr[ev_cnt].name || !ev_arr[ev_cnt].value) {
+                        ev_cnt++;
+                        rc = CDD_C_ERROR_MEMORY;
+                        goto cleanup_ev_arr;
+                      }
+                      ev_cnt++;
+                    }
+                  }
+                }
+                b_cur = (comma < b_end) ? (comma + 1) : b_end;
+                continue;
+
+              cleanup_ev_arr: {
+                size_t ei;
+                for (ei = 0; ei < ev_cnt; ei++) {
+                  C_CDD_FREE(ev_arr[ei].name);
+                  C_CDD_FREE(ev_arr[ei].value);
+                  C_CDD_FREE(ev_arr[ei].raw_spelling);
+                }
+                C_CDD_FREE(ev_arr);
+                goto cleanup_enrich;
+              }
+              }
+
+              {
+                const char *primary_enum_name =
+                    enum_tag[0] != '\0' ? enum_tag : enum_alias;
+                if (primary_enum_name[0] != '\0' && ev_cnt > 0) {
+                  cdd_ffi_ir_node_t *en_node = NULL;
+                  size_t ni;
+                  for (ni = 0; ni < ir->nodes_count; ni++) {
+                    if (ir->nodes[ni].kind == CDD_FFI_NODE_ENUM &&
+                        ir->nodes[ni].name &&
+                        (strcmp(ir->nodes[ni].name, primary_enum_name) == 0 ||
+                         (enum_alias[0] != '\0' &&
+                          strcmp(ir->nodes[ni].name, enum_alias) == 0))) {
+                      en_node = &ir->nodes[ni];
+                      break;
+                    }
+                  }
+                  if (!en_node) {
+                    rc = ir_add_node(ir, CDD_FFI_NODE_ENUM, primary_enum_name,
+                                     &en_node);
+                    if (rc != CDD_C_SUCCESS) {
+                      size_t ei;
+                      for (ei = 0; ei < ev_cnt; ei++) {
+                        C_CDD_FREE(ev_arr[ei].name);
+                        C_CDD_FREE(ev_arr[ei].value);
+                        C_CDD_FREE(ev_arr[ei].raw_spelling);
+                      }
+                      C_CDD_FREE(ev_arr);
+                      goto cleanup_enrich;
+                    }
+                  } else if (strcmp(en_node->name, primary_enum_name) != 0) {
+                    char *new_nm = CDD_STRDUP(primary_enum_name);
+                    if (!new_nm) {
+                      size_t ei;
+                      for (ei = 0; ei < ev_cnt; ei++) {
+                        C_CDD_FREE(ev_arr[ei].name);
+                        C_CDD_FREE(ev_arr[ei].value);
+                        C_CDD_FREE(ev_arr[ei].raw_spelling);
+                      }
+                      C_CDD_FREE(ev_arr);
+                      rc = CDD_C_ERROR_MEMORY;
+                      goto cleanup_enrich;
+                    }
+                    C_CDD_FREE(en_node->name);
+                    en_node->name = new_nm;
+                  }
+
+                  if (enum_tag[0] == '\0' && !en_node->raw_body) {
+                    en_node->raw_body = CDD_STRDUP("typedef_anon");
+                    if (!en_node->raw_body) {
+                      size_t ei;
+                      for (ei = 0; ei < ev_cnt; ei++) {
+                        C_CDD_FREE(ev_arr[ei].name);
+                        C_CDD_FREE(ev_arr[ei].value);
+                        C_CDD_FREE(ev_arr[ei].raw_spelling);
+                      }
+                      C_CDD_FREE(ev_arr);
+                      rc = CDD_C_ERROR_MEMORY;
+                      goto cleanup_enrich;
+                    }
+                  }
+
+                  if (en_node->variants) {
+                    size_t ei;
+                    for (ei = 0; ei < en_node->variants_count; ei++) {
+                      C_CDD_FREE(en_node->variants[ei].name);
+                      C_CDD_FREE(en_node->variants[ei].value);
+                      C_CDD_FREE(en_node->variants[ei].doc);
+                      C_CDD_FREE(en_node->variants[ei].raw_spelling);
+                    }
+                    C_CDD_FREE(en_node->variants);
+                  }
+                  en_node->variants = ev_arr;
+                  en_node->variants_count = ev_cnt;
+
+                  if (enum_tag[0] != '\0' && enum_alias[0] != '\0' &&
+                      strcmp(enum_tag, enum_alias) != 0) {
+                    int td_exists = 0;
+                    for (ni = 0; ni < ir->nodes_count; ni++) {
+                      if (ir->nodes[ni].name &&
+                          strcmp(ir->nodes[ni].name, enum_alias) == 0) {
+                        td_exists = 1;
+                        break;
+                      }
+                    }
+                    if (!td_exists) {
+                      cdd_ffi_ir_node_t *td_n = NULL;
+                      rc = ir_add_node(ir, CDD_FFI_NODE_TYPEDEF, enum_alias,
+                                       &td_n);
+                      if (rc != CDD_C_SUCCESS)
+                        goto cleanup_enrich;
+                      td_n->return_or_base_type.kind = CDD_FFI_KIND_ENUM_REF;
+                      td_n->return_or_base_type.ref_name = CDD_STRDUP(enum_tag);
+                      if (!td_n->return_or_base_type.ref_name) {
+                        rc = CDD_C_ERROR_MEMORY;
+                        goto cleanup_enrich;
+                      }
+                    }
+                  }
+                } else {
+                  size_t ei;
+                  for (ei = 0; ei < ev_cnt; ei++) {
+                    C_CDD_FREE(ev_arr[ei].name);
+                    C_CDD_FREE(ev_arr[ei].value);
+                    C_CDD_FREE(ev_arr[ei].raw_spelling);
+                  }
+                  C_CDD_FREE(ev_arr);
+                }
+              }
+            }
+          }
+        }
+      } else if (clean[pos - 1] == ';') {
+        /* Braceless top-level `;`-terminated declaration */
+        const char *s_beg = clean + stmt_start;
+        const char *s_end = clean + pos - 1;
+        while (s_end > s_beg &&
+               memchr(" \t\r\n", (unsigned char)s_end[-1], 4) != NULL)
+          s_end--;
+
+        if (s_end > s_beg && (size_t)(s_end - s_beg) < 1024) {
+          char decl[1024];
+          size_t dlen = (size_t)(s_end - s_beg);
+          memcpy(decl, s_beg, dlen);
+          decl[dlen] = '\0';
+
+          if (strncmp(decl, "struct ", 7) == 0 && strchr(decl, '(') == NULL &&
+              strchr(decl, '*') == NULL) {
+            /* Opaque forward declaration `struct Foo;` */
+            const char *nm = decl + 7;
+            size_t nlen = 0;
+            while (memchr(" \t", (unsigned char)*nm, 2) != NULL)
+              nm++;
+            while (isalnum((unsigned char)nm[nlen]) || nm[nlen] == '_')
+              nlen++;
+            if (nlen > 0 && nm[nlen] == '\0') {
+              size_t ni;
+              int exists = 0;
+              for (ni = 0; ni < ir->nodes_count; ni++) {
+                if (ir->nodes[ni].name && strcmp(ir->nodes[ni].name, nm) == 0) {
+                  exists = 1;
+                  break;
+                }
+              }
+              if (!exists) {
+                cdd_ffi_ir_node_t *op_n = NULL;
+                rc = ir_add_node(ir, CDD_FFI_NODE_STRUCT, nm, &op_n);
+                if (rc != CDD_C_SUCCESS)
+                  goto cleanup_enrich;
+                rc = ffi_extract_preceding_doc(
+                    raw_content, (size_t)(s_beg - clean), &op_n->doc);
+                if (rc != CDD_C_SUCCESS)
+                  goto cleanup_enrich;
+              }
+            }
+          } else if (strncmp(decl, "typedef ", 8) == 0 &&
+                     strchr(decl, '(') == NULL) {
+            /* Simple scalar/pointer/struct alias `typedef Base Alias;` */
+            cdd_ffi_field_t td_fld;
+            rc = parse_c_param_item(decl + 8, dlen - 8, &td_fld);
+            if (rc != CDD_C_SUCCESS) {
+              C_CDD_FREE(td_fld.name);
+              C_CDD_FREE(td_fld.type.ref_name);
+              goto cleanup_enrich;
+            }
+            if (td_fld.name) {
+              int is_bi = 0;
+              rc = is_builtin_c_typedef_name(td_fld.name, &is_bi);
+              if (rc != CDD_C_SUCCESS) {
+                C_CDD_FREE(td_fld.name);
+                C_CDD_FREE(td_fld.type.ref_name);
+                goto cleanup_enrich;
+              }
+              if (!is_bi) {
+                size_t ni;
+                int exists = 0;
+                for (ni = 0; ni < ir->nodes_count; ni++) {
+                  if (ir->nodes[ni].name &&
+                      strcmp(ir->nodes[ni].name, td_fld.name) == 0) {
+                    exists = 1;
+                    break;
+                  }
+                }
+                if (!exists) {
+                  cdd_ffi_ir_node_t *td_n = NULL;
+                  rc =
+                      ir_add_node(ir, CDD_FFI_NODE_TYPEDEF, td_fld.name, &td_n);
+                  if (rc != CDD_C_SUCCESS) {
+                    C_CDD_FREE(td_fld.name);
+                    C_CDD_FREE(td_fld.type.ref_name);
+                    goto cleanup_enrich;
+                  }
+                  td_n->return_or_base_type = td_fld.type;
+                  td_fld.type.ref_name = NULL;
+                  rc = ffi_extract_preceding_doc(
+                      raw_content, (size_t)(s_beg - clean), &td_n->doc);
+                  if (rc != CDD_C_SUCCESS) {
+                    C_CDD_FREE(td_fld.name);
+                    goto cleanup_enrich;
+                  }
+                }
+              }
+            }
+            C_CDD_FREE(td_fld.name);
+            C_CDD_FREE(td_fld.type.ref_name);
+          } else if (strncmp(decl, "typedef ", 8) == 0) {
+            /* Function-pointer typedef `typedef Ret (*Alias)(Params...);` */
+            char *fp_alias = NULL;
+            cdd_ffi_type_t fp_type;
+            rc = parse_c_func_ptr_decl(decl + 8, &fp_alias, &fp_type);
+            if (rc == CDD_C_ERROR_MEMORY) {
+              C_CDD_FREE(fp_alias);
+              goto cleanup_enrich;
+            }
+            if (rc == CDD_C_SUCCESS && fp_alias) {
+              size_t ni;
+              int exists = 0;
+              for (ni = 0; ni < ir->nodes_count; ni++) {
+                if (ir->nodes[ni].name &&
+                    strcmp(ir->nodes[ni].name, fp_alias) == 0) {
+                  exists = 1;
+                  break;
+                }
+              }
+              if (!exists) {
+                cdd_ffi_ir_node_t *td_n = NULL;
+                rc = ir_add_node(ir, CDD_FFI_NODE_TYPEDEF, fp_alias, &td_n);
+                if (rc != CDD_C_SUCCESS) {
+                  C_CDD_FREE(fp_alias);
+                  C_CDD_FREE(clean);
+                  return cdd_c_keep_err(rc,
+                                        parsed_func_ptr_type_free(&fp_type));
+                }
+                td_n->return_or_base_type = fp_type;
+                rc = ffi_extract_preceding_doc(
+                    raw_content, (size_t)(s_beg - clean), &td_n->doc);
+                if (rc != CDD_C_SUCCESS) {
+                  C_CDD_FREE(fp_alias);
+                  goto cleanup_enrich;
+                }
+              } else {
+                rc = parsed_func_ptr_type_free(&fp_type);
+              }
+            } else if (rc == CDD_C_SUCCESS) {
+              rc = parsed_func_ptr_type_free(&fp_type);
+            } else {
+              rc = CDD_C_SUCCESS;
+            }
+            C_CDD_FREE(fp_alias);
+          } else if (strchr(decl, '(') != NULL && strchr(decl, ')') != NULL &&
+                     strncmp(decl, "static ", 7) != 0 &&
+                     (!has_cah_api ||
+                      strstr(decl, "C_ABSTRACT_HTTP_API") != NULL)) {
+            /* Top-level C function prototype `RetType fn_name(params...);` */
+            const char *lp = strchr(decl, '(');
+            const char *rp = strrchr(decl, ')');
+            if (rp > lp && lp > decl && lp[1] != '*') {
+              const char *id_e = lp;
+              const char *id_s;
+              while (memchr(" \t\r\n", (unsigned char)id_e[-1], 4) != NULL)
+                id_e--;
+              id_s = id_e;
+              while (id_s > decl &&
+                     (isalnum((unsigned char)id_s[-1]) || id_s[-1] == '_'))
+                id_s--;
+
+              if (id_e > id_s && id_s > decl) {
+                char fn_name[128];
+                size_t fn_len = (size_t)(id_e - id_s);
+                if (fn_len < sizeof(fn_name)) {
+                  size_t ni;
+                  int exists = 0;
+                  memcpy(fn_name, id_s, fn_len);
+                  fn_name[fn_len] = '\0';
+                  if (strcmp(fn_name, "__attribute__") != 0 &&
+                      strcmp(fn_name, "_Check_return_") != 0) {
+                    for (ni = 0; ni < ir->nodes_count; ni++) {
+                      if (ir->nodes[ni].kind == CDD_FFI_NODE_FUNCTION &&
+                          ir->nodes[ni].name &&
+                          strcmp(ir->nodes[ni].name, fn_name) == 0) {
+                        exists = 1;
+                        break;
+                      }
+                    }
+                    if (!exists) {
+                      cdd_ffi_ir_node_t *fn_n = NULL;
+                      const char *p_cur = lp + 1;
+                      rc = ir_add_node(ir, CDD_FFI_NODE_FUNCTION, fn_name,
+                                       &fn_n);
+                      if (rc != CDD_C_SUCCESS)
+                        goto cleanup_enrich;
+                      rc = parse_c_simple_type_str(decl, (size_t)(id_s - decl),
+                                                   &fn_n->return_or_base_type);
+                      if (rc != CDD_C_SUCCESS)
+                        goto cleanup_enrich;
+                      rc = ffi_extract_preceding_doc(
+                          raw_content, (size_t)(s_beg - clean), &fn_n->doc);
+                      if (rc != CDD_C_SUCCESS)
+                        goto cleanup_enrich;
+                      if (fn_n->doc && (strstr(fn_n->doc, "@ffi_release_gil") ||
+                                        strstr(fn_n->doc, "@blocking"))) {
+                        fn_n->requires_gil_release = 1;
+                      } else if (has_cah_api) {
+                        static const char *const k_cah_blk[] = {
+                            "_send",           "_await",
+                            "_read_loop",      "http_loop_run",
+                            "http_loop_tick",  "_intercept",
+                            "_save_to_file",   "_cond_wait",
+                            "_process_spawn",  "_process_wait",
+                            "_ipc_read",       "_ipc_write",
+                            "ws_async_connect"};
+                        size_t bi;
+                        for (bi = 0;
+                             bi < sizeof(k_cah_blk) / sizeof(k_cah_blk[0]);
+                             bi++) {
+                          if (strstr(fn_name, k_cah_blk[bi]) != NULL) {
+                            fn_n->requires_gil_release = 1;
+                            break;
+                          }
+                        }
+                      }
+
+                      while (p_cur < rp) {
+                        const char *p_end = p_cur;
+                        int pd = 0;
+                        const char *ts;
+                        const char *te;
+                        size_t tlen;
+
+                        while (p_end < rp) {
+                          if (*p_end == '(')
+                            pd++;
+                          else if (*p_end == ')' && pd > 0)
+                            pd--;
+                          else if (*p_end == ',' && pd == 0)
+                            break;
+                          p_end++;
+                        }
+                        ts = p_cur;
+                        te = p_end;
+                        while (ts < te &&
+                               memchr(" \t\r\n", (unsigned char)*ts, 4) != NULL)
+                          ts++;
+                        while (te > ts &&
+                               memchr(" \t\r\n", (unsigned char)te[-1], 4) !=
+                                   NULL)
+                          te--;
+                        tlen = (size_t)(te - ts);
+
+                        if (tlen == 3 && strncmp(ts, "...", 3) == 0) {
+                          fn_n->is_variadic = 1;
+                        } else if (tlen > 0 && !(tlen == 4 &&
+                                                 strncmp(ts, "void", 4) == 0)) {
+                          char p_slice[512];
+                          cdd_ffi_field_t pf;
+                          char *cb_nm = NULL;
+                          cdd_ffi_type_t cb_t;
+                          int got_p = 0;
+
+                          if (tlen >= sizeof(p_slice))
+                            tlen = sizeof(p_slice) - 1;
+                          memcpy(p_slice, ts, tlen);
+                          p_slice[tlen] = '\0';
+                          memset(&pf, 0, sizeof(pf));
+
+                          if (strstr(p_slice, "(*") != NULL) {
+                            rc = parse_c_func_ptr_decl(p_slice, &cb_nm, &cb_t);
+                            if (rc == CDD_C_ERROR_MEMORY) {
+                              C_CDD_FREE(cb_nm);
+                              goto cleanup_enrich;
+                            }
+                            if (rc == CDD_C_SUCCESS) {
+                              pf.name = cb_nm ? cb_nm : CDD_STRDUP("cb");
+                              if (!pf.name) {
+                                C_CDD_FREE(clean);
+                                return cdd_c_keep_err(
+                                    CDD_C_ERROR_MEMORY,
+                                    parsed_func_ptr_type_free(&cb_t));
+                              }
+                              pf.type = cb_t;
+                              got_p = 1;
+                            } else {
+                              C_CDD_FREE(cb_nm);
+                              rc = CDD_C_SUCCESS;
+                            }
+                          } else {
+                            rc = parse_c_param_item(p_slice, tlen, &pf);
+                            if (rc != CDD_C_SUCCESS) {
+                              C_CDD_FREE(pf.name);
+                              C_CDD_FREE(pf.type.ref_name);
+                              goto cleanup_enrich;
+                            }
+                            got_p = 1;
+                          }
+
+                          if (got_p) {
+                            cdd_ffi_field_t *grown_p =
+                                (cdd_ffi_field_t *)CDD_REALLOC(
+                                    fn_n->fields, (fn_n->fields_count + 1) *
+                                                      sizeof(cdd_ffi_field_t));
+                            if (!grown_p) {
+                              C_CDD_FREE(pf.name);
+                              C_CDD_FREE(pf.type.ref_name);
+                              C_CDD_FREE(clean);
+                              if (pf.type.fn_return_type) {
+                                return cdd_c_keep_err(
+                                    CDD_C_ERROR_MEMORY,
+                                    parsed_func_ptr_type_free(&pf.type));
+                              }
+                              return CDD_C_ERROR_MEMORY;
+                            }
+                            fn_n->fields = grown_p;
+                            rc =
+                                ffi_apply_param_intent(fn_n->doc, p_slice, &pf);
+                            if (rc != CDD_C_SUCCESS) {
+                              C_CDD_FREE(pf.name);
+                              C_CDD_FREE(pf.type.ref_name);
+                              if (pf.type.fn_return_type) {
+                                C_CDD_FREE(clean);
+                                return cdd_c_keep_err(
+                                    rc, parsed_func_ptr_type_free(&pf.type));
+                              }
+                              goto cleanup_enrich;
+                            }
+                            fn_n->fields[fn_n->fields_count++] = pf;
+                          }
+                        }
+                        p_cur = (p_end < rp) ? (p_end + 1) : rp;
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  rc = ffi_reconcile_type_refs(ir);
+  if (rc != CDD_C_SUCCESS)
+    goto cleanup_enrich;
+
+cleanup_enrich:
+  C_CDD_FREE(clean);
   return rc;
 }
 
@@ -1879,7 +3386,9 @@ static cdd_c_error_t extract_exports_recursive(const char *filename,
     return rc;
 
   if (ctx->config && ctx->config->recursive_includes) {
-    return pp_scan_includes(filename, ctx->pp_ctx, include_visitor, ctx);
+    rc = pp_scan_includes(filename, ctx->pp_ctx, include_visitor, ctx);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
   }
   return CDD_C_SUCCESS;
 }
@@ -1973,6 +3482,62 @@ cdd_ffi_ir_extract_exports(const char *filename, const char *content,
   ctx.config = config;
   ctx.pp_ctx = &pp_ctx;
 
+  if (config && config->recursive_includes) {
+    char *dir1 = NULL;
+    char *dir2 = NULL;
+    rc = get_dirname(filename, &dir1);
+    if (rc != CDD_C_SUCCESS) {
+      goto cleanup_extract;
+    }
+    rc = pp_add_search_path(&pp_ctx, dir1);
+    if (rc != CDD_C_SUCCESS) {
+      C_CDD_FREE(dir1);
+      goto cleanup_extract;
+    }
+    rc = get_dirname(dir1, &dir2);
+    if (rc != CDD_C_SUCCESS) {
+      C_CDD_FREE(dir1);
+      goto cleanup_extract;
+    }
+    rc = pp_add_search_path(&pp_ctx, dir2);
+    if (rc != CDD_C_SUCCESS) {
+      C_CDD_FREE(dir2);
+      C_CDD_FREE(dir1);
+      goto cleanup_extract;
+    }
+    C_CDD_FREE(dir2);
+    C_CDD_FREE(dir1);
+#if defined(_WIN32)
+    rc = pp_add_macro(&pp_ctx, "_WIN32", "1");
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup_extract;
+#endif
+#if defined(__APPLE__)
+    rc = pp_add_macro(&pp_ctx, "__APPLE__", "1");
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup_extract;
+#endif
+#if defined(__clang__)
+    rc = pp_add_macro(&pp_ctx, "__clang__", "1");
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup_extract;
+#endif
+#if defined(__linux__)
+    rc = pp_add_macro(&pp_ctx, "__linux__", "1");
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup_extract;
+#endif
+    if (strstr(filename, "c_abstract_http.h") != NULL ||
+        strstr(content, "C_ABSTRACT_HTTP_ENABLE_WEBSOCKETS") != NULL) {
+      rc = pp_add_macro(&pp_ctx, "C_ABSTRACT_HTTP_ENABLE_WEBSOCKETS", "1");
+      if (rc != CDD_C_SUCCESS)
+        goto cleanup_extract;
+      rc = pp_add_macro(&pp_ctx, "C_ABSTRACT_HTTP_ENABLE_SSE", "1");
+      if (rc != CDD_C_SUCCESS)
+        goto cleanup_extract;
+    }
+  }
+
   rc = extract_exports_recursive(filename, content, &ctx);
   if (rc != CDD_C_SUCCESS)
     goto cleanup_extract;
@@ -1984,9 +3549,8 @@ cdd_ffi_ir_extract_exports(const char *filename, const char *content,
     C_CDD_FREE(ctx.visited[k]);
   }
   C_CDD_FREE(ctx.visited);
-  rc = pp_context_free(&pp_ctx);
   *out_ir = ir;
-  return CDD_C_SUCCESS;
+  return pp_context_free(&pp_ctx);
 
 cleanup_extract: {
   cdd_c_error_t f1;
@@ -2000,6 +3564,142 @@ cleanup_extract: {
   C_CDD_FREE(ir);
   *out_ir = NULL;
   return cdd_c_keep_err(rc, cdd_c_keep_err(f1, f2));
+}
+}
+
+/**
+ * @brief Context for collecting header files during directory FFI extraction.
+ */
+struct DirHeaderCollectCtx {
+  char **paths;    /**< Dynamically allocated array of header file paths */
+  size_t count;    /**< Number of collected header file paths */
+  size_t capacity; /**< Allocated capacity of `paths` */
+};
+
+/**
+ * @brief Lexical `qsort` comparator for `const char *` header paths.
+ *
+ * @param[in] a Pointer to first `char *` element.
+ * @param[in] b Pointer to second `char *` element.
+ * @return Negative, zero, or positive lexical ordering.
+ */
+static int compare_header_paths(const void *a, const void *b) {
+  const char *pa = *(const char *const *)a;
+  const char *pb = *(const char *const *)b;
+  return strcmp(pa, pb);
+}
+
+/**
+ * @brief `walk_directory` callback collecting `.h` and `.hpp` header paths.
+ *
+ * @param[in] path Candidate regular file path.
+ * @param[in,out] user_data Pointer to `struct DirHeaderCollectCtx`.
+ * @return `CDD_C_SUCCESS` on success, or `CDD_C_ERROR_MEMORY` on OOM.
+ */
+static NO_DISCARD cdd_c_error_t collect_dir_header_cb(const char *path,
+                                                      void *user_data) {
+  struct DirHeaderCollectCtx *ctx = (struct DirHeaderCollectCtx *)user_data;
+  const char *dot = strrchr(path, '.');
+  char *dup_p;
+
+  if (!dot || (strcmp(dot, ".h") != 0 && strcmp(dot, ".hpp") != 0))
+    return CDD_C_SUCCESS;
+
+  if (ctx->count >= ctx->capacity) {
+    size_t ncap = ctx->capacity == 0 ? 16 : ctx->capacity * 2;
+    char **narr = (char **)CDD_REALLOC(ctx->paths, ncap * sizeof(char *));
+    if (!narr)
+      return CDD_C_ERROR_MEMORY;
+    ctx->paths = narr;
+    ctx->capacity = ncap;
+  }
+  dup_p = CDD_STRDUP(path);
+  if (!dup_p)
+    return CDD_C_ERROR_MEMORY;
+  ctx->paths[ctx->count++] = dup_p;
+  return CDD_C_SUCCESS;
+}
+
+/*
+ * @brief Extracts all exported C/C++ types, functions, and macros from all
+ * `.h`/`.hpp` headers in `dir_path` into a newly allocated `cdd_ffi_ir_t`.
+ *
+ * @param[in] dir_path Directory path containing C/C++ header files.
+ * @param[in] config Optional binding generation configuration parameters.
+ * @param[out] out_ir Output pointer receiving the newly allocated FFI IR.
+ * @return `CDD_C_SUCCESS` on success, or an error code on failure.
+ */
+cdd_c_error_t
+cdd_ffi_ir_extract_dir_exports(const char *dir_path,
+                               const cdd_generate_bindings_config_t *config,
+                               cdd_ffi_ir_t **out_ir) {
+  struct DirHeaderCollectCtx dctx;
+  cdd_ffi_ir_t *ir = NULL;
+  size_t i;
+  cdd_c_error_t rc;
+
+  if (!dir_path || !out_ir)
+    return CDD_C_ERROR_INVALID_ARGUMENT;
+
+  *out_ir = NULL;
+  memset(&dctx, 0, sizeof(dctx));
+
+  rc = walk_directory(dir_path, collect_dir_header_cb, &dctx);
+  if (rc != CDD_C_SUCCESS) {
+    for (i = 0; i < dctx.count; i++) {
+      C_CDD_FREE(dctx.paths[i]);
+    }
+    C_CDD_FREE(dctx.paths);
+    return rc;
+  }
+
+  if (dctx.count > 1) {
+    qsort(dctx.paths, dctx.count, sizeof(char *), compare_header_paths);
+  }
+
+  ir = (cdd_ffi_ir_t *)CDD_CALLOC(1, sizeof(cdd_ffi_ir_t));
+  if (!ir) {
+    for (i = 0; i < dctx.count; i++) {
+      C_CDD_FREE(dctx.paths[i]);
+    }
+    C_CDD_FREE(dctx.paths);
+    return CDD_C_ERROR_MEMORY;
+  }
+
+  for (i = 0; i < dctx.count; i++) {
+    char *content = NULL;
+    size_t sz = 0;
+    rc = read_to_file(dctx.paths[i], "r", &content, &sz);
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup_dir;
+    rc = extract_single_file_exports(ir, dctx.paths[i], content, config);
+    if (rc != CDD_C_SUCCESS) {
+      C_CDD_FREE(content);
+      goto cleanup_dir;
+    }
+    C_CDD_FREE(content);
+  }
+
+  rc = instantiate_templates(ir);
+  if (rc != CDD_C_SUCCESS)
+    goto cleanup_dir;
+
+  for (i = 0; i < dctx.count; i++) {
+    C_CDD_FREE(dctx.paths[i]);
+  }
+  C_CDD_FREE(dctx.paths);
+  *out_ir = ir;
+  return CDD_C_SUCCESS;
+
+cleanup_dir: {
+  cdd_c_error_t frc = cdd_ffi_ir_free(ir);
+  C_CDD_FREE(ir);
+  for (i = 0; i < dctx.count; i++) {
+    C_CDD_FREE(dctx.paths[i]);
+  }
+  C_CDD_FREE(dctx.paths);
+  *out_ir = NULL;
+  return cdd_c_keep_err(rc, frc);
 }
 }
 

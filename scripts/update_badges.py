@@ -218,6 +218,8 @@ def get_test_coverage():
 
                 cmd = [
                     "gcovr",
+                    "-j",
+                    "1",
                     "-r",
                     repo_root,
                     bdir,
