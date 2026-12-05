@@ -29,12 +29,6 @@ extern "C" {
 /** @brief Test definition g_fail_io_after. */
 extern C_CDD_EXPORT int g_fail_io_after;
 
-#ifdef _WIN32
-#include <direct.h>
-#else
-#include <sys/stat.h>
-#endif
-
 /**
  * @brief Unit test test_ffi_emit_java_pom_dir.
  * @return Greatest test result.

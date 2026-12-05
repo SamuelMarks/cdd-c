@@ -165,6 +165,7 @@ def main():
         )
         sys.exit(1)
 
+    repo_root = os.path.abspath(".")
     job = sys.argv[1]
     toolchain = sys.argv[2] if len(sys.argv) > 2 else None
 
@@ -215,7 +216,7 @@ def main():
             run_cmd(
                 [
                     "cmake",
-                    "..",
+                    repo_root,
                     "-DCMAKE_BUILD_TYPE=Debug",
                     "-DCMAKE_C_FLAGS=--coverage",
                     "-DCMAKE_EXE_LINKER_FLAGS=--coverage",
@@ -253,7 +254,7 @@ def main():
             run_cmd(
                 [
                     "cmake",
-                    "..",
+                    repo_root,
                     "-DCMAKE_BUILD_TYPE=Release",
                     "-DBUILD_TESTING=ON",
                     "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
@@ -296,7 +297,7 @@ def main():
             run_cmd(
                 [
                     "cmake",
-                    "..",
+                    repo_root,
                     f"-DCMAKE_MODULE_PATH={os.path.abspath(dummy_cmake_dir)}",
                     "-DCMAKE_BUILD_TYPE=Debug",
                     "-DCMAKE_SYSTEM_NAME=Windows",
@@ -318,7 +319,7 @@ def main():
             build_dir = "build_msvc"
             os.makedirs(build_dir, exist_ok=True)
             run_cmd(
-                ["cmake", "..", "-DCMAKE_BUILD_TYPE=Debug", "-DBUILD_TESTING=ON"],
+                ["cmake", repo_root, "-DCMAKE_BUILD_TYPE=Debug", "-DBUILD_TESTING=ON"],
                 cwd=build_dir,
             )
             run_cmd(["cmake", "--build", "."], cwd=build_dir)
@@ -330,7 +331,7 @@ def main():
             run_cmd(
                 [
                     "cmake",
-                    "..",
+                    repo_root,
                     "-G",
                     "MinGW Makefiles",
                     "-DCMAKE_BUILD_TYPE=Debug",
@@ -346,7 +347,7 @@ def main():
             env = os.environ.copy()
             env["CC"] = "gcc"
             run_cmd(
-                ["cmake", "..", "-DCMAKE_BUILD_TYPE=Debug", "-DBUILD_TESTING=ON"],
+                ["cmake", repo_root, "-DCMAKE_BUILD_TYPE=Debug", "-DBUILD_TESTING=ON"],
                 cwd=build_dir,
                 env=env,
             )
@@ -359,7 +360,7 @@ def main():
                 [
                     "emcmake",
                     "cmake",
-                    "..",
+                    repo_root,
                     "-DCMAKE_BUILD_TYPE=Debug",
                     "-DBUILD_TESTING=ON",
                 ],
@@ -656,16 +657,16 @@ def main():
                         "-j",
                         "1",
                         "-r",
-                        "..",
-                        ".",
+                        repo_root,
+                        os.path.realpath(bdir),
                         "--filter",
-                        "../src/",
+                        os.path.join(repo_root, "src") + os.sep,
                         "--filter",
-                        "../include/",
+                        os.path.join(repo_root, "include") + os.sep,
                         "--exclude",
-                        "../src/tests/",
+                        os.path.join(repo_root, "src", "tests") + os.sep,
                         "--exclude",
-                        "../src/mocks/",
+                        os.path.join(repo_root, "src", "mocks") + os.sep,
                         "--merge-mode-functions=separate",
                         "--print-summary",
                     ]

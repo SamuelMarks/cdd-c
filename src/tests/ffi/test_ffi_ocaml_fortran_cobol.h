@@ -4875,9 +4875,10 @@ TEST test_ffi_ocaml5_and_c_hdr_100_percent_coverage(void) {
     memset(fn1_flds, 0, sizeof(fn1_flds));
     memset(fn2_flds, 0, sizeof(fn2_flds));
     memset(fn3_flds, 0, sizeof(fn3_flds));
+    memset(long_oc_doc, 0, sizeof(long_oc_doc));
     memset(&cfg, 0, sizeof(cfg));
     CDD_STRCPY(long_oc_doc, sizeof(long_oc_doc), "/*< (x) a/b\n* ");
-    memset(long_oc_doc + strlen(long_oc_doc), 'q', 525);
+    memset(long_oc_doc + strlen(long_oc_doc), 'q', 545 - strlen(long_oc_doc));
     long_oc_doc[545] = '\0';
 
     /* 0: Enum with colliding capitalized variant names + errno constant */
@@ -5223,9 +5224,10 @@ TEST test_ffi_ocaml5_and_c_hdr_100_percent_coverage(void) {
     memset(&cb_ret_opq_c, 0, sizeof(cb_ret_opq_c));
     memset(&cb_ret_fn, 0, sizeof(cb_ret_fn));
     memset(cb_params, 0, sizeof(cb_params));
+    memset(long_doc, 0, sizeof(long_doc));
     memset(&cfg, 0, sizeof(cfg));
     CDD_STRCPY(long_doc, sizeof(long_doc), "/*< a/b [x]{y}@z\r\n\t * ");
-    memset(long_doc + strlen(long_doc), 'd', 520);
+    memset(long_doc + strlen(long_doc), 'd', 545 - strlen(long_doc));
     long_doc[545] = '\0';
 
     /* Function & macro before same-named struct for oc5_find_type_node */

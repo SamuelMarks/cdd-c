@@ -15,6 +15,7 @@ cov_final.txt
 patch_*
 vcpkg
 *build*/
+build_*
 .idea
 .vscode
 

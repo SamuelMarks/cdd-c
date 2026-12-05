@@ -2355,7 +2355,7 @@ ffi_enrich_c_header_exports(cdd_ffi_ir_t *ir, const char *raw_content,
                     rc = parse_c_func_ptr_decl(m_buf, &fp_nm, &fp_t);
                     if (rc == CDD_C_ERROR_MEMORY) {
                       C_CDD_FREE(fp_nm);
-                      goto cleanup_enrich;
+                      goto cleanup_new_flds;
                     }
                     if (rc == CDD_C_SUCCESS && fp_nm) {
                       tmp_f.name = fp_nm;
@@ -2386,7 +2386,7 @@ ffi_enrich_c_header_exports(cdd_ffi_ir_t *ir, const char *raw_content,
                     if (rc != CDD_C_SUCCESS) {
                       C_CDD_FREE(tmp_f.name);
                       C_CDD_FREE(tmp_f.type.ref_name);
-                      goto cleanup_enrich;
+                      goto cleanup_new_flds;
                     }
                     tmp_f.bitfield_width = bf_w;
                     if (tmp_f.name) {
@@ -2401,30 +2401,20 @@ ffi_enrich_c_header_exports(cdd_ffi_ir_t *ir, const char *raw_content,
                     cdd_ffi_field_t *grown = (cdd_ffi_field_t *)CDD_REALLOC(
                         new_flds, (new_cnt + 1) * sizeof(cdd_ffi_field_t));
                     if (!grown) {
-                      cdd_ffi_ir_node_t wrap_n;
                       C_CDD_FREE(tmp_f.name);
                       C_CDD_FREE(tmp_f.type.ref_name);
                       if (tmp_f.type.fn_return_type) {
                         rc = parsed_func_ptr_type_free(&tmp_f.type);
                       }
-                      memset(&wrap_n, 0, sizeof(wrap_n));
-                      wrap_n.fields = new_flds;
-                      wrap_n.fields_count = new_cnt;
-                      C_CDD_FREE(clean);
-                      return cdd_c_keep_err(CDD_C_ERROR_MEMORY,
-                                            ffi_node_fields_free(&wrap_n));
+                      rc = CDD_C_ERROR_MEMORY;
+                      goto cleanup_new_flds;
                     }
                     new_flds = grown;
                     rc = ffi_extract_preceding_doc(
                         raw_content, (size_t)(s_beg - clean), &tmp_f.doc);
                     if (rc != CDD_C_SUCCESS) {
-                      cdd_ffi_ir_node_t wrap_n;
                       new_flds[new_cnt++] = tmp_f;
-                      memset(&wrap_n, 0, sizeof(wrap_n));
-                      wrap_n.fields = new_flds;
-                      wrap_n.fields_count = new_cnt;
-                      C_CDD_FREE(clean);
-                      return cdd_c_keep_err(rc, ffi_node_fields_free(&wrap_n));
+                      goto cleanup_new_flds;
                     }
                     new_flds[new_cnt++] = tmp_f;
                   }
@@ -2439,6 +2429,16 @@ ffi_enrich_c_header_exports(cdd_ffi_ir_t *ir, const char *raw_content,
               } else {
                 C_CDD_FREE(new_flds);
               }
+              break;
+
+            cleanup_new_flds: {
+              cdd_ffi_ir_node_t wrap_n;
+              memset(&wrap_n, 0, sizeof(wrap_n));
+              wrap_n.fields = new_flds;
+              wrap_n.fields_count = new_cnt;
+              C_CDD_FREE(clean);
+              return cdd_c_keep_err(rc, ffi_node_fields_free(&wrap_n));
+            }
             }
             break;
           }

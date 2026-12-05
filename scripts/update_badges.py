@@ -143,7 +143,7 @@ def get_test_coverage():
         subprocess.run(
             [
                 "cmake",
-                "..",
+                repo_root,
                 "-DCMAKE_BUILD_TYPE=Debug",
                 "-DCMAKE_C_FLAGS=--coverage",
                 "-DCMAKE_EXE_LINKER_FLAGS=--coverage",
@@ -222,7 +222,7 @@ def get_test_coverage():
                     "1",
                     "-r",
                     repo_root,
-                    bdir,
+                    os.path.realpath(bdir),
                     "--filter",
                     os.path.join(repo_root, "src") + os.sep,
                     "--filter",

@@ -36,13 +36,15 @@ def main():
         print("Usage: python pre_commit.py [build|test|lint|wasm|shields]")
         sys.exit(1)
 
+    repo_root = os.path.abspath(".")
     job = sys.argv[1]
 
     if job == "build":
         print("=== Building ===")
         os.makedirs("build_cmake", exist_ok=True)
         run_cmd(
-            ["cmake", "..", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"], cwd="build_cmake"
+            ["cmake", repo_root, "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"],
+            cwd="build_cmake",
         )
         run_cmd(["cmake", "--build", ".", "--config", "Release"], cwd="build_cmake")
         os.makedirs("bin", exist_ok=True)
@@ -98,7 +100,7 @@ def main():
     elif job == "test":
         print("=== Testing ===")
         os.makedirs("build_cmake", exist_ok=True)
-        run_cmd(["cmake", ".."], cwd="build_cmake")
+        run_cmd(["cmake", repo_root], cwd="build_cmake")
         run_cmd(["cmake", "--build", ".", "--config", "Debug"], cwd="build_cmake")
         run_cmd(["ctest", "-C", "Debug", "--output-on-failure"], cwd="build_cmake")
 
@@ -190,7 +192,7 @@ def main():
         if sys.platform.startswith("linux"):
             print("=== Valgrind ===")
             os.makedirs("build_cmake", exist_ok=True)
-            run_cmd(["cmake", ".."], cwd="build_cmake")
+            run_cmd(["cmake", repo_root], cwd="build_cmake")
             run_cmd(["cmake", "--build", ".", "--config", "Debug"], cwd="build_cmake")
 
             cdd_c_bin = (
