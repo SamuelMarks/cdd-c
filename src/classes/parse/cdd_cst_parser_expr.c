@@ -170,38 +170,71 @@ cdd_c_error_t parse_class_or_statement(parser_state_t *s,
     int is_destructor = 0;
     int is_operator = 0;
     int scan_paren_depth = 0;
+    int scan_pp_depth = 0;
+    int saved_scan_pd = 0;
     enum cdd_cst_node_kind_t node_kind = CDD_CST_UNKNOWN;
     cdd_token_t *class_name_tok = NULL;
 
     for (i = s->pos; i < s->list->size; i++) {
-      if (s->list->tokens[i].kind == CDD_TOKEN_LPAREN) {
-        scan_paren_depth++;
-      } else if (s->list->tokens[i].kind == CDD_TOKEN_RPAREN &&
-                 scan_paren_depth > 0) {
-        scan_paren_depth--;
-      } else if (s->list->tokens[i].kind == CDD_TOKEN_SEMICOLON &&
-                 scan_paren_depth == 0) {
-        break;
-      } else if (s->list->tokens[i].kind == CDD_TOKEN_LBRACE) {
-        is_func = 1;
-        break;
-      } else if (s->list->tokens[i].kind == CDD_TOKEN_RBRACE &&
-                 scan_paren_depth == 0) {
-        break;
+      enum cdd_token_kind_t sk = s->list->tokens[i].kind;
+      if (sk == CDD_TOKEN_PREPROC_IFDEF || sk == CDD_TOKEN_PREPROC_IFNDEF) {
+        if (scan_pp_depth == 0)
+          saved_scan_pd = scan_paren_depth;
+        scan_pp_depth++;
+      } else if ((sk == CDD_TOKEN_PREPROC_ELIF ||
+                  sk == CDD_TOKEN_PREPROC_ELSE) &&
+                 scan_pp_depth == 1) {
+        scan_paren_depth = saved_scan_pd;
+      } else if (sk == CDD_TOKEN_PREPROC_ENDIF && scan_pp_depth > 0) {
+        scan_pp_depth--;
+      } else if (scan_pp_depth == 0 ||
+                 (scan_pp_depth == 1 && saved_scan_pd > 0)) {
+        if (sk == CDD_TOKEN_LPAREN) {
+          scan_paren_depth++;
+        } else if (sk == CDD_TOKEN_RPAREN && scan_paren_depth > 0) {
+          scan_paren_depth--;
+        } else if (scan_pp_depth == 0 && sk == CDD_TOKEN_SEMICOLON &&
+                   scan_paren_depth == 0) {
+          break;
+        } else if (scan_pp_depth == 0 && sk == CDD_TOKEN_LBRACE) {
+          is_func = 1;
+          break;
+        } else if (scan_pp_depth == 0 && sk == CDD_TOKEN_RBRACE &&
+                   scan_paren_depth == 0) {
+          break;
+        }
       }
     }
 
     for (i = s->pos; i < s->list->size; i++) {
-      if (s->list->tokens[i].kind == CDD_TOKEN_TILDE) {
-        is_destructor = 1;
+      enum cdd_token_kind_t dk = s->list->tokens[i].kind;
+      if (dk == CDD_TOKEN_TILDE) {
+        if (i + 2 < s->list->size &&
+            s->list->tokens[i + 1].kind == CDD_TOKEN_IDENTIFIER &&
+            s->list->tokens[i + 2].kind == CDD_TOKEN_LPAREN) {
+          is_destructor = 1;
+        }
         break;
       }
-      if (s->list->tokens[i].kind == CDD_TOKEN_KEYWORD_OPERATOR) {
-        is_operator = 1;
+      if (dk == CDD_TOKEN_KEYWORD_OPERATOR) {
+        size_t ok;
+        for (ok = i + 1; ok < s->list->size; ok++) {
+          enum cdd_token_kind_t okk = s->list->tokens[ok].kind;
+          if (okk == CDD_TOKEN_LPAREN) {
+            is_operator = 1;
+            break;
+          }
+          if (okk == CDD_TOKEN_SEMICOLON || okk == CDD_TOKEN_LBRACE ||
+              okk == CDD_TOKEN_RBRACE) {
+            break;
+          }
+        }
         break;
       }
-      if (s->list->tokens[i].kind == CDD_TOKEN_SEMICOLON ||
-          s->list->tokens[i].kind == CDD_TOKEN_LBRACE) {
+      if (dk == CDD_TOKEN_SEMICOLON || dk == CDD_TOKEN_LBRACE ||
+          dk == CDD_TOKEN_RBRACE || dk == CDD_TOKEN_ASSIGN ||
+          dk == CDD_TOKEN_COMMA || dk == CDD_TOKEN_LPAREN ||
+          dk == CDD_TOKEN_RPAREN || dk == CDD_TOKEN_KEYWORD_RETURN) {
         break;
       }
     }
@@ -223,7 +256,8 @@ cdd_c_error_t parse_class_or_statement(parser_state_t *s,
             break;
           }
           if (s->list->tokens[i].kind == CDD_TOKEN_SEMICOLON ||
-              s->list->tokens[i].kind == CDD_TOKEN_LBRACE)
+              s->list->tokens[i].kind == CDD_TOKEN_LBRACE ||
+              s->list->tokens[i].kind == CDD_TOKEN_RBRACE)
             break;
         }
         if (paren_idx > s->pos &&
@@ -296,6 +330,9 @@ cdd_c_error_t parse_class_or_statement(parser_state_t *s,
           break;
         }
 
+        if (!is_func && nxt->kind == CDD_TOKEN_RBRACE)
+          break;
+
         rc = consume_token(s, n);
         if (rc != CDD_C_SUCCESS)
           return rc;
@@ -307,29 +344,98 @@ cdd_c_error_t parse_class_or_statement(parser_state_t *s,
     } else {
       cdd_token_t *nxt = NULL;
       int paren_depth = 0;
+      int pp_depth = 0;
+      int saved_pd = 0;
+      int cur_lb = 0;
+      int min_lb = -1;
+      int saw_else = 0;
       rc = alloc_node(CDD_CST_UNKNOWN, parent, &n);
       if (rc != CDD_C_SUCCESS)
         return rc;
       *out_node = n;
       while (s->pos < s->list->size) {
         nxt = &s->list->tokens[s->pos];
+        if (pp_depth > 0 || paren_depth > 0) {
+          if (nxt->kind == CDD_TOKEN_PREPROC_IFDEF ||
+              nxt->kind == CDD_TOKEN_PREPROC_IFNDEF) {
+            if (pp_depth == 0) {
+              saved_pd = paren_depth;
+              cur_lb = 0;
+              min_lb = -1;
+              saw_else = 0;
+            }
+            pp_depth++;
+            rc = consume_token(s, n);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+            continue;
+          }
+          if (pp_depth == 1 && (nxt->kind == CDD_TOKEN_PREPROC_ELIF ||
+                                nxt->kind == CDD_TOKEN_PREPROC_ELSE)) {
+            if (min_lb < 0 || cur_lb < min_lb)
+              min_lb = cur_lb;
+            cur_lb = 0;
+            paren_depth = saved_pd;
+            if (nxt->kind == CDD_TOKEN_PREPROC_ELSE)
+              saw_else = 1;
+            rc = consume_token(s, n);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+            continue;
+          }
+          if (pp_depth > 0 && nxt->kind == CDD_TOKEN_PREPROC_ENDIF) {
+            pp_depth--;
+            if (pp_depth == 0 && saw_else && cur_lb > 0 && min_lb > 0) {
+              cdd_cst_node_t *child = NULL;
+              rc = parse_block(s, n, &child);
+              if (rc != CDD_C_SUCCESS)
+                return rc;
+              app_rc = append_child_node(n, child);
+              if (app_rc != CDD_C_SUCCESS) {
+                cdd_c_error_t f1 = cst_node_free(child);
+                cdd_c_error_t f2 = cst_node_free(n);
+                s->err = (int)app_rc | (int)f1 | (int)f2;
+                *out_node = NULL;
+                return app_rc;
+              }
+              break;
+            }
+            rc = consume_token(s, n);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+            continue;
+          }
+        }
         if (nxt->kind == CDD_TOKEN_LPAREN) {
           paren_depth++;
         } else if (nxt->kind == CDD_TOKEN_RPAREN) {
           paren_depth--;
+        } else if (pp_depth == 1 && nxt->kind == CDD_TOKEN_LBRACE) {
+          cur_lb++;
+        } else if (pp_depth == 1 && nxt->kind == CDD_TOKEN_RBRACE &&
+                   cur_lb > 0) {
+          cur_lb--;
         }
-        if (nxt->kind == CDD_TOKEN_RBRACE && paren_depth <= 0) {
+        if (pp_depth == 0 && nxt->kind == CDD_TOKEN_RBRACE &&
+            paren_depth <= 0) {
           if (n->num_children == 0) {
             *out_node = NULL;
             return cdd_c_keep_err(CDD_C_ERROR_MEMORY, cst_node_free(n));
           }
           break;
         }
+        if (pp_depth == 0 && paren_depth <= 0 && n->num_children > 0 &&
+            ((nxt->kind >= CDD_TOKEN_PREPROC_INCLUDE &&
+              nxt->kind <= CDD_TOKEN_PREPROC_PRAGMA) ||
+             (nxt->kind == CDD_TOKEN_OTHER && nxt->start[0] == '#'))) {
+          break;
+        }
 
         rc = consume_token(s, n);
         if (rc != CDD_C_SUCCESS)
           return rc;
-        if (nxt->kind == CDD_TOKEN_SEMICOLON && paren_depth <= 0)
+        if (pp_depth == 0 && nxt->kind == CDD_TOKEN_SEMICOLON &&
+            paren_depth <= 0)
           break;
       }
       *out_node = n;

@@ -745,6 +745,217 @@ TEST test_cdd_cst_parser_oom_new(void) {
 }
 
 /**
+ * @brief Covers Wave 02 split-`#ifdef` function headers and semantic
+ * parent_preproc_ctx / const-pointer / __cdd_anon_tag_ branches.
+ * @return Greatest test result.
+ */
+TEST test_cdd_cst_parser_and_semantic_wave02_branches(void) {
+  static const char k_split_fn[] = "void split_if_fn(int x) {\n"
+                                   "  if (x\n"
+                                   "#ifdef COND_A\n"
+                                   "      ) {\n"
+                                   "#else\n"
+                                   "      ) {\n"
+                                   "#endif\n"
+                                   "    return;\n"
+                                   "  }\n"
+                                   "  if (x > 0\n"
+                                   "#ifdef COND_A\n"
+                                   "      ) { int q = 0; (void)q; } if (x) {\n"
+                                   "#elif defined(COND_B)\n"
+                                   "      ) {\n"
+                                   "#else\n"
+                                   "      ) {\n"
+                                   "#endif\n"
+                                   "    return;\n"
+                                   "  }\n"
+                                   "  if (x\n"
+                                   "#ifdef COND_C\n"
+                                   "      ) {}\n"
+                                   "#else\n"
+                                   "      ) return;\n"
+                                   "#endif\n"
+                                   "  if (x\n"
+                                   "#ifdef COND_D\n"
+                                   "      && x < 2\n"
+                                   "#else\n"
+                                   "      ) { return; }\n"
+                                   "#endif\n"
+                                   "  ) return;\n"
+                                   "  if (x\n"
+                                   "#ifdef OUTER_P\n"
+                                   "#ifdef INNER_P\n"
+                                   "#endif\n"
+                                   "#endif\n"
+                                   "  ) return;\n"
+                                   "}\n";
+  static const char k_sem_agg[] =
+      "struct WaveAgg {\n"
+      "  int *const cp;\n"
+      "  int const ic;\n"
+      "  int *cp_after const;\n"
+      "  int *volatile vp;\n"
+      "  struct __cdd_anon_tag_9 { int inner_a; };\n"
+      "  struct { };\n"
+      "  struct LastNoSemi { int ln; };\n"
+      "};\n";
+  int i;
+  cdd_cst_tree_t *tree = NULL;
+  cdd_cst_scope_env_t *env = NULL;
+
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_split_fn), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+
+#ifdef CDD_BUILD_TESTS
+  for (i = 1; i <= 100; i++) {
+    cdd_c_error_t prc;
+    tree = NULL;
+    g_cdd_alloc_fail = i;
+    prc = cdd_cst_parse(az_span_create_from_str(k_split_fn), &tree);
+    g_cdd_alloc_fail = 0;
+    if (tree)
+      g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
+    if (prc == CDD_C_SUCCESS)
+      break;
+  }
+  for (i = 1; i <= 100; i++) {
+    cdd_c_error_t prc;
+    tree = NULL;
+    g_cdd_cst_alloc_token_fail = i;
+    prc = cdd_cst_parse(az_span_create_from_str(k_split_fn), &tree);
+    g_cdd_cst_alloc_token_fail = 0;
+    if (tree)
+      g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
+    if (prc == CDD_C_SUCCESS)
+      break;
+  }
+  for (i = 1; i <= 100; i++) {
+    cdd_c_error_t prc;
+    tree = NULL;
+    g_cdd_cst_realloc_fail = i;
+    prc = cdd_cst_parse(az_span_create_from_str(k_split_fn), &tree);
+    g_cdd_cst_realloc_fail = 0;
+    if (tree)
+      g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
+    if (prc == CDD_C_SUCCESS)
+      break;
+  }
+#endif
+
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_sem_agg), &tree));
+  /*Temporarily hide trailing ';' child of WaveAgg record block so nested
+    LastNoSemi hits `i + 1 == body_block->num_children`*/
+  {
+    cdd_cst_node_t *top_d = tree->root->children[0].val.node;
+    size_t ci;
+    cdd_cst_node_t *bblk = NULL;
+    int trimmed = 0;
+    for (ci = 0; ci < top_d->num_children; ci++) {
+      if (top_d->children[ci].kind == CDD_CST_CHILD_NODE &&
+          top_d->children[ci].val.node->kind == CDD_CST_BLOCK) {
+        bblk = top_d->children[ci].val.node;
+      }
+    }
+    if (bblk && bblk->num_children > 0 &&
+        bblk->children[bblk->num_children - 1].kind == CDD_CST_CHILD_TOKEN) {
+      bblk->num_children--;
+      trimmed = 1;
+    }
+    {
+      const char *many_dirs[70];
+      size_t di;
+      for (di = 0; di < 70; di++)
+        many_dirs[di] = ".";
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_build_semantic_info_ex(tree, many_dirs, 70, &env));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_scope_env_free(env));
+      env = NULL;
+    }
+    if (trimmed)
+      bblk->num_children++;
+  }
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+
+#ifdef CDD_BUILD_TESTS
+  {
+    FILE *hf = fopen("test_sem_vis_tmp.h", "wb");
+    ASSERT(hf != NULL);
+    fputs("typedef int sem_vis_t;\n", hf);
+    fclose(hf);
+
+    for (i = 1; i <= 40; i++) {
+      cdd_c_error_t src;
+      tree = NULL;
+      env = NULL;
+      ASSERT_EQ(
+          CDD_C_SUCCESS,
+          cdd_cst_parse(az_span_create_from_str("sem_vis_t gv;\n"), &tree));
+      tree->parent_preproc_ctx =
+          "#include \"test_sem_vis_tmp.h\"\nint ext_after_inc;\n";
+      tree->parent_preproc_dir = ".";
+      g_cdd_sem_fail_step = i;
+      src = cdd_cst_build_semantic_info(tree, &env);
+      g_cdd_sem_fail_step = 0;
+      if (env)
+        g_cdd_last_alloc_err = cdd_cst_scope_env_free(env);
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      if (src == CDD_C_SUCCESS)
+        break;
+    }
+    for (i = 1; i <= 40; i++) {
+      cdd_c_error_t src;
+      tree = NULL;
+      env = NULL;
+      ASSERT_EQ(
+          CDD_C_SUCCESS,
+          cdd_cst_parse(az_span_create_from_str("sem_vis_t gv;\n"), &tree));
+      tree->parent_preproc_ctx =
+          "#include \"test_sem_vis_tmp.h\"\nint ext_after_inc;\n";
+      tree->parent_preproc_dir = ".";
+      g_cdd_alloc_fail = i;
+      src = cdd_cst_build_semantic_info(tree, &env);
+      g_cdd_alloc_fail = 0;
+      if (env)
+        g_cdd_last_alloc_err = cdd_cst_scope_env_free(env);
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      if (src == CDD_C_SUCCESS)
+        break;
+    }
+    remove("test_sem_vis_tmp.h");
+  }
+#endif
+  {
+    static const char k_elif_sem[] =
+        "struct QualTail { int *volatile q; int *p const; int x const; };\n"
+        "void f_elif_min(int x) {\n"
+        "  if (x\n"
+        "#ifdef A\n"
+        "  ) {\n"
+        "#elif defined(B)\n"
+        "  ) { {\n"
+        "#elif defined(C)\n"
+        "  )\n"
+        "#else\n"
+        "  ) {\n"
+        "#endif\n"
+        "  return;\n"
+        "}\n";
+    cdd_cst_tree_t *t2 = NULL;
+    cdd_cst_scope_env_t *e2 = NULL;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(k_elif_sem), &t2));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_build_semantic_info(t2, &e2));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_scope_env_free(e2));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(t2));
+  }
+  PASS();
+}
+
+/**
  * @brief Executes the cdd_cst_semantic_branches_suite test suite.
  */
 SUITE(cdd_cst_semantic_branches_suite) {
@@ -761,6 +972,7 @@ SUITE(cdd_cst_semantic_branches_suite) {
   RUN_TEST(test_cdd_cst_semantic_missing_branches_11);
   RUN_TEST(test_cdd_cst_semantic_missing_branches_13);
   RUN_TEST(test_cdd_cst_parser_oom_new);
+  RUN_TEST(test_cdd_cst_parser_and_semantic_wave02_branches);
 }
 
 #ifdef __cplusplus

@@ -30,8 +30,11 @@ extern C_CDD_EXPORT volatile int g_gnu_bld_fail;
 extern C_CDD_EXPORT volatile int g_gnu_malloc_fail;
 /** @brief Test definition g_gnu_find_fail. */
 extern C_CDD_EXPORT volatile int g_gnu_find_fail;
+/** @brief Fault-injection countdown for general allocations. */
 extern C_CDD_EXPORT int g_cdd_alloc_fail;
+/** @brief Fault-injection countdown for CST reallocations. */
 extern C_CDD_EXPORT int g_cdd_cst_realloc_fail;
+/** @brief Fault-injection countdown for CST token allocations. */
 extern C_CDD_EXPORT int g_cdd_cst_alloc_token_fail;
 
 /**

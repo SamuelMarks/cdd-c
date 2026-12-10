@@ -159,6 +159,60 @@ static cdd_c_error_t parse_declaration_or_statement(parser_state_t *s,
                                                     cdd_cst_node_t **out_node);
 
 /**
+ * @brief Checks whether `{` at `lbrace_pos` opens a C `struct` or `union`
+ * member declaration list.
+ *
+ * @param[in] list Token list.
+ * @param[in] lbrace_pos Index of `{` token.
+ * @param[out] out_is_rec Receives 1 if `struct`/`union` body block, else 0.
+ * @return CDD_C_SUCCESS or error code on fault injection.
+ */
+static cdd_c_error_t cst_check_is_record_lbrace(const cdd_token_list_t *list,
+                                                size_t lbrace_pos,
+                                                int *out_is_rec) {
+  size_t k = lbrace_pos;
+  int saw_tag = 0;
+#ifdef CDD_BUILD_TESTS
+  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+    return CDD_C_ERROR_UNKNOWN;
+#endif
+  *out_is_rec = 0;
+  while (k >= 1) {
+    if (!saw_tag && list->tokens[k - 1].kind == CDD_TOKEN_IDENTIFIER) {
+      saw_tag = 1;
+      k--;
+      continue;
+    }
+    if (k >= 2 && list->tokens[k - 1].kind == CDD_TOKEN_RPAREN) {
+      int pd = 0;
+      size_t p = k;
+      while (p > 0) {
+        p--;
+        if (list->tokens[p].kind == CDD_TOKEN_RPAREN)
+          pd++;
+        else if (list->tokens[p].kind == CDD_TOKEN_LPAREN && --pd == 0)
+          break;
+      }
+      if (p > 0 &&
+          ((list->tokens[p - 1].length == 13 &&
+            memcmp(list->tokens[p - 1].start, "__attribute__", 13) == 0) ||
+           (list->tokens[p - 1].length == 10 &&
+            memcmp(list->tokens[p - 1].start, "__declspec", 10) == 0))) {
+        k = p - 1;
+        continue;
+      }
+    }
+    break;
+  }
+  if (k >= 1 && (list->tokens[k - 1].kind == CDD_TOKEN_KEYWORD_STRUCT ||
+                 (list->tokens[k - 1].length == 5 &&
+                  memcmp(list->tokens[k - 1].start, "union", 5) == 0))) {
+    *out_is_rec = 1;
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
  * @brief Parses a brace-delimited block (`{ ... }`) and its inner statements.
  *
  * @param[in,out] s Active parser state.
@@ -171,7 +225,13 @@ static cdd_c_error_t parse_block_internal(parser_state_t *s,
                                           cdd_cst_node_t **out_node) {
   cdd_cst_node_t *b = NULL;
   cdd_token_t *t = NULL;
+  int is_rec = 0;
   cdd_c_error_t rc = CDD_C_SUCCESS, app_rc;
+
+  rc = cst_check_is_record_lbrace(s->list, s->pos, &is_rec);
+  if (rc != CDD_C_SUCCESS)
+    return rc;
+  s->in_record_block = is_rec;
 
   rc = alloc_node(CDD_CST_BLOCK, parent, &b);
   if (rc != CDD_C_SUCCESS)
@@ -187,6 +247,16 @@ static cdd_c_error_t parse_block_internal(parser_state_t *s,
   while (s->pos < s->list->size &&
          s->list->tokens[s->pos].kind != CDD_TOKEN_RBRACE) {
     cdd_cst_node_t *child = NULL;
+    if (s->in_record_block &&
+        s->list->tokens[s->pos].kind == CDD_TOKEN_SEMICOLON) {
+      if (s->list->tokens[s->pos - 1].kind != CDD_TOKEN_RBRACE) {
+        s->list->tokens[s->pos].length = 0;
+      }
+      rc = consume_token(s, b);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      continue;
+    }
     rc = parse_declaration_or_statement(s, b, &child);
     if (rc != CDD_C_SUCCESS)
       return rc;
@@ -198,6 +268,11 @@ static cdd_c_error_t parse_block_internal(parser_state_t *s,
       s->err = (int)app_rc | (int)f1 | (int)f2;
       *out_node = NULL;
       return app_rc;
+    }
+    if (s->closed_parent_block) {
+      s->closed_parent_block = 0;
+      *out_node = b;
+      return CDD_C_SUCCESS;
     }
   }
 
@@ -222,13 +297,16 @@ static cdd_c_error_t parse_block_internal(parser_state_t *s,
  */
 cdd_c_error_t parse_block(parser_state_t *s, cdd_cst_node_t *parent,
                           cdd_cst_node_t **out_node) {
+  int prev_rec = s->in_record_block;
   cdd_c_error_t rc = parse_block_internal(s, parent, out_node);
   if (rc != CDD_C_SUCCESS) {
     cdd_c_error_t frc = cst_node_free(*out_node);
+    s->in_record_block = prev_rec;
     *out_node = NULL;
     s->err = (int)rc | (int)frc;
     return rc;
   }
+  s->in_record_block = prev_rec;
   return CDD_C_SUCCESS;
 }
 
@@ -310,6 +388,50 @@ static cdd_c_error_t parse_declaration_or_statement(parser_state_t *s,
 }
 
 /**
+ * @brief Checks whether token at `open_pos` has a matching `}` outside nested
+ * preprocessor conditionals before any enclosing `#else`/`#elif`/`#endif`.
+ *
+ * @param[in] list Token list.
+ * @param[in] open_pos Index of `{` (or `#endif` opening a split-header tail).
+ * @param[out] out_has Receives 1 if a matching unguarded `}` exists, else 0.
+ * @return CDD_C_SUCCESS or error code on fault injection.
+ */
+static cdd_c_error_t cst_has_unguarded_rbrace(const cdd_token_list_t *list,
+                                              size_t open_pos, int *out_has) {
+  size_t la = open_pos + 1;
+  int bd = 1;
+  int la_pp = 0;
+  int la_save[16];
+#ifdef CDD_BUILD_TESTS
+  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+    return CDD_C_ERROR_UNKNOWN;
+#endif
+  *out_has = 0;
+  while (la < list->size) {
+    enum cdd_token_kind_t lk = list->tokens[la].kind;
+    if (lk == CDD_TOKEN_PREPROC_IFDEF || lk == CDD_TOKEN_PREPROC_IFNDEF) {
+      la_save[la_pp & 15] = bd;
+      la_pp++;
+    } else if (lk == CDD_TOKEN_PREPROC_ENDIF) {
+      if (la_pp == 0)
+        break;
+      la_pp--;
+    } else if (lk == CDD_TOKEN_PREPROC_ELSE || lk == CDD_TOKEN_PREPROC_ELIF) {
+      if (la_pp == 0)
+        break;
+      bd = la_save[(la_pp - 1) & 15];
+    } else if (lk == CDD_TOKEN_LBRACE) {
+      bd++;
+    } else if (lk == CDD_TOKEN_RBRACE && --bd == 0) {
+      *out_has = (la_pp == 0) ? 1 : 0;
+      return CDD_C_SUCCESS;
+    }
+    la++;
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
  * @brief Parses a single declaration, preprocessor directive, or statement from
  * the token stream.
  *
@@ -329,8 +451,9 @@ static cdd_c_error_t parse_declaration_or_statement_internal(
   if (rc != CDD_C_SUCCESS)
     return rc;
 
-  if (t->kind >= CDD_TOKEN_PREPROC_INCLUDE &&
-      t->kind <= CDD_TOKEN_PREPROC_PRAGMA) {
+  if ((t->kind >= CDD_TOKEN_PREPROC_INCLUDE &&
+       t->kind <= CDD_TOKEN_PREPROC_PRAGMA) ||
+      (t->kind == CDD_TOKEN_OTHER && t->start[0] == '#')) {
     int is_cond = (t->kind >= CDD_TOKEN_PREPROC_IFDEF &&
                    t->kind <= CDD_TOKEN_PREPROC_IFNDEF);
     rc = alloc_node(is_cond ? CDD_CST_PREPROC_CONDITIONAL
@@ -346,16 +469,74 @@ static cdd_c_error_t parse_declaration_or_statement_internal(
 
     if (is_cond) {
       cdd_token_t *nxt = NULL;
+      int pp_depth = 1;
+      int cur_lb = 0;
+      int min_lb = -1;
+      int cur_bd = 0;
+      int max_bd = 0;
+      int has_prev_br = 0;
+      int saw_else = 0;
+      int prev_was_semi = 0;
       while (s->pos < s->list->size) {
+        int use_blk = 0;
         nxt = &s->list->tokens[s->pos];
-        if (nxt->kind == CDD_TOKEN_PREPROC_ENDIF) {
+        if (nxt->kind == CDD_TOKEN_PREPROC_IFDEF ||
+            nxt->kind == CDD_TOKEN_PREPROC_IFNDEF) {
+          pp_depth++;
           rc = consume_token(s, n);
           if (rc != CDD_C_SUCCESS)
             return rc;
-          break;
+          continue;
+        }
+        if (pp_depth == 1 && (nxt->kind == CDD_TOKEN_PREPROC_ELSE ||
+                              nxt->kind == CDD_TOKEN_PREPROC_ELIF)) {
+          if (min_lb < 0 || cur_lb < min_lb)
+            min_lb = cur_lb;
+          cur_lb = 0;
+          if (!has_prev_br || cur_bd > max_bd) {
+            max_bd = cur_bd;
+            has_prev_br = 1;
+          }
+          cur_bd = 0;
+          if (nxt->kind == CDD_TOKEN_PREPROC_ELSE)
+            saw_else = 1;
+        }
+        if (nxt->kind == CDD_TOKEN_PREPROC_ENDIF) {
+          int has_tail_rb = 0;
+          pp_depth--;
+          if (pp_depth == 0 && saw_else && cur_lb > 0 && min_lb > 0) {
+            rc = cst_has_unguarded_rbrace(s->list, s->pos, &has_tail_rb);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+          }
+          if (pp_depth == 0 && saw_else && cur_bd < 0 && max_bd < 0) {
+            s->closed_parent_block = 1;
+          }
+          if (has_tail_rb) {
+            use_blk = 1;
+          } else {
+            rc = consume_token(s, n);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+            if (pp_depth == 0)
+              break;
+            continue;
+          }
         }
         if (nxt->kind == CDD_TOKEN_LBRACE) {
+          rc = cst_has_unguarded_rbrace(s->list, s->pos, &use_blk);
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          if (!use_blk && pp_depth == 1) {
+            cur_lb++;
+            cur_bd++;
+          }
+        } else if (nxt->kind == CDD_TOKEN_RBRACE && pp_depth == 1) {
+          cur_bd--;
+        }
+        if (use_blk) {
           cdd_cst_node_t *child = NULL;
+          prev_was_semi = 0;
           rc = parse_block(s, n, &child);
           if (rc != CDD_C_SUCCESS)
             return rc;
@@ -368,7 +549,19 @@ static cdd_c_error_t parse_declaration_or_statement_internal(
             *out_node = NULL;
             return app_rc;
           }
+          if (pp_depth == 0)
+            break;
         } else {
+          if (s->in_record_block) {
+            if (nxt->kind == CDD_TOKEN_SEMICOLON) {
+              if (prev_was_semi)
+                nxt->length = 0;
+              prev_was_semi = 1;
+            } else if (nxt->kind < CDD_TOKEN_PREPROC_INCLUDE ||
+                       nxt->kind > CDD_TOKEN_PREPROC_PRAGMA) {
+              prev_was_semi = 0;
+            }
+          }
           rc = consume_token(s, n);
           if (rc != CDD_C_SUCCESS)
             return rc;
@@ -376,6 +569,44 @@ static cdd_c_error_t parse_declaration_or_statement_internal(
       }
     }
     *out_node = n;
+    return CDD_C_SUCCESS;
+  }
+
+  if (t->length == 6 && memcmp(t->start, "extern", 6) == 0 &&
+      s->pos + 1 < s->list->size &&
+      s->list->tokens[s->pos + 1].kind == CDD_TOKEN_STRING &&
+      s->list->tokens[s->pos + 1].length == 5 &&
+      memcmp(s->list->tokens[s->pos + 1].start, "\"C++\"", 5) == 0) {
+    int bd = 0;
+    int has_brace = 0;
+    rc = alloc_node(CDD_CST_UNKNOWN, parent, &n);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    *out_node = n;
+    rc = consume_token(s, n);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    rc = consume_token(s, n);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    while (s->pos < s->list->size) {
+      cdd_token_t *nxt = &s->list->tokens[s->pos];
+      if (nxt->kind == CDD_TOKEN_LBRACE) {
+        has_brace = 1;
+        bd++;
+      } else if (nxt->kind == CDD_TOKEN_RBRACE) {
+        if (!has_brace)
+          break;
+        bd--;
+      }
+      rc = consume_token(s, n);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      if ((has_brace && bd == 0) ||
+          (!has_brace && nxt->kind == CDD_TOKEN_SEMICOLON)) {
+        break;
+      }
+    }
     return CDD_C_SUCCESS;
   }
 
@@ -782,6 +1013,9 @@ cdd_c_error_t cdd_cst_reparse_in_place(cdd_cst_tree_t *tree) {
   new_tree->string_pool = new_pool;
   new_tree->string_capacity = new_tree->num_strings + 1;
   new_tree->string_pool[new_tree->num_strings++] = emitted;
+  new_tree->source_dir = tree->source_dir;
+  new_tree->parent_preproc_ctx = tree->parent_preproc_ctx;
+  new_tree->parent_preproc_dir = tree->parent_preproc_dir;
 
   tmp = *tree;
   *tree = *new_tree;

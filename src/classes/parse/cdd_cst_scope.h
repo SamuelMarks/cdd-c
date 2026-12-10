@@ -47,6 +47,8 @@ struct cdd_cst_field_info_t {
   char *type_str;             /**< Canonical C type string of the member */
   size_t array_len;           /**< Constant array element count (0 if scalar) */
   int is_bitfield;            /**< 1 if declared as a bit-field */
+  int is_ptr_const;           /**< 1 if top-level `*const` pointer member */
+  int is_val_const;           /**< 1 if top-level `const` value member */
   cdd_cst_field_info_t *next; /**< Next member in declaration order */
 };
 

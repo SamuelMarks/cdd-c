@@ -66,6 +66,13 @@ typedef enum cdd_transform_pass_flags_t {
   CDD_PASS_ERROR_PERCOLATOR = 1 << 6 /**< Percolate error codes & hoist */
 } cdd_transform_pass_flags_t;
 
+/** @brief Bitmask flag in `with_auto_win_msvc` enabling auto-win-msvc mode. */
+#define CDD_AWM_FLAG_ACTIVE (1 << 0)
+/** @brief Bitmask flag in `with_auto_win_msvc` enabling LLP64 cast widening. */
+#define CDD_AWM_FLAG_LLP64_SAFE (1 << 1)
+/** @brief Bitmask flag in `with_auto_win_msvc` enabling BSD struct lowering. */
+#define CDD_AWM_FLAG_BSD_COMPAT (1 << 2)
+
 /**
  * @brief Configuration for transformations.
  */
@@ -78,7 +85,7 @@ typedef struct cdd_transform_config_t {
   int target_c99;             /**< If 1, target C99 semantics. */
   cdd_target_msvc_profile_t target_profile; /**< Target compiler/dialect */
   int msvc_ver;           /**< Target _MSC_VER (e.g. 1400..1950), 0 default */
-  int with_auto_win_msvc; /**< 1 when targeting auto-win-msvc headers */
+  int with_auto_win_msvc; /**< Bitmask of `CDD_AWM_FLAG_*` portability flags */
   cdd_vla_lowering_mode_t vla_mode;  /**< VLA lowering strategy */
   cdd_safe_crt_mode_t safe_crt_mode; /**< Safe CRT emission mode */
   const char *rename_main;           /**< Optional symbol to rename `main` to */

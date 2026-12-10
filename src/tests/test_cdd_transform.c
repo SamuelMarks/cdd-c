@@ -300,6 +300,97 @@ TEST test_transform_pipeline_watcom(void) {
 }
 
 /**
+ * @brief Verify end-to-end zero-patch porting pipeline across GNU, C99/C11,
+ * LLP64, and BSD constructs from all 10 downstream port repositories.
+ *
+ * @return Greatest test result status.
+ */
+TEST test_zero_patch_porting_pipeline(void) {
+  static const char *const k_lines[] = {
+      "#define INTOFF ({ g_int++; asm volatile(\"\" : : : \"memory\"); })\n",
+      "#define LITERAL(T) (T)\n",
+      "typedef struct ep_port ep_port_t;\n",
+      "typedef struct ep_port { int fd; } ep_port_t;\n",
+      "typedef unsigned int WORD;\n",
+      "struct Pair { int a; int b; } __packed;\n",
+      "static const struct Pair k_pair = (struct Pair){ .b = 2, .a = 1 };\n",
+      "typedef struct { int kind; union { void *p; double number; } u; } jv;\n",
+      "static int g_int = 0;\n",
+      "inline void helper_inl(void) { g_int++; }\n",
+      "void empty_fn(void) {}\n",
+      "void side_void(void) { helper_inl(); empty_fn(); }\n",
+      "void VoidCaller(int c) { if (c) INTOFF; return side_void(); }\n",
+      "double port_all(int n, double x) {\n",
+      "  const int kMax = 8;\n",
+      "  char seq[kMax];\n",
+      "  char prefixes[n + 1][16];\n",
+      "  const char *esc = \"\\e[0m\";\n",
+      "  jv j = { 1, { .number = x } };\n",
+      "  struct Pair p2 = LITERAL(struct Pair){ 3, 4 };\n",
+      "  double inf = 1.0 / 0.0;\n",
+      "  unsigned long fn_u = (unsigned long)side_void;\n",
+      "  seq[0] = esc[0]; prefixes[0][0] = seq[0];\n",
+      "  return j.u.number + (double)p2.a + inf + (double)fn_u +\n",
+      "         (double)prefixes[0][0] + (double)k_pair.a;\n",
+      "}\n"};
+  char src[2048];
+  size_t li;
+  size_t pos = 0;
+  cdd_cst_tree_t *tree = NULL;
+  cdd_transform_config_t cfg;
+  char *out = NULL;
+  cdd_c_error_t rc;
+  cdd_c_error_t free_rc;
+
+  src[0] = '\0';
+  for (li = 0; li < sizeof(k_lines) / sizeof(k_lines[0]); li++) {
+    size_t ll = strlen(k_lines[li]);
+    memcpy(src + pos, k_lines[li], ll);
+    pos += ll;
+  }
+  src[pos] = '\0';
+
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_MSVC_LEGACY;
+  cfg.target_c89 = 1;
+  cfg.with_auto_win_msvc =
+      (CDD_AWM_FLAG_ACTIVE | CDD_AWM_FLAG_LLP64_SAFE | CDD_AWM_FLAG_BSD_COMPAT);
+
+  rc = cdd_cst_parse(az_span_create_from_str(src), &tree);
+  ASSERT_EQ(CDD_C_SUCCESS, rc);
+
+  rc = cdd_transform_pipeline(tree,
+                              (unsigned int)(CDD_PASS_MACROS | CDD_PASS_GNU |
+                                             CDD_PASS_C_LOWERING |
+                                             CDD_PASS_MSVC_PORT),
+                              &cfg);
+  ASSERT_EQ(CDD_C_SUCCESS, rc);
+
+  rc = cdd_cst_emit(tree, &out);
+  free_rc = cdd_cst_tree_free(tree);
+  ASSERT_EQ(CDD_C_SUCCESS, free_rc);
+  ASSERT_EQ(CDD_C_SUCCESS, rc);
+  ASSERT(out != NULL);
+
+  ASSERT(strstr(out, "#pragma pack(push, 1)") != NULL);
+  ASSERT(strstr(out, "#pragma pack(pop)") != NULL);
+  ASSERT(strstr(out, "do ") != NULL && strstr(out, "while (0)") != NULL);
+  ASSERT(strstr(out, "_ReadWriteBarrier()") != NULL);
+  ASSERT(strstr(out, "side_void(); return;") != NULL);
+  ASSERT(strstr(out, "char seq[8]") != NULL);
+  ASSERT(strstr(out, "(*prefixes)[16]") != NULL);
+  ASSERT(strstr(out, "\"\\033[0m\"") != NULL);
+  ASSERT(strstr(out, "j.u.number = x;") != NULL);
+  ASSERT(strstr(out, "__awm_div_fzero(1.0)") != NULL);
+  ASSERT(strstr(out, "uintptr_t") != NULL);
+  ASSERT(strstr(out, "#define WORD __awm_tu_WORD") != NULL);
+  ASSERT(strstr(out, "void empty_fn(void) {}") != NULL);
+
+  free(out);
+  PASS();
+}
+
+/**
  * @brief Verify standalone CLI dispatcher `--help` and invalid subcommand
  * error propagation.
  *
@@ -339,6 +430,7 @@ SUITE(cdd_transform_suite) {
 #if !defined(CDD_DOS_I86_LEAN)
   RUN_TEST(test_transform_c_lowering_watcom);
   RUN_TEST(test_transform_pipeline_watcom);
+  RUN_TEST(test_zero_patch_porting_pipeline);
   RUN_TEST(test_cli_transform_dispatch);
 #endif
 }

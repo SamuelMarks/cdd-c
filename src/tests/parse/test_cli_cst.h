@@ -19,6 +19,8 @@ extern "C" {
 #include <sys/stat.h>
 #endif
 #include "routes/parse/cli_cst.h"
+#include "classes/parse/cdd_cst_semantic.h"
+#include "cdd_cst_transform.h"
 #include "functions/parse/fs.h"
 #include "cdd_test_helpers/cdd_helpers.h"
 /* clang-format on */
@@ -947,6 +949,772 @@ TEST test_cli_cst_out_of_tree_and_dispatch(void) {
 }
 
 /**
+ * @brief Exercises `--with-auto-win-msvc`, `--llp64-safe`, `--bsd-compat`,
+ * `--transform-local-includes`, `-I` header macro indexing, `#include_next`,
+ * BSD/BusyBox attributes, `const` integer folding, nested union designated
+ * initializers, and `/ 0.0` lowering through `cli_cst_transform_pipeline_main`.
+ *
+ * @return Greatest test result.
+ */
+TEST test_cli_cst_zero_patch_porting_pipeline(void) {
+  static const char *const k_hdr[] = {
+      "#ifndef EXT_MACROS_H\n",
+      "#define EXT_MACROS_H\n",
+      "#define HDR_STMT(x) \\\r\n  ({ int _y = (x); \\\n     _y + 1; })\n",
+      "#define LITERAL(T) (T)\n",
+      "#include \"ext_sub.h\"\n",
+      "#include \"ext_macros.h\"\n",
+      "#include_next <stdlib.h>\n",
+      "#include_next <unistd.h>\n",
+      "#endif\n"};
+  static const char *const k_c[] = {
+      "#include \"ext_macros.h\"\n",
+      "#include \"ext_macros.h\"\n",
+      "#include \"../outside_skip.h\"\n",
+      "#define INTOFF ({ g_int++; asm volatile(\"\" : : : \"memory\"); })\n",
+      "typedef struct ep_port ep_port_t;\n",
+      "typedef struct ep_port { int fd; } ep_port_t;\n",
+      "typedef void (*fn_td_p)(int);\n",
+      "typedef int dup_i_t;\n",
+      "typedef int dup_i_t;\n",
+      "typedef unsigned int WORD;\n",
+      "struct Pair { int a; int b; } __packed;\n",
+      "struct Pack2 { struct { char c; } inner; } PACKED;\n",
+      "struct Al1 { int x; } __aligned(sizeof(void *));\n",
+      "struct Al2 { int x; } __aligned(sizeof(double));\n",
+      "struct Al3 { int x; } __aligned(sizeof(int));\n",
+      "struct Al4 { int x; } __aligned(sizeof(short));\n",
+      "struct Al5 { int x; } __aligned(sizeof(char));\n",
+      "struct Al6 { int x; } __aligned(16);\n",
+      "struct Al0 { int x; } __aligned();\n",
+      "__attribute__((aligned(sizeof(struct Pair)))) struct AlDyn { int x; "
+      "};\n",
+      "enum { E_CONST = 4 };\n",
+      "static const int kBase = 4;\n",
+      "static const int kDerived = kBase + E_CONST + (int)sizeof(int);\n",
+      "static int g_int = kDerived;\n",
+      "static const struct Pair k_pair = (struct Pair){ .b = 2, .a = 1 };\n",
+      "typedef struct { int kind; union { void *p; double number; } u; } jv;\n",
+      "typedef struct { int tag; union { int val; int alt; }; } anon_jv;\n",
+      "_Pragma(\"pack(push, 4)\")\n",
+      "_Pragma(\"comment(lib, \\\"ws2_32\\\")\")\n",
+      "_Pragma(\"pack(pop)\")\n",
+      "void die_fn(void) __dead2;\n",
+      "int unused_fn(int a __unused) __pure2 { return a; }\n",
+      "inline void helper_inl(void) { g_int++; }\n",
+      "inline static void inl_st(void) {}\n",
+      "inline void inl_proto(void);\n",
+      "void empty_fn(void) {}\n",
+      "void side_void(void) { helper_inl(); inl_st(); empty_fn(); }\n",
+      "void VoidCaller(int c) { if ((c)) INTOFF; else INTOFF; while (0) "
+      "INTOFF; return "
+      "side_void(); }\n",
+      "double fpair(double a, double b) { return a + b; }\n",
+      "double neg_z(void) { return -1.0 / 0.0; }\n",
+      "double port_all(int n, double x) {\n",
+      "  const int kMax = 8;\n",
+      "  const char *s_ign = \"hi\";\n",
+      "  int dyn_v = unused_fn(1);\n",
+      "  const int kCall = unused_fn(2);\n",
+      "  const int kVar = dyn_v;\n",
+      "  char seq[kMax];\n",
+      "  char prefixes[n + 1][16];\n",
+      "  const char *esc = \"\\e[0m\\n\";\n",
+      "  char ec = '\\e';\n",
+      "  jv j = { 1, { .p = (void *)0, .number = x } };\n",
+      "  struct Pair p2 = LITERAL(struct Pair){ 3, 4 };\n",
+      "  double inf = 1 / 0.0;\n",
+      "  double ninf = (-1.0 / 0.0) + fpair(-1.0 / 0.0, -2.0 / 0.0);\n",
+      "  unsigned long fn_u = (unsigned long)side_void;\n",
+      "  int hm = HDR_STMT(3);\n",
+      "  seq[0] = (char)(ec + esc[0] + s_ign[0] + kCall + kVar + hm);\n",
+      "  prefixes[0][0] = seq[0];\n",
+      "  return j.u.number + (double)p2.a + inf + ninf + (double)fn_u +\n",
+      "         (double)prefixes[0][0] + (double)k_pair.a;\n",
+      "}\n"};
+  char hsrc[1024];
+  char csrc[3072];
+  size_t li, pos;
+  char *out_c = NULL;
+  char *out_h = NULL;
+  size_t out_sz = 0;
+  char *args[12];
+  int k;
+
+  pos = 0;
+  for (li = 0; li < sizeof(k_hdr) / sizeof(k_hdr[0]); li++) {
+    size_t ll = strlen(k_hdr[li]);
+    memcpy(hsrc + pos, k_hdr[li], ll);
+    pos += ll;
+  }
+  hsrc[pos] = '\0';
+
+  pos = 0;
+  for (li = 0; li < sizeof(k_c) / sizeof(k_c[0]); li++) {
+    size_t ll = strlen(k_c[li]);
+    memcpy(csrc + pos, k_c[li], ll);
+    pos += ll;
+  }
+  csrc[pos] = '\0';
+
+  g_cdd_last_alloc_err = makedir("test_zp_root");
+  g_cdd_last_alloc_err = makedir("test_zp_root/inc1");
+  g_cdd_last_alloc_err = makedir("test_zp_root/inc2");
+  ASSERT_EQ(CDD_C_SUCCESS,
+            write_to_file("test_zp_root/inc1/ext_macros.h", hsrc));
+  ASSERT_EQ(CDD_C_SUCCESS, write_to_file("test_zp_root/inc1/ext_sub.h",
+                                         "typedef int zp_t;\n"));
+  ASSERT_EQ(CDD_C_SUCCESS,
+            write_to_file("test_zp_root/inc1/stdlib.h", "/* wrap1 */\n"));
+  ASSERT_EQ(CDD_C_SUCCESS,
+            write_to_file("test_zp_root/inc2/stdlib.h", "/* wrap2 */\n"));
+  ASSERT_EQ(CDD_C_SUCCESS,
+            write_to_file("test_zp_root/inc1/unistd.h", "/* wrapu */\n"));
+  ASSERT_EQ(CDD_C_SUCCESS, write_to_file("test_zp_root/port_unit.c", csrc));
+
+  args[0] = cdd_test_mut_str("--with-auto-win-msvc");
+  args[1] = cdd_test_mut_str("--llp64-safe");
+  args[2] = cdd_test_mut_str("--bsd-compat");
+  args[3] = cdd_test_mut_str("--target-msvc=legacy");
+  args[4] = cdd_test_mut_str("--transform-local-includes");
+  args[5] = cdd_test_mut_str("--root-dir=test_zp_root/");
+  args[6] = cdd_test_mut_str("-Itest_zp_root/inc1");
+  args[7] = cdd_test_mut_str("-Itest_zp_root/inc2");
+  args[8] = cdd_test_mut_str("--out-dir=test_zp_out");
+  args[9] = cdd_test_mut_str("test_zp_root/port_unit.c");
+
+  ASSERT_EQ(CDD_C_SUCCESS, cli_cst_transform_pipeline_main(10, args));
+
+  ASSERT_EQ(CDD_C_SUCCESS,
+            read_to_file("test_zp_out/port_unit.c", "rb", &out_c, &out_sz));
+  ASSERT(out_c != NULL);
+  ASSERT(strstr(out_c, "#pragma pack(push, 1)") != NULL);
+  ASSERT(strstr(out_c, "__declspec(align(8))") != NULL);
+  ASSERT(strstr(out_c, "__declspec(noreturn)") != NULL);
+  ASSERT(strstr(out_c, "__awm_div_fzero(1)") != NULL);
+  ASSERT(strstr(out_c, "__awm_div_fzero(-1.0)") != NULL);
+  ASSERT(strstr(out_c, "j.u.number = x;") != NULL);
+  C_CDD_FREE(out_c);
+
+  /* Exercise 2D VLA modes (legacy hybrid, modern hybrid, modern malloc) */
+  {
+    char *vargs[11];
+    memcpy(vargs, args, 10 * sizeof(char *));
+    vargs[9] = cdd_test_mut_str("--vla-mode=hybrid");
+    vargs[10] = cdd_test_mut_str("test_zp_root/port_unit.c");
+    ASSERT_EQ(CDD_C_SUCCESS, cli_cst_transform_pipeline_main(11, vargs));
+    vargs[3] = cdd_test_mut_str("--target-msvc=modern");
+    ASSERT_EQ(CDD_C_SUCCESS, cli_cst_transform_pipeline_main(11, vargs));
+    vargs[9] = cdd_test_mut_str("--vla-mode=malloc");
+    ASSERT_EQ(CDD_C_SUCCESS, cli_cst_transform_pipeline_main(11, vargs));
+  }
+
+  ASSERT_EQ(CDD_C_SUCCESS, read_to_file("test_zp_out/inc1/ext_macros.h", "rb",
+                                        &out_h, &out_sz));
+  ASSERT(out_h != NULL);
+  ASSERT(strstr(out_h, "inc2/stdlib.h") != NULL);
+  ASSERT(strstr(out_h, "inc1/unistd.h") != NULL);
+  C_CDD_FREE(out_h);
+
+  /* Root-dir="/" edge case and OOM sweep */
+  args[5] = cdd_test_mut_str("--root-dir=/");
+  ASSERT_EQ(CDD_C_SUCCESS, cli_cst_transform_pipeline_main(10, args));
+  args[5] = cdd_test_mut_str("--root-dir=test_zp_root/");
+  for (k = 1; k <= 800; k++) {
+    cdd_c_error_t orc;
+    g_cdd_alloc_fail = k;
+    orc = cli_cst_transform_pipeline_main(10, args);
+    g_cdd_alloc_fail = 0;
+    if (orc == CDD_C_SUCCESS)
+      break;
+  }
+  for (k = 1; k <= 800; k++) {
+    cdd_c_error_t src_rc;
+    g_cdd_step_fail = k;
+    src_rc = cli_cst_transform_pipeline_main(10, args);
+    g_cdd_step_fail = 0;
+    if (src_rc == CDD_C_SUCCESS)
+      break;
+  }
+
+  remove("test_zp_out/test_zp_root/inc1/ext_macros.h");
+  remove("test_zp_out/test_zp_root/inc1/ext_sub.h");
+  remove("test_zp_out/test_zp_root/port_unit.c");
+  remove("test_zp_out/inc1/ext_macros.h");
+  remove("test_zp_out/inc1/ext_sub.h");
+  remove("test_zp_out/port_unit.c");
+  remove("test_zp_root/inc1/ext_macros.h");
+  remove("test_zp_root/inc1/ext_sub.h");
+  remove("test_zp_root/inc1/stdlib.h");
+  remove("test_zp_root/inc2/stdlib.h");
+  remove("test_zp_root/inc1/unistd.h");
+  remove("test_zp_root/port_unit.c");
+#ifdef _WIN32
+  _rmdir("test_zp_out/test_zp_root/inc1");
+  _rmdir("test_zp_out/test_zp_root");
+  _rmdir("test_zp_out/inc1");
+  _rmdir("test_zp_out");
+  _rmdir("test_zp_root/inc1");
+  _rmdir("test_zp_root/inc2");
+  _rmdir("test_zp_root");
+#else
+  rmdir("test_zp_out/test_zp_root/inc1");
+  rmdir("test_zp_out/test_zp_root");
+  rmdir("test_zp_out/inc1");
+  rmdir("test_zp_out");
+  rmdir("test_zp_root/inc1");
+  rmdir("test_zp_root/inc2");
+  rmdir("test_zp_root");
+#endif
+  PASS();
+}
+
+/**
+ * @brief Exercises targeted fault-injection sweeps across semantic nested-union
+ * registration, BSD/Pragma GNU lowering, C89/C11 lowering, and local-header
+ * CLI discovery.
+ *
+ * @return Greatest test result.
+ */
+TEST test_cli_cst_zero_patch_micro_faults(void) {
+#ifdef CDD_BUILD_TESTS
+  static const char k_sem[] =
+      "typedef struct { int a; union { int x; } u; } jv;\n";
+  static const char k_gnu[] =
+      "_Pragma(\"pack(1)\")\n"
+      "struct P { int x; } __packed;\n"
+      "struct PInit { int x; } __packed g_pi = { 0 };\n"
+      "struct A { int x; } __aligned(sizeof(int *));\n"
+      "void f(void) __dead2;\n"
+      "void g(int a __unused) { if (a) ({ __unused _ReadWriteBarrier(); }); "
+      "}\n";
+  static const char k_low[] =
+      "enum { E0 = 2 };\n"
+      "typedef int T;\n"
+      "typedef int T;\n"
+      "typedef struct S S;\n"
+      "typedef struct S { int a; } S;\n"
+      "static const struct S ks = (struct S){ 1 };\n"
+      "static const int kC = 4;\n"
+      "static const int kD = kC + E0;\n"
+      "static int gi = kD;\n"
+      "typedef struct { int k; union { int v; } u; } J;\n"
+      "void f(int n) {\n"
+      "  const int kStr = (int)\"ab\";\n"
+      "  const int kM = 4;\n"
+      "  char a[kM];\n"
+      "  char b[n][4];\n"
+      "  J j = { 1, { .v = 2 } };\n"
+      "  double z = 1.0 / 0;\n"
+      "  a[0] = (char)(b[0][0] + j.u.v + (int)z + gi + ks.a + kStr);\n"
+      "}\n";
+  static const char k_low_tiny1[] =
+      "typedef struct { int k; union { int v; } u; } J;\n"
+      "void f(void) { J j = { 1, { .v = 2 } }; double z = 1.0 / 0.0; "
+      "if (j.k && z > 0.0) {} }\n";
+  static const char k_low_tiny2[] = "enum { E0 = 2 };\n"
+                                    "static const int kD = E0 + 1;\n"
+                                    "extern inline void ei(void) {}\n";
+  int k, m;
+  cdd_cst_tree_t *tree = NULL;
+  cdd_transform_config_t cfg;
+
+  /* 1. Nested union semantic analysis fault sweep */
+  for (k = 1; k <= 60; k++) {
+    cdd_cst_scope_env_t *env = NULL;
+    cdd_c_error_t rc;
+    tree = NULL;
+    g_cdd_last_alloc_err = cdd_cst_parse(az_span_create_from_str(k_sem), &tree);
+    if (tree) {
+      g_cdd_sem_fail_step = k;
+      rc = cdd_cst_build_semantic_info(tree, &env);
+      g_cdd_sem_fail_step = 0;
+      if (env)
+        g_cdd_last_alloc_err = cdd_cst_scope_env_free(env);
+      g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
+      if (rc == CDD_C_SUCCESS)
+        break;
+    }
+  }
+  for (k = 1; k <= 60; k++) {
+    cdd_cst_scope_env_t *env = NULL;
+    cdd_c_error_t rc;
+    tree = NULL;
+    g_cdd_last_alloc_err = cdd_cst_parse(az_span_create_from_str(k_sem), &tree);
+    if (tree) {
+      g_cdd_alloc_fail = k;
+      rc = cdd_cst_build_semantic_info(tree, &env);
+      g_cdd_alloc_fail = 0;
+      if (env)
+        g_cdd_last_alloc_err = cdd_cst_scope_env_free(env);
+      g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
+      if (rc == CDD_C_SUCCESS)
+        break;
+    }
+  }
+
+  /* 2. GNU BSD/Pragma + braceless void statement-expression fault sweep */
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_MSVC_LEGACY;
+  cfg.with_auto_win_msvc = CDD_AWM_FLAG_ACTIVE;
+  for (k = 1; k <= 1000; k++) {
+    cdd_c_error_t rc;
+    tree = NULL;
+    g_cdd_last_alloc_err = cdd_cst_parse(az_span_create_from_str(k_gnu), &tree);
+    if (tree) {
+      g_cdd_step_fail = k;
+      rc = cdd_transform_gnu(tree, &cfg);
+      g_cdd_step_fail = 0;
+      g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
+      if (rc == CDD_C_SUCCESS)
+        break;
+    }
+  }
+  for (k = 1; k <= 1000; k++) {
+    cdd_c_error_t rc;
+    tree = NULL;
+    g_cdd_last_alloc_err = cdd_cst_parse(az_span_create_from_str(k_gnu), &tree);
+    if (tree) {
+      g_cdd_alloc_fail = k;
+      rc = cdd_transform_gnu(tree, &cfg);
+      g_cdd_alloc_fail = 0;
+      g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
+      if (rc == CDD_C_SUCCESS)
+        break;
+    }
+  }
+
+  /* 3. C lowering micro fault sweep across legacy/modern VLA modes */
+  for (m = 0; m < 3; m++) {
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.with_auto_win_msvc = CDD_AWM_FLAG_ACTIVE;
+    if (m == 0) {
+      cfg.target_profile = CDD_TARGET_PROFILE_MSVC_LEGACY;
+      cfg.target_c89 = 1;
+    } else if (m == 1) {
+      cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+      cfg.vla_mode = CDD_VLA_MODE_HYBRID;
+    } else {
+      cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+      cfg.vla_mode = CDD_VLA_MODE_MALLOC;
+    }
+    for (k = 1; k <= 1200; k++) {
+      cdd_c_error_t rc;
+      tree = NULL;
+      g_cdd_last_alloc_err =
+          cdd_cst_parse(az_span_create_from_str(k_low), &tree);
+      if (tree) {
+        g_cdd_step_fail = k;
+        rc = cdd_transform_c_lowering(tree, &cfg);
+        g_cdd_step_fail = 0;
+        g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
+        if (rc == CDD_C_SUCCESS)
+          break;
+      }
+    }
+    for (k = 1; k <= 1200; k++) {
+      cdd_c_error_t rc;
+      tree = NULL;
+      g_cdd_last_alloc_err =
+          cdd_cst_parse(az_span_create_from_str(k_low), &tree);
+      if (tree) {
+        g_cdd_alloc_fail = k;
+        rc = cdd_transform_c_lowering(tree, &cfg);
+        g_cdd_alloc_fail = 0;
+        g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
+        if (rc == CDD_C_SUCCESS)
+          break;
+      }
+    }
+    for (k = 1; k <= 200; k++) {
+      cdd_c_error_t rc;
+      tree = NULL;
+      g_cdd_last_alloc_err =
+          cdd_cst_parse(az_span_create_from_str(k_low_tiny1), &tree);
+      if (tree) {
+        g_cdd_step_fail = k;
+        rc = cdd_transform_c_lowering(tree, &cfg);
+        g_cdd_step_fail = 0;
+        g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
+        if (rc == CDD_C_SUCCESS)
+          break;
+      }
+    }
+    for (k = 1; k <= 2000; k++) {
+      cdd_c_error_t rc;
+      tree = NULL;
+      g_cdd_last_alloc_err =
+          cdd_cst_parse(az_span_create_from_str(k_low_tiny2), &tree);
+      if (tree) {
+        g_cdd_step_fail = k;
+        rc = cdd_transform_c_lowering(tree, &cfg);
+        g_cdd_step_fail = 0;
+        g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
+        if (rc == CDD_C_SUCCESS)
+          break;
+      }
+    }
+  }
+
+  /* 4. Tiny `--passes=none --transform-local-includes` OOM & branch sweep */
+  {
+    char *margs[9];
+    g_cdd_last_alloc_err = makedir("test_zp_m");
+    g_cdd_last_alloc_err = makedir("test_zp_m_other");
+    g_cdd_last_alloc_err = makedir("other_inc");
+    ASSERT_EQ(CDD_C_SUCCESS,
+              write_to_file("test_zp_m/h.h", "typedef int mh_t;\n"));
+    ASSERT_EQ(CDD_C_SUCCESS,
+              write_to_file(
+                  "test_zp_m/u.c",
+                  "  #  define X_M 1\n"
+                  "#include_next <limits.h>\n"
+                  "#include <stdio.h>\n"
+                  "#include \"\"\n"
+                  "#include \"unterm_nl\n"
+                  "#include \"win_sep.h\"\n"
+                  "  #  include \"h.h\"\n"
+                  "/* trailing comment no newline */ #include \"unterm_eof"));
+    /* With -o (no --out-dir, hits !opts->out_dir) */
+    margs[0] = cdd_test_mut_str("--passes=none");
+    margs[1] = cdd_test_mut_str("--transform-local-includes");
+    margs[2] = cdd_test_mut_str("-o");
+    margs[3] = cdd_test_mut_str("test_zp_mo_single.c");
+    margs[4] = cdd_test_mut_str("test_zp_m/u.c");
+    ASSERT_EQ(CDD_C_SUCCESS, cli_cst_transform_pipeline_main(5, margs));
+    remove("test_zp_mo_single.c");
+
+    /* Without --root-dir (hits !opts->root_dir) */
+    margs[2] = cdd_test_mut_str("--out-dir=test_zp_mo");
+    margs[3] = cdd_test_mut_str("test_zp_m/u.c");
+    ASSERT_EQ(CDD_C_SUCCESS, cli_cst_transform_pipeline_main(4, margs));
+
+    /* With -Itest_zp_m_other (prefix match without '/' or '\\') and -Iother_inc
+     */
+    margs[3] = cdd_test_mut_str("--root-dir=test_zp_m");
+    margs[4] = cdd_test_mut_str("-Itest_zp_m_other");
+    margs[5] = cdd_test_mut_str("-Iother_inc");
+    margs[6] = cdd_test_mut_str("test_zp_m/u.c");
+    ASSERT_EQ(CDD_C_SUCCESS, cli_cst_transform_pipeline_main(7, margs));
+
+    /* Backslash candidate separator branch + tab/quote/EOF `#include` forms */
+    {
+      char long_inc[320];
+      size_t li_k;
+      memcpy(long_inc, "#include \"", 10);
+      for (li_k = 0; li_k < 270; li_k++)
+        long_inc[10 + li_k] = 'a';
+      memcpy(long_inc + 280, ".h\"\n", 5);
+      ASSERT_EQ(CDD_C_SUCCESS, write_to_file("test_zp_m/long.c", long_inc));
+      margs[4] = cdd_test_mut_str("-Itest_zp_m\\sub");
+      margs[6] = cdd_test_mut_str("test_zp_m/long.c");
+      ASSERT_EQ(CDD_C_SUCCESS, cli_cst_transform_pipeline_main(7, margs));
+      remove("test_zp_mo/long.c");
+      remove("test_zp_m/long.c");
+
+      ASSERT_EQ(CDD_C_SUCCESS, write_to_file("test_zp_m/inc_edges.c",
+                                             "\t#\tinclude\t\"h.h\"\n"
+                                             "#include\"h.h\"\n"
+                                             "int ie_x;\n"
+                                             "#include \"unterm_eof"));
+      margs[3] = cdd_test_mut_str("--root-dir=test_zp_m\\");
+      margs[6] = cdd_test_mut_str("test_zp_m/inc_edges.c");
+      ASSERT_EQ(CDD_C_SUCCESS, cli_cst_transform_pipeline_main(7, margs));
+      margs[3] = cdd_test_mut_str("--root-dir=test_zp_m");
+      remove("test_zp_mo/inc_edges.c");
+      remove("test_zp_m/inc_edges.c");
+    }
+
+    margs[4] = cdd_test_mut_str("test_zp_m/u.c");
+    for (k = 1; k <= 50; k++) {
+      cdd_c_error_t rc;
+      g_cdd_alloc_fail = k;
+      rc = cli_cst_transform_pipeline_main(5, margs);
+      g_cdd_alloc_fail = 0;
+      if (rc == CDD_C_SUCCESS)
+        break;
+    }
+    remove("test_zp_mo/test_zp_m/u.c");
+    remove("test_zp_mo/h.h");
+    remove("test_zp_mo/u.c");
+    remove("test_zp_m/h.h");
+    remove("test_zp_m/u.c");
+#ifdef _WIN32
+    _rmdir("test_zp_mo/test_zp_m");
+    _rmdir("test_zp_mo");
+    _rmdir("test_zp_m");
+    _rmdir("test_zp_m_other");
+    _rmdir("other_inc");
+#else
+    rmdir("test_zp_mo/test_zp_m");
+    rmdir("test_zp_mo");
+    rmdir("test_zp_m");
+    rmdir("test_zp_m_other");
+    rmdir("other_inc");
+#endif
+  }
+#endif
+  PASS();
+}
+
+/**
+ * @brief Verifies `--transform-local-includes` propagates parent TU `#include`
+ * and `#define` macro context into mid-file included `.c` / `.inc` template
+ * sources (e.g. `xatonum_template.c` and nested `unxz/xz_dec_stream.c`).
+ *
+ * @return Greatest test result.
+ */
+TEST test_cli_cst_transform_local_c_template_includes(void) {
+  char *args[8];
+  char *tmpl_out = NULL;
+  char *xz_out = NULL;
+  size_t out_sz = 0;
+
+  g_cdd_last_alloc_err = makedir("test_tmpl_root");
+  g_cdd_last_alloc_err = makedir("test_tmpl_root/inc");
+  g_cdd_last_alloc_err = makedir("test_tmpl_root/unxz");
+
+  ASSERT_EQ(CDD_C_SUCCESS,
+            write_to_file("test_tmpl_root/inc/libbb.h",
+                          "#define bb_isspace(a) ({ unsigned char _c = (a) - "
+                          "9; _c == 23 || _c <= 4; })\n"));
+  ASSERT_EQ(CDD_C_SUCCESS,
+            write_to_file("test_tmpl_root/unxz/xz_private.h",
+                          "#define get_le32(p) ({ const unsigned char *_b = "
+                          "(const unsigned char *)(p); (unsigned)_b[0]; })\n"));
+  ASSERT_EQ(CDD_C_SUCCESS,
+            write_to_file("test_tmpl_root/xatonum_template.c",
+                          "int parse_num(int c) { return bb_isspace(c); }\n"
+                          "#include \"unxz/xz_dec_stream.c\"\n"));
+  ASSERT_EQ(
+      CDD_C_SUCCESS,
+      write_to_file("test_tmpl_root/unxz/xz_dec_stream.c",
+                    "unsigned rd32(const void *p, int c) { return get_le32(p) "
+                    "+ (unsigned)bb_isspace(c); }\n"
+                    "#include \"tail.inc\"\n"
+                    "#include \"noext_hdr\"\n"));
+  ASSERT_EQ(CDD_C_SUCCESS,
+            write_to_file("test_tmpl_root/unxz/tail.inc",
+                          "int inc_fn(int c) { return bb_isspace(c); }\n"));
+  ASSERT_EQ(CDD_C_SUCCESS,
+            write_to_file("test_tmpl_root/unxz/noext_hdr", "int noext_v;\n"));
+  ASSERT_EQ(CDD_C_SUCCESS, write_to_file("test_tmpl_root/xatonum.c",
+                                         "#include \"libbb.h\"\n"
+                                         "#include \"unxz/xz_private.h\"\n"
+                                         "#include \"xatonum_template.c\"\n"));
+
+  args[0] = cdd_test_mut_str("--target-msvc=legacy");
+  args[1] = cdd_test_mut_str("--with-auto-win-msvc");
+  args[2] = cdd_test_mut_str("--transform-local-includes");
+  args[3] = cdd_test_mut_str("--root-dir=test_tmpl_root");
+  args[4] = cdd_test_mut_str("--out-dir=test_tmpl_out");
+  args[5] = cdd_test_mut_str("-Itest_tmpl_root/inc");
+  args[6] = cdd_test_mut_str("test_tmpl_root/xatonum.c");
+  ASSERT_EQ(CDD_C_SUCCESS, cli_cst_transform_pipeline_main(7, args));
+
+  ASSERT_EQ(CDD_C_SUCCESS, read_to_file("test_tmpl_out/xatonum_template.c",
+                                        "rb", &tmpl_out, &out_sz));
+  ASSERT(tmpl_out != NULL);
+  ASSERT(strstr(tmpl_out, "bb_isspace(") == NULL);
+  ASSERT(strstr(tmpl_out, "({") == NULL);
+  C_CDD_FREE(tmpl_out);
+
+  ASSERT_EQ(CDD_C_SUCCESS, read_to_file("test_tmpl_out/unxz/xz_dec_stream.c",
+                                        "rb", &xz_out, &out_sz));
+  ASSERT(xz_out != NULL);
+  ASSERT(strstr(xz_out, "get_le32(") == NULL);
+  ASSERT(strstr(xz_out, "bb_isspace(") == NULL);
+  ASSERT(strstr(xz_out, "({") == NULL);
+  C_CDD_FREE(xz_out);
+
+  /* Exercise `with_auto_win_msvc` pipeline without `CDD_PASS_MACROS` */
+  {
+    cdd_cst_tree_t *pt = NULL;
+    cdd_transform_config_t pcfg;
+    memset(&pcfg, 0, sizeof(pcfg));
+    pcfg.with_auto_win_msvc = CDD_AWM_FLAG_ACTIVE;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str("int x;\n"), &pt));
+    ASSERT_EQ(
+        CDD_C_SUCCESS,
+        cdd_transform_pipeline(pt, CDD_PASS_GNU | CDD_PASS_C_LOWERING, &pcfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(pt));
+  }
+
+#ifdef CDD_BUILD_TESTS
+  {
+    int k;
+    char *mini_args[5];
+    for (k = 1; k <= 30; k++) {
+      cdd_cst_tree_t *rt = NULL;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str("int x;\n"), &rt));
+      g_cdd_alloc_fail = k;
+      g_cdd_last_alloc_err =
+          cdd_transform_pipeline(rt, CDD_PASS_MACROS | CDD_PASS_GNU, NULL);
+      g_cdd_alloc_fail = 0;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(rt));
+    }
+    ASSERT_EQ(CDD_C_SUCCESS,
+              write_to_file("test_tmpl_root/mini_t.c", "int mt_x;\n"));
+    ASSERT_EQ(CDD_C_SUCCESS, write_to_file("test_tmpl_root/mini_p.c",
+                                           "#include \"mini_t.c\"\n"));
+    mini_args[0] = cdd_test_mut_str("--passes=macros");
+    mini_args[1] = cdd_test_mut_str("--transform-local-includes");
+    mini_args[2] = cdd_test_mut_str("--root-dir=test_tmpl_root");
+    mini_args[3] = cdd_test_mut_str("--out-dir=test_tmpl_out");
+    mini_args[4] = cdd_test_mut_str("test_tmpl_root/mini_p.c");
+    for (k = 1; k <= 80; k++) {
+      cdd_c_error_t orc;
+      g_cdd_alloc_fail = k;
+      orc = cli_cst_transform_pipeline_main(5, mini_args);
+      g_cdd_alloc_fail = 0;
+      if (orc == CDD_C_SUCCESS)
+        break;
+    }
+    remove("test_tmpl_out/mini_t.c");
+    remove("test_tmpl_out/mini_p.c");
+    remove("test_tmpl_root/mini_t.c");
+    remove("test_tmpl_root/mini_p.c");
+  }
+#endif
+
+  remove("test_tmpl_out/unxz/tail.inc");
+  remove("test_tmpl_out/unxz/noext_hdr");
+  remove("test_tmpl_root/unxz/tail.inc");
+  remove("test_tmpl_root/unxz/noext_hdr");
+
+  remove("test_tmpl_out/inc/libbb.h");
+  remove("test_tmpl_out/unxz/xz_private.h");
+  remove("test_tmpl_out/unxz/xz_dec_stream.c");
+  remove("test_tmpl_out/xatonum_template.c");
+  remove("test_tmpl_out/xatonum.c");
+  remove("test_tmpl_root/inc/libbb.h");
+  remove("test_tmpl_root/unxz/xz_private.h");
+  remove("test_tmpl_root/unxz/xz_dec_stream.c");
+  remove("test_tmpl_root/xatonum_template.c");
+  remove("test_tmpl_root/xatonum.c");
+#ifdef _WIN32
+  _rmdir("test_tmpl_out/inc");
+  _rmdir("test_tmpl_out/unxz");
+  _rmdir("test_tmpl_out");
+  _rmdir("test_tmpl_root/inc");
+  _rmdir("test_tmpl_root/unxz");
+  _rmdir("test_tmpl_root");
+#else
+  rmdir("test_tmpl_out/inc");
+  rmdir("test_tmpl_out/unxz");
+  rmdir("test_tmpl_out");
+  rmdir("test_tmpl_root/inc");
+  rmdir("test_tmpl_root/unxz");
+  rmdir("test_tmpl_root");
+#endif
+  PASS();
+}
+
+/**
+ * @brief Verifies C++ source/header detection (`is_cxx_filepath`) and
+ * `cdd_transform_cxx_pipeline` across `.cc`, `.cpp`, `.cxx`, `.hh`, `.hpp`,
+ * and `.hxx` extensions including OOM and step-fail paths.
+ *
+ * @return Greatest test result.
+ */
+TEST test_cli_cst_cxx_pipeline_and_extensions(void) {
+  static const char *const k_exts[] = {".cc", ".cpp", ".cxx",
+                                       ".hh", ".hpp", ".hxx"};
+  static const char k_cxx_src[] =
+      "struct Writer { int (*write)(int); void nop() const override {} };\n"
+      "int lex_ch(int c, struct Writer *w) {\n"
+      "  switch (c) {\n"
+      "    case 'a' ... 'c': return w->write(c);\n"
+      "    default: return 0;\n"
+      "  }\n"
+      "}\n";
+  size_t ei;
+  char *args[6];
+
+  g_cdd_last_alloc_err = makedir("test_cxx_in");
+  for (ei = 0; ei < sizeof(k_exts) / sizeof(k_exts[0]); ei++) {
+    char in_p[64];
+    char out_p[64];
+    char *emitted = NULL;
+    size_t esz = 0;
+    CDD_SNPRINTF(in_p, sizeof(in_p), "test_cxx_in/unit%s", k_exts[ei]);
+    CDD_SNPRINTF(out_p, sizeof(out_p), "test_cxx_out/unit%s", k_exts[ei]);
+    ASSERT_EQ(CDD_C_SUCCESS, write_to_file(in_p, k_cxx_src));
+    args[0] = cdd_test_mut_str("--passes=gnu,msvc_port");
+    args[1] = cdd_test_mut_str("--with-auto-win-msvc");
+    args[2] = cdd_test_mut_str("--bsd-compat");
+    args[3] = cdd_test_mut_str("--root-dir=test_cxx_in");
+    args[4] = cdd_test_mut_str("--out-dir=test_cxx_out");
+    args[5] = in_p;
+    ASSERT_EQ(CDD_C_SUCCESS, cli_cst_transform_pipeline_main(6, args));
+    ASSERT_EQ(CDD_C_SUCCESS, read_to_file(out_p, "rb", &emitted, &esz));
+    ASSERT(emitted != NULL);
+    ASSERT(strstr(emitted, "case 'b':") != NULL);
+    ASSERT(strstr(emitted, "(w->write)(c)") != NULL);
+    ASSERT(strstr(emitted, "override") != NULL);
+    C_CDD_FREE(emitted);
+    remove(out_p);
+  }
+
+  /* Cover pass combinations: msvc_port-only, gnu-only, none */
+  args[0] = cdd_test_mut_str("--passes=msvc_port");
+  args[5] = cdd_test_mut_str("test_cxx_in/unit.cc");
+  ASSERT_EQ(CDD_C_SUCCESS, cli_cst_transform_pipeline_main(6, args));
+  remove("test_cxx_out/unit.cc");
+
+  args[0] = cdd_test_mut_str("--passes=gnu");
+  ASSERT_EQ(CDD_C_SUCCESS, cli_cst_transform_pipeline_main(6, args));
+  remove("test_cxx_out/unit.cc");
+
+  args[0] = cdd_test_mut_str("--passes=none");
+  ASSERT_EQ(CDD_C_SUCCESS, cli_cst_transform_pipeline_main(6, args));
+  remove("test_cxx_out/unit.cc");
+
+#ifdef CDD_BUILD_TESTS
+  {
+    int fk;
+    args[0] = cdd_test_mut_str("--passes=gnu,msvc_port");
+    for (fk = 1; fk <= 150; fk++) {
+      cdd_c_error_t rc_f;
+      g_cdd_alloc_fail = fk;
+      rc_f = cli_cst_transform_pipeline_main(6, args);
+      g_cdd_alloc_fail = 0;
+      if (rc_f == CDD_C_SUCCESS)
+        break;
+    }
+    remove("test_cxx_out/unit.cc");
+    for (fk = 1; fk <= 220; fk++) {
+      cdd_c_error_t rc_f;
+      g_cdd_step_fail = fk;
+      rc_f = cli_cst_transform_pipeline_main(6, args);
+      g_cdd_step_fail = 0;
+      if (rc_f == CDD_C_SUCCESS)
+        break;
+    }
+    remove("test_cxx_out/unit.cc");
+  }
+#endif
+
+  for (ei = 0; ei < sizeof(k_exts) / sizeof(k_exts[0]); ei++) {
+    char in_p[64];
+    CDD_SNPRINTF(in_p, sizeof(in_p), "test_cxx_in/unit%s", k_exts[ei]);
+    remove(in_p);
+  }
+#ifdef _WIN32
+  _rmdir("test_cxx_out/test_cxx_in");
+  _rmdir("test_cxx_out");
+  _rmdir("test_cxx_in");
+#else
+  rmdir("test_cxx_out/test_cxx_in");
+  rmdir("test_cxx_out");
+  rmdir("test_cxx_in");
+#endif
+  PASS();
+}
+
+/**
  * @brief CLI CST router test suite.
  */
 SUITE(cli_cst_suite) {
@@ -958,6 +1726,10 @@ SUITE(cli_cst_suite) {
   RUN_TEST(test_cli_cst_process_errors);
   RUN_TEST(test_cli_cst_pipeline_api);
   RUN_TEST(test_cli_cst_out_of_tree_and_dispatch);
+  RUN_TEST(test_cli_cst_zero_patch_porting_pipeline);
+  RUN_TEST(test_cli_cst_zero_patch_micro_faults);
+  RUN_TEST(test_cli_cst_transform_local_c_template_includes);
+  RUN_TEST(test_cli_cst_cxx_pipeline_and_extensions);
 }
 
 #ifdef __cplusplus

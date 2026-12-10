@@ -15,7 +15,9 @@ extern "C" {
 #include <greatest.h>
 #include <string.h>
 #include <stdlib.h>
+#include "classes/parse/cdd_cst_mutate.h"
 #include "classes/parse/cdd_cst_parser.h"
+#include "classes/parse/cdd_cst_query.h"
 #include "classes/parse/cdd_lexer.h"
 #include "classes/emit/cdd_cst_emit.h"
 /* clang-format on */
@@ -888,7 +890,9 @@ TEST test_cdd_cst_parser_exhaustive_coverage(void) {
       "(}",
       "class C { enum { A, B }; };",
       "class C { C()",
-      "class C { C() noexcept(true"};
+      "class C { C() noexcept(true",
+      "#ifdef C\nextern \"C\" {\n#endif\nint x;\n#ifdef C\n}\n#endif\n",
+      "#ifdef FOO\n{ { }\n#endif\n"};
   size_t i;
   cdd_cst_tree_t *tree = NULL;
 
@@ -962,6 +966,461 @@ TEST test_cdd_cst_parser_exhaustive_coverage(void) {
 }
 
 /**
+ * @brief Covers nested `#ifdef` and `#else` brace-balance lookahead branches
+ * inside `parse_declaration_or_statement_internal`.
+ *
+ * @return Greatest test result.
+ */
+TEST test_cdd_cst_preproc_nested_brace_lookahead(void) {
+  static const char k_nested[] = "#ifdef OUTER\n"
+                                 "{\n"
+                                 "#ifndef INNER\n"
+                                 "  int a = 1;\n"
+                                 "#endif\n"
+                                 "}\n"
+                                 "#endif\n"
+                                 "#ifdef ELIF_UNBAL\n"
+                                 "{\n"
+                                 "#elif OTHER_BR\n"
+                                 "}\n"
+                                 "#endif\n"
+                                 "#ifdef CLOSE_IN_PP\n"
+                                 "{\n"
+                                 "#ifdef SUB_PP\n"
+                                 "}\n"
+                                 "#endif\n"
+                                 "#endif\n"
+                                 "#ifdef UNBAL\n"
+                                 "{\n"
+                                 "#else\n"
+                                 "{\n"
+                                 "#endif\n"
+                                 "  int b = 2;\n"
+                                 "#ifdef UNBAL\n"
+                                 "}\n"
+                                 "#endif\n";
+  static const char k_split_hdr[] = "void split_fn(int c) {\n"
+                                    "#ifdef A\n"
+                                    "  if (c) {\n"
+                                    "#elif B\n"
+                                    "  while (c) {\n"
+                                    "#else\n"
+                                    "  {\n"
+                                    "#endif\n"
+                                    "    int shared_tail = 1;\n"
+                                    "    (void)shared_tail;\n"
+                                    "  }\n"
+                                    "#ifdef OUTER_P\n"
+                                    "  {\n"
+                                    "#ifdef INNER_P\n"
+                                    "    {\n"
+                                    "#else\n"
+                                    "    {\n"
+                                    "#endif\n"
+                                    "  }\n"
+                                    "#endif\n"
+                                    "#ifdef unbalanced_min\n"
+                                    "  int no_br = 0;\n"
+                                    "#elif has_br\n"
+                                    "  {\n"
+                                    "#else\n"
+                                    "  {\n"
+                                    "#endif\n"
+                                    "#ifdef drop_min\n"
+                                    "  {\n"
+                                    "#elif zero_br\n"
+                                    "  int z = 0;\n"
+                                    "#else\n"
+                                    "  {\n"
+                                    "#endif\n"
+                                    "}\n";
+  static const char k_eof_unclosed[] = "#ifdef UNCLOSED_EOF\n{\nint x = 1;\n";
+  static const char k_sem_edges[] = "struct SemRecEdges {\n"
+                                    "  ;\n"
+                                    "  int;\n"
+                                    "  struct FwdInnerTag;\n"
+                                    "  union { int a; double number; } u;\n"
+                                    "  union { int b; };\n"
+                                    "  union { int c; } union { int d; } u2;\n"
+                                    "  union { int e; } int f;\n"
+                                    "  union { int g; }\n"
+                                    "};\n"
+                                    "struct SemBareEnd { int };\n";
+  cdd_cst_tree_t *tree = NULL;
+  cdd_cst_scope_env_t *env = NULL;
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_nested), &tree));
+  ASSERT(tree != NULL);
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+
+  tree = NULL;
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_split_hdr), &tree));
+  ASSERT(tree != NULL);
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+#ifdef CDD_BUILD_TESTS
+  {
+    int psf;
+    for (psf = 1; psf <= 80; psf++) {
+      cdd_c_error_t prc;
+      tree = NULL;
+      g_cdd_step_fail = psf;
+      prc = cdd_cst_parse(az_span_create_from_str(k_split_hdr), &tree);
+      g_cdd_step_fail = 0;
+      if (tree)
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      if (prc == CDD_C_SUCCESS)
+        break;
+    }
+  }
+#endif
+
+  tree = NULL;
+  (void)cdd_cst_parse(az_span_create_from_str(k_eof_unclosed), &tree);
+  if (tree)
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+
+  tree = NULL;
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_sem_edges), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_build_semantic_info(tree, &env));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_scope_env_free(env));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  PASS();
+}
+
+/**
+ * @brief Verifies CST parser fixes for bitwise `~` in `enum`, statement macros
+ * without `;` before `}`, operator macro arguments, split `#ifdef` braces,
+ * `;;` normalization inside `struct`/`union`, `extern "C++"` blocks, and
+ * preprocessor-newline splicing.
+ *
+ * @return Greatest test result.
+ */
+TEST test_cdd_cst_parser_reproducers_and_splice_newline(void) {
+  static const char *const k_repros[] = {
+      "enum { A = ~0x40, B = ~1 };\n",
+      "#define BRET(b) do_push(b); return 1;\n"
+      "static int bit_bnot(int x) { BRET(~x) }\n"
+      "static int bit_bswap(int x) { x = x >> 8; BRET(x) }\n",
+      "int f(int a, int b) { if (timespeccmp(&a, &b, !=)) return 1; "
+      "return ~0x40; }\n",
+      "void g1(void) {\n#ifdef __FreeBSD__\n{\n#endif\nint x = 1;\n"
+      "#ifdef __FreeBSD__\n}\n#endif\n}\n",
+      "void g2(int a) {\nif (a)\n#ifdef __FreeBSD__\n{\n#endif\nint x = 1;\n"
+      "#ifdef __FreeBSD__\n}\n#endif\n}\n",
+      "void g3(int a) {\nif (a) {\nint x = 1;\n#ifdef __FreeBSD__\n}\n"
+      "#else\n}\n#endif\n}\n",
+      "void g4(int a) {\nif (a)\n#ifndef __FreeBSD__\n{\n#endif\nint x = 1;\n"
+      "#endif\n{\nx = 2;\n}\n}\n",
+      "void g4b(int a) {\nif (a)\n#endif\n{\nint x = 1;\n}\n}\n"
+      "#ifdef OUTER\n{\n#ifdef INNER\n{\n#else\nint x;\n#endif\n}\n#endif\n"
+      "#ifdef OUTER2\n{\n#ifdef INNER2\nint y;\n#else\nint x;\n#endif\n}\n"
+      "#endif\n"
+      "template struct TS {};\nnamespace ns2;\n",
+      "void g5(void) { {\n#ifdef A\n{\n#else\nint x;\n#endif\n}\n"
+      "{\n#ifdef A\nint y;\n#else\n}\n#endif\n#ifdef A\n#ifndef B\nint z;\n"
+      "#endif\n#endif\n} }\n",
+      "extern \"C++\" { template <typename T> struct K : B<K<T>> { ~K() {} }; "
+      "}\nextern \"C++\" void cpp_single(int);\nextern \"C89\" int ec89;\n"
+      "void wrap_ecpp(void) { extern \"C++\" int no_semi }\n",
+      "class CNoSemi { CNoSemi(); ~CNoSemi() };\n"
+      "int operator = 1;\nstruct operator { int x; };\n"
+      "operator { }\nvoid op_rb2(void) { operator }\n"
+      "void op_rbrace(int operator) { BRET(operator) }\n"
+      "void tilde_edges(int x) { ~0x40; ~x; }\n"};
+  static const char k_dbl_semi[] =
+      "struct S { int x;; };\n"
+      "union U { int y;;; };\n"
+      "struct __attribute__((packed)) SAttr { int a;; };\n"
+      "struct __declspec(align(8)) SDecl { int b;; };\n"
+      "struct SIf {\n#ifdef FOO\n int c;;\n#else\n;\n#pragma pack()\n;\n@\n"
+      "#endif\n};\n";
+  size_t ri;
+  cdd_cst_tree_t *tree = NULL;
+  char *out = NULL;
+
+  for (ri = 0; ri < sizeof(k_repros) / sizeof(k_repros[0]); ri++) {
+    tree = NULL;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(k_repros[ri]), &tree));
+    ASSERT(tree != NULL);
+    if (ri == 0 && tree->root->num_children > 0) {
+      cdd_cst_query_result_t dtors;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_find_nodes_by_type(
+                                   tree->root, CDD_CST_DESTRUCTOR, &dtors));
+      ASSERT_EQ(0u, dtors.size);
+      free(dtors.nodes);
+    }
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  }
+
+  /* Edge snippets: trailing `~`, `operator`, `extern`, `template`, `namespace`
+   */
+  {
+    static const char *const k_tail_edges[] = {
+        "~",        "operator",    "){}", "extern", "extern \"C++\"",
+        "template", "namespace ns"};
+    ASSERT_EQ(CDD_C_ERROR_INVALID_ARGUMENT, cdd_cst_reparse_in_place(NULL));
+    for (ri = 0; ri < sizeof(k_tail_edges) / sizeof(k_tail_edges[0]); ri++) {
+      tree = NULL;
+      (void)cdd_cst_parse(az_span_create_from_str(k_tail_edges[ri]), &tree);
+      if (tree)
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    }
+  }
+
+  /* Double semicolon `;;` stripped inside struct/union blocks */
+  tree = NULL;
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_dbl_semi), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+  ASSERT(strstr(out, ";;") == NULL);
+  ASSERT(strstr(out, "struct S { int x; };") != NULL);
+  ASSERT(strstr(out, "union U { int y; };") != NULL);
+  free(out);
+  out = NULL;
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+
+  /* Direct unit & fault-injection coverage of
+   * `cst_ensure_newline_after_preproc`
+   */
+  {
+    cdd_cst_tree_t *mt = NULL;
+    cdd_cst_node_t *empty_n = NULL;
+    cdd_token_t *pp_t = NULL;
+    cdd_token_t *id_t = NULL;
+    cdd_cst_child_t c_prev;
+    cdd_cst_child_t c_cur;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str("#endif\nx;\n"), &mt));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_alloc_node(CDD_CST_UNKNOWN, &empty_n));
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_create_token(mt, CDD_TOKEN_OTHER, "#undef Z", &pp_t));
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_create_token(mt, CDD_TOKEN_IDENTIFIER, "stmt", &id_t));
+
+    /* Empty prev node -> !prev_tok */
+    c_prev.kind = CDD_CST_CHILD_NODE;
+    c_prev.val.node = empty_n;
+    c_cur.kind = CDD_CST_CHILD_TOKEN;
+    c_cur.val.token = id_t;
+    ASSERT_EQ(CDD_C_SUCCESS, cst_ensure_newline_after_preproc(&c_prev, &c_cur));
+
+    /* Preproc token prev -> empty cur node (!cur_tok) */
+    c_prev.kind = CDD_CST_CHILD_TOKEN;
+    c_prev.val.token = pp_t;
+    c_cur.kind = CDD_CST_CHILD_NODE;
+    c_cur.val.node = empty_n;
+    ASSERT_EQ(CDD_C_SUCCESS, cst_ensure_newline_after_preproc(&c_prev, &c_cur));
+
+    /* Preproc token prev -> token cur (inserts TRIVIA_NEWLINE, 2nd call no-op)
+     */
+    c_cur.kind = CDD_CST_CHILD_TOKEN;
+    c_cur.val.token = id_t;
+    pp_t->length = 0;
+    ASSERT_EQ(CDD_C_SUCCESS, cst_ensure_newline_after_preproc(&c_prev, &c_cur));
+    pp_t->length = 8;
+    ASSERT_EQ(CDD_C_SUCCESS, cst_ensure_newline_after_preproc(&c_prev, &c_cur));
+    ASSERT(id_t->leading_trivia != NULL &&
+           id_t->leading_trivia->kind == TRIVIA_NEWLINE);
+    ASSERT_EQ(CDD_C_SUCCESS, cst_ensure_newline_after_preproc(&c_prev, &c_cur));
+
+    /* Zero-insert splice + low-address token splice + recursive clone_tree */
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_splice_children(mt, &mt->root, 1, 0, NULL, 0));
+    {
+      cdd_token_t pair[2];
+      cdd_token_list_t fake_bt;
+      cdd_token_list_t *orig_bt = mt->base_tokens;
+      cdd_cst_node_t *orig_root = mt->root;
+      cdd_cst_node_t *tmp_box = NULL;
+      cdd_cst_node_t *cloned = NULL;
+      memset(pair, 0, sizeof(pair));
+      memset(&fake_bt, 0, sizeof(fake_bt));
+      fake_bt.tokens = &pair[1];
+      fake_bt.size = 1;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_alloc_node(CDD_CST_UNKNOWN, &tmp_box));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_append_child_token(tmp_box, &pair[0]));
+      mt->base_tokens = &fake_bt;
+      mt->root = tmp_box;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_splice_children(mt, &mt->root, 0, 1, NULL, 0));
+      tmp_box = mt->root;
+      mt->root = orig_root;
+      mt->base_tokens = orig_bt;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_free_node(tmp_box));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_clone_tree(mt, mt->root, &cloned));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_node_free(cloned));
+    }
+
+#ifdef CDD_BUILD_TESTS
+    {
+      int fi;
+      cdd_cst_node_t *ins_parent = NULL;
+      cdd_cst_node_t *ins_child = NULL;
+      cdd_token_t *ins_tok = NULL;
+      c_prev.kind = CDD_CST_CHILD_NODE;
+      c_prev.val.node = empty_n;
+      g_cdd_step_fail = 1;
+      ASSERT_NEQ(CDD_C_SUCCESS,
+                 cst_ensure_newline_after_preproc(&c_prev, &c_cur));
+      g_cdd_step_fail = 0;
+
+      c_prev.kind = CDD_CST_CHILD_TOKEN;
+      c_prev.val.token = pp_t;
+      c_cur.kind = CDD_CST_CHILD_NODE;
+      c_cur.val.node = empty_n;
+      g_cdd_step_fail = 1;
+      ASSERT_NEQ(CDD_C_SUCCESS,
+                 cst_ensure_newline_after_preproc(&c_prev, &c_cur));
+      g_cdd_step_fail = 0;
+
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_alloc_node(CDD_CST_UNKNOWN, &ins_parent));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_append_child_token(ins_parent, pp_t));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_alloc_node(CDD_CST_UNKNOWN, &ins_child));
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_create_token(mt, CDD_TOKEN_IDENTIFIER, "z", &ins_tok));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_append_child_token(ins_child, ins_tok));
+      g_cdd_alloc_fail = 1;
+      ASSERT_EQ(CDD_C_ERROR_MEMORY,
+                cdd_cst_insert_child_node_at(ins_parent, 1, ins_child));
+      g_cdd_alloc_fail = 2;
+      ASSERT_EQ(CDD_C_ERROR_MEMORY,
+                cdd_cst_insert_child_node_at(ins_parent, 1, ins_child));
+      g_cdd_alloc_fail = 0;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_node_free(ins_parent));
+
+      for (fi = 1; fi <= 25; fi++) {
+        cdd_cst_node_t *cl = NULL;
+        cdd_c_error_t crc;
+        g_cdd_alloc_fail = fi;
+        crc = cdd_cst_clone_tree(mt, mt->root, &cl);
+        g_cdd_alloc_fail = 0;
+        if (cl)
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_node_free(cl));
+        if (crc == CDD_C_SUCCESS)
+          break;
+      }
+    }
+#endif
+
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_free_node(empty_n));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(mt));
+  }
+
+  /* Cover '#' OTHER preproc newline check, TRIVIA_NEWLINE, empty token, and
+     non-'#' OTHER token inside statement block */
+  {
+    cdd_cst_tree_t *mt = NULL;
+    cdd_cst_node_t *par = NULL;
+    cdd_cst_node_t *par2 = NULL;
+    cdd_cst_node_t *ins_nl = NULL;
+    cdd_cst_node_t *ins_ws = NULL;
+    cdd_cst_node_t *ins_at = NULL;
+    cdd_cst_node_t *ins_empty = NULL;
+    cdd_token_t *hash_tok = NULL;
+    cdd_token_t *at_tok = NULL;
+    cdd_token_t *nl_tok = NULL;
+    cdd_token_t *ws_tok = NULL;
+    cdd_token_t *at_ch_tok = NULL;
+    cdd_token_t *empty_tok = NULL;
+    cdd_trivia_t *nl_triv = NULL;
+    cdd_trivia_t *ws_triv = NULL;
+
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(
+                                "void f(void) { x @ y; a\n#undef F\n+ 1; }\n"),
+                            &mt));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_alloc_node(CDD_CST_BLOCK, &par));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_create_token(mt, CDD_TOKEN_OTHER,
+                                                  "#pragma x", &hash_tok));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_append_child_token(par, hash_tok));
+
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_alloc_node(CDD_CST_UNKNOWN, &ins_nl));
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_create_token(mt, CDD_TOKEN_IDENTIFIER, "a", &nl_tok));
+    nl_triv = (cdd_trivia_t *)calloc(1, sizeof(cdd_trivia_t));
+    ASSERT(nl_triv != NULL);
+    nl_triv->kind = TRIVIA_NEWLINE;
+    nl_triv->start = (const uint8_t *)"\n";
+    nl_triv->length = 1;
+    nl_tok->leading_trivia = nl_triv;
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_append_child_token(ins_nl, nl_tok));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_insert_child_node_at(par, 1, ins_nl));
+
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_alloc_node(CDD_CST_UNKNOWN, &ins_ws));
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_create_token(mt, CDD_TOKEN_IDENTIFIER, "b", &ws_tok));
+    ws_triv = (cdd_trivia_t *)calloc(1, sizeof(cdd_trivia_t));
+    ASSERT(ws_triv != NULL);
+    ws_triv->kind = TRIVIA_WHITESPACE;
+    ws_triv->start = (const uint8_t *)" ";
+    ws_triv->length = 1;
+    ws_tok->leading_trivia = ws_triv;
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_append_child_token(ins_ws, ws_tok));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_insert_child_node_at(par, 1, ins_ws));
+
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_alloc_node(CDD_CST_UNKNOWN, &ins_empty));
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_create_token(mt, CDD_TOKEN_OTHER, "", &empty_tok));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_append_child_token(ins_empty, empty_tok));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_insert_child_node_at(par, 1, ins_empty));
+
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_alloc_node(CDD_CST_BLOCK, &par2));
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_create_token(mt, CDD_TOKEN_OTHER, "@", &at_tok));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_append_child_token(par2, at_tok));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_alloc_node(CDD_CST_UNKNOWN, &ins_at));
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_create_token(mt, CDD_TOKEN_IDENTIFIER, "c", &at_ch_tok));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_append_child_token(ins_at, at_ch_tok));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_insert_child_node_at(par2, 1, ins_at));
+
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_append_child_node(mt->root, par));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_append_child_node(mt->root, par2));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(mt));
+  }
+
+#ifdef CDD_BUILD_TESTS
+  {
+    int sf;
+    static const char k_fault_src[] =
+        "namespace ns { int n; }\n"
+        "struct __attribute__((packed)) S { int x;; };\n"
+        "extern \"C++\" { int a; }\n"
+        "extern \"C++\" int b;\n"
+        "void g(int c) { if (c) { int x = 1;\n#ifdef A\n}\n#else\n}\n#endif\n"
+        "} }\n";
+    for (sf = 1; sf <= 120; sf++) {
+      cdd_c_error_t prc;
+      tree = NULL;
+      g_cdd_step_fail = sf;
+      prc = cdd_cst_parse(az_span_create_from_str(k_fault_src), &tree);
+      g_cdd_step_fail = 0;
+      if (tree)
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      if (prc == CDD_C_SUCCESS)
+        break;
+    }
+    for (sf = 1; sf <= 120; sf++) {
+      cdd_c_error_t prc;
+      tree = NULL;
+      g_cdd_alloc_fail = sf;
+      prc = cdd_cst_parse(az_span_create_from_str(k_fault_src), &tree);
+      g_cdd_alloc_fail = 0;
+      if (tree)
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      if (prc == CDD_C_SUCCESS)
+        break;
+    }
+  }
+#endif
+  PASS();
+}
+
+/**
  * @brief Executes the cdd_cst_suite test suite.
  */
 SUITE(cdd_cst_suite) {
@@ -980,6 +1439,8 @@ SUITE(cdd_cst_suite) {
   RUN_TEST(test_cdd_cst_cpp_namespace);
   RUN_TEST(test_cdd_cst_cpp_template);
   RUN_TEST(test_cdd_cst_cpp_inheritance);
+  RUN_TEST(test_cdd_cst_preproc_nested_brace_lookahead);
+  RUN_TEST(test_cdd_cst_parser_reproducers_and_splice_newline);
 }
 
 #ifdef __cplusplus

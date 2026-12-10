@@ -5967,7 +5967,8 @@ TEST test_ffi_ocaml5_and_c_hdr_100_percent_coverage(void) {
     nodes[idx].fields = &f_pool[136];
     nodes[idx++].fields_count = 8;
 
-    /* 34: Error-returning fn with 1 out: owned char ** */
+    /* 34: Error-returning fn with 1 out: owned char ** and 1 out: const char **
+     */
     f_pool[45].name = cdd_test_mut_str("out_owned_s");
     f_pool[45].type.kind = CDD_FFI_KIND_INT8;
     f_pool[45].type.pointer_depth = 2;
@@ -5977,6 +5978,13 @@ TEST test_ffi_ocaml5_and_c_hdr_100_percent_coverage(void) {
     nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_TYPEDEF_REF;
     nodes[idx].return_or_base_type.ref_name = cdd_test_mut_str("c_orm_error_t");
     nodes[idx].fields = &f_pool[45];
+    nodes[idx++].fields_count = 1;
+
+    nodes[idx].kind = CDD_FFI_NODE_FUNCTION;
+    nodes[idx].name = cdd_test_mut_str("fn_err_1_cstr");
+    nodes[idx].return_or_base_type.kind = CDD_FFI_KIND_TYPEDEF_REF;
+    nodes[idx].return_or_base_type.ref_name = cdd_test_mut_str("c_orm_error_t");
+    nodes[idx].fields = &f_pool[133];
     nodes[idx++].fields_count = 1;
 
     /* 35: Error-returning fn with >=2 outs: bytes pair + const char ** +

@@ -23,6 +23,7 @@ extern "C" {
 
 #ifdef _MSC_VER
 #ifndef strdup
+/** @brief MSVC POSIX strdup alias. */
 #define strdup _strdup
 #endif
 #endif
@@ -65,10 +66,15 @@ extern "C" {
 #endif
 
 #ifdef CDD_BUILD_TESTS
+/** @brief Fault-injection countdown for `gnu_alloc_node`. */
 extern C_CDD_EXPORT volatile int g_gnu_alloc_fail;
+/** @brief Fault-injection countdown for `replace_token_with_text`. */
 extern C_CDD_EXPORT volatile int g_gnu_replace_fail;
+/** @brief Fault-injection countdown for CST builder operations. */
 extern C_CDD_EXPORT volatile int g_gnu_bld_fail;
+/** @brief Fault-injection countdown for `gnu_malloc`. */
 extern C_CDD_EXPORT volatile int g_gnu_malloc_fail;
+/** @brief Fault-injection countdown for `gnu_find_node`. */
 extern C_CDD_EXPORT volatile int g_gnu_find_fail;
 #endif
 
@@ -378,6 +384,33 @@ C_CDD_EXPORT cdd_c_error_t gnu_splice_snippet_at(cdd_cst_tree_t *tree,
                                                  size_t insert_idx,
                                                  size_t delete_cnt,
                                                  const char *snippet);
+
+/**
+ * @brief Concatenates a contiguous array of CST tokens into `out_buf` without
+ * subtracting `.start` pointers across tokens and without splitting multi-char
+ * C operators (`||`, `&&`, `<<`, `>>`, `<=`, `>=`, `++`, `--`, `+=`, `##`).
+ *
+ * @param[in] toks Token slice start pointer.
+ * @param[in] count Number of tokens in `toks`.
+ * @param[out] out_buf Destination character buffer.
+ * @param[in] cap Capacity of `out_buf` in bytes.
+ * @return CDD_C_SUCCESS on success, or error code on fault injection.
+ */
+C_CDD_EXPORT cdd_c_error_t gnu_tokens_to_str(const cdd_token_t *toks,
+                                             size_t count, char *out_buf,
+                                             size_t cap);
+
+/**
+ * @brief Checks whether `tok` is a C type specifier, qualifier, or
+ * storage-class keyword.
+ *
+ * @param[in] tok Token to inspect.
+ * @param[out] out_is_type_kw Receives 1 if `tok` is a C type/storage/qualifier
+ * keyword, 0 otherwise.
+ * @return CDD_C_SUCCESS on success, or error code on fault injection.
+ */
+C_CDD_EXPORT cdd_c_error_t gnu_is_type_kw_tok(const cdd_token_t *tok,
+                                              int *out_is_type_kw);
 
 /**
  * @brief Standardizes GNU function attributes and nested functions in a CST

@@ -250,6 +250,63 @@ cdd_c_error_t cdd_cst_replace_node(cdd_cst_tree_t *tree,
 }
 
 /*
+ * @brief Ensures a newline trivia separates a preceding preprocessor token
+ * child from a newly inserted or spliced AST child.
+ *
+ * @param[in] prev_ch Immediate preceding CST child entry.
+ * @param[in,out] cur_ch Newly inserted CST child entry following `prev_ch`.
+ * @return CDD_C_SUCCESS on success, or error code on OOM/fault injection.
+ */
+cdd_c_error_t cst_ensure_newline_after_preproc(const cdd_cst_child_t *prev_ch,
+                                               const cdd_cst_child_t *cur_ch) {
+  cdd_token_t *prev_tok = NULL;
+  cdd_token_t *cur_tok = NULL;
+  cdd_trivia_t *nl_triv;
+  cdd_c_error_t rc;
+
+  if (prev_ch->kind == CDD_CST_CHILD_TOKEN) {
+    prev_tok = prev_ch->val.token;
+  } else {
+    rc = find_last_token_mutate(prev_ch->val.node, &prev_tok);
+    if (rc != CDD_C_SUCCESS && rc != CDD_C_ERROR_NOT_FOUND)
+      return rc;
+  }
+  if (!prev_tok)
+    return CDD_C_SUCCESS;
+  if (!((prev_tok->kind >= CDD_TOKEN_PREPROC_INCLUDE &&
+         prev_tok->kind <= CDD_TOKEN_PREPROC_PRAGMA) ||
+        (prev_tok->kind == CDD_TOKEN_OTHER && prev_tok->length > 0 &&
+         prev_tok->start[0] == '#'))) {
+    return CDD_C_SUCCESS;
+  }
+
+  if (cur_ch->kind == CDD_CST_CHILD_TOKEN) {
+    cur_tok = cur_ch->val.token;
+  } else {
+    rc = find_first_token_mutate(cur_ch->val.node, &cur_tok);
+    if (rc != CDD_C_SUCCESS && rc != CDD_C_ERROR_NOT_FOUND)
+      return rc;
+  }
+  if (!cur_tok)
+    return CDD_C_SUCCESS;
+  if ((cur_tok->leading_trivia &&
+       cur_tok->leading_trivia->kind == TRIVIA_NEWLINE) ||
+      (cur_tok->length > 0 && cur_tok->start[0] == '\n')) {
+    return CDD_C_SUCCESS;
+  }
+
+  nl_triv = (cdd_trivia_t *)C_CDD_CALLOC(1, sizeof(cdd_trivia_t));
+  if (!nl_triv)
+    return CDD_C_ERROR_MEMORY;
+  nl_triv->kind = TRIVIA_NEWLINE;
+  nl_triv->start = (const uint8_t *)"\n";
+  nl_triv->length = 1;
+  nl_triv->next = cur_tok->leading_trivia;
+  cur_tok->leading_trivia = nl_triv;
+  return CDD_C_SUCCESS;
+}
+
+/*
  * @brief Inserts a child CST node at a specific index in a parent node.
  *
  * @param[in,out] parent Parent CST node.
@@ -276,6 +333,17 @@ cdd_c_error_t cdd_cst_insert_child_node_at(cdd_cst_node_t *parent, size_t idx,
     }
     parent->children = new_arr;
     parent->capacity = new_cap;
+  }
+
+  if (idx > 0) {
+    cdd_cst_child_t tmp_ch;
+    cdd_c_error_t nl_rc;
+    tmp_ch.kind = CDD_CST_CHILD_NODE;
+    tmp_ch.val.node = new_node;
+    nl_rc =
+        cst_ensure_newline_after_preproc(&parent->children[idx - 1], &tmp_ch);
+    if (nl_rc != CDD_C_SUCCESS)
+      return nl_rc;
   }
 
   if (idx < parent->num_children) {

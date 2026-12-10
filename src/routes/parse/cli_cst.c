@@ -16,6 +16,7 @@
 #include "classes/parse/cdd_cst_parser.h"
 #include "functions/parse/fs.h"
 #include "functions/parse/str.h"
+#include "transformers/gnu_standardizer/gnu_standardizer_internal.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -40,6 +41,11 @@ struct cli_cst_options_t {
   const char *root_dir;          /**< Optional --root-dir prefix to strip */
   const char **inc_dirs_buf;     /**< Heap array of -I include directories */
   size_t inc_dirs_count;         /**< Number of entries in inc_dirs_buf */
+  int transform_local_includes;  /**< 1 to transform `#include "..."` headers */
+  char **visited_hdrs;           /**< Heap array of transformed header paths */
+  size_t visited_hdrs_count;     /**< Number of entries in visited_hdrs */
+  const char *active_preproc_ctx; /**< Parent TU prefix for `.c` templates */
+  const char *active_preproc_dir; /**< Directory of parent TU prefix */
 };
 
 /** @brief Function signature for a single CST transformation pass. */
@@ -69,6 +75,7 @@ cdd_c_error_t cdd_transform_pipeline(cdd_cst_tree_t *tree,
                  {CDD_PASS_EXTERN_C, cdd_transform_extern_c}};
   cdd_transform_config_t eff_cfg;
   int ran_any = 0;
+  int did_awm_macro_round = 0;
   size_t pi;
   cdd_c_error_t rc;
 
@@ -106,6 +113,11 @@ cdd_c_error_t cdd_transform_pipeline(cdd_cst_tree_t *tree,
       rc = passes[pi].fn(tree, &eff_cfg);
       if (rc != CDD_C_SUCCESS)
         return rc;
+      if (pi == 1 && !did_awm_macro_round && eff_cfg.with_auto_win_msvc != 0 &&
+          (pass_mask & CDD_PASS_MACROS) != 0) {
+        did_awm_macro_round = 1;
+        pi = (size_t)-1;
+      }
     }
   }
 
@@ -293,6 +305,15 @@ static cdd_c_error_t cli_cst_options_free(struct cli_cst_options_t *opts) {
     opts->inc_dirs_buf = NULL;
     opts->inc_dirs_count = 0;
   }
+  if (opts->visited_hdrs) {
+    size_t vi;
+    for (vi = 0; vi < opts->visited_hdrs_count; vi++) {
+      C_CDD_FREE(opts->visited_hdrs[vi]);
+    }
+    C_CDD_FREE((void *)opts->visited_hdrs);
+    opts->visited_hdrs = NULL;
+    opts->visited_hdrs_count = 0;
+  }
   return CDD_C_SUCCESS;
 }
 
@@ -394,20 +415,249 @@ static cdd_c_error_t write_out_of_tree_file(const char *dest_path,
   return CDD_C_SUCCESS;
 }
 
+static cdd_c_error_t
+process_file_ex(const char *filepath,
+                cdd_c_error_t (*transform_fn)(cdd_cst_tree_t *,
+                                              const cdd_transform_config_t *),
+                struct cli_cst_options_t *opts);
+
+/**
+ * @brief Recursively discovers and transforms `#include "..."` local headers
+ * residing under `opts->root_dir` into `opts->out_dir`.
+ *
+ * @param[in] filepath Current input file path.
+ * @param[in] src_text Raw source text of `filepath`.
+ * @param[in] transform_fn Optional single-pass callback (NULL uses pipeline).
+ * @param[in,out] opts CLI options owning `visited_hdrs`.
+ * @return CDD_C_SUCCESS or error code.
+ */
+static cdd_c_error_t transform_reachable_local_headers(
+    const char *filepath, const char *src_text,
+    cdd_c_error_t (*transform_fn)(cdd_cst_tree_t *,
+                                  const cdd_transform_config_t *),
+    struct cli_cst_options_t *opts) {
+  const char *p = src_text;
+  char *cur_dir = NULL;
+  size_t rlen;
+  cdd_c_error_t rc;
+
+  if (!opts->out_dir || !opts->root_dir)
+    return CDD_C_SUCCESS;
+
+  rlen = strlen(opts->root_dir);
+  while (rlen > 0 && (opts->root_dir[rlen - 1] == '/' ||
+                      opts->root_dir[rlen - 1] == '\\')) {
+    rlen--;
+  }
+  if (rlen == 0)
+    return CDD_C_SUCCESS;
+
+  rc = get_dirname(filepath, &cur_dir);
+  if (rc != CDD_C_SUCCESS)
+    return rc;
+
+  while (*p != '\0') {
+    const char *line_start = p;
+    while (*p == ' ' || *p == '\t')
+      p++;
+    if (*p == '#') {
+      const char *q = p + 1;
+      while (*q == ' ' || *q == '\t')
+        q++;
+      if (strncmp(q, "include", 7) == 0 &&
+          (q[7] == ' ' || q[7] == '\t' || q[7] == '"')) {
+        const char *hq = q + 7;
+        while (*hq == ' ' || *hq == '\t')
+          hq++;
+        if (*hq == '"') {
+          char rel[256];
+          size_t rl = 0;
+          size_t ci;
+          hq++;
+          while (*hq != '\0' && *hq != '\n' && *hq != '"' &&
+                 rl + 1 < sizeof(rel)) {
+            rel[rl++] = *hq++;
+          }
+          rel[rl] = '\0';
+          /* Skip `..` relative escapes; try `cur_dir`, `root_dir`, `-I` dirs */
+          if (rl > 0 && strstr(rel, "..") == NULL) {
+            for (ci = 0; ci < 2 + opts->inc_dirs_count; ci++) {
+              const char *base_d = (ci == 0)   ? cur_dir
+                                   : (ci == 1) ? opts->root_dir
+                                               : opts->inc_dirs_buf[ci - 2];
+              char *cand = NULL;
+              FILE *pf = NULL;
+              rc = fs_path_join(base_d, rel, &cand);
+              if (rc != CDD_C_SUCCESS) {
+                C_CDD_FREE(cur_dir);
+                return rc;
+              }
+              if (strncmp(cand, opts->root_dir, rlen) == 0 &&
+                  (cand[rlen] == '/' || cand[rlen] == '\\')) {
+#if defined(_MSC_VER)
+                if (fopen_s(&pf, cand, "rb") != 0)
+                  pf = NULL;
+#else
+                pf = fopen(cand, "rb");
+#endif
+                if (pf != NULL) {
+                  size_t vi;
+                  int seen = 0;
+                  fclose(pf);
+                  for (vi = 0; vi < opts->visited_hdrs_count; vi++) {
+                    if (strcmp(opts->visited_hdrs[vi], cand) == 0) {
+                      seen = 1;
+                      break;
+                    }
+                  }
+                  if (!seen) {
+                    const char *ext = strrchr(cand, '.');
+                    int is_c_tmpl = (ext != NULL && (strcmp(ext, ".c") == 0 ||
+                                                     strcmp(ext, ".inc") == 0));
+                    char *tmpl_ctx = NULL;
+                    const char *saved_ctx = opts->active_preproc_ctx;
+                    const char *saved_dir = opts->active_preproc_dir;
+                    char **nb = (char **)C_CDD_REALLOC(
+                        (void *)opts->visited_hdrs,
+                        (opts->visited_hdrs_count + 1) * sizeof(char *));
+                    if (!nb) {
+                      C_CDD_FREE(cand);
+                      C_CDD_FREE(cur_dir);
+                      return CDD_C_ERROR_MEMORY;
+                    }
+                    nb[opts->visited_hdrs_count] = cand;
+                    opts->visited_hdrs = nb;
+                    opts->visited_hdrs_count++;
+                    if (is_c_tmpl) {
+                      size_t pfx_len = (size_t)(line_start - src_text);
+                      size_t anc_len = saved_ctx ? strlen(saved_ctx) : 0;
+                      size_t tot_len =
+                          (anc_len > 0 ? anc_len + 1 : 0) + pfx_len;
+                      tmpl_ctx = (char *)C_CDD_MALLOC(tot_len + 1);
+                      if (!tmpl_ctx) {
+                        C_CDD_FREE(cur_dir);
+                        return CDD_C_ERROR_MEMORY;
+                      }
+                      if (anc_len > 0) {
+                        memcpy(tmpl_ctx, saved_ctx, anc_len);
+                        tmpl_ctx[anc_len] = '\n';
+                        memcpy(tmpl_ctx + anc_len + 1, src_text, pfx_len);
+                      } else {
+                        memcpy(tmpl_ctx, src_text, pfx_len);
+                      }
+                      tmpl_ctx[tot_len] = '\0';
+                      opts->active_preproc_ctx = tmpl_ctx;
+                      opts->active_preproc_dir = cur_dir;
+                    }
+                    rc = process_file_ex(cand, transform_fn, opts);
+                    if (rc != CDD_C_SUCCESS) {
+                      opts->active_preproc_ctx = saved_ctx;
+                      opts->active_preproc_dir = saved_dir;
+                      C_CDD_FREE(tmpl_ctx);
+                      C_CDD_FREE(cur_dir);
+                      return rc;
+                    }
+                    opts->active_preproc_ctx = saved_ctx;
+                    opts->active_preproc_dir = saved_dir;
+                    C_CDD_FREE(tmpl_ctx);
+                    break;
+                  }
+                  C_CDD_FREE(cand);
+                  break;
+                }
+              }
+              C_CDD_FREE(cand);
+            }
+          }
+        }
+      }
+    }
+    while (*p != '\0' && *p != '\n')
+      p++;
+    if (*p == '\n')
+      p++;
+  }
+
+  C_CDD_FREE(cur_dir);
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Checks whether `filepath` has a C++ source or header extension.
+ *
+ * @param[in] filepath Input file path string.
+ * @param[out] out_is_cxx Receives 1 if `.cc`, `.cpp`, `.cxx`, `.hh`, `.hpp`, or
+ * `.hxx`, else 0.
+ * @return CDD_C_SUCCESS.
+ */
+static cdd_c_error_t is_cxx_filepath(const char *filepath, int *out_is_cxx) {
+  const char *ext;
+#ifdef CDD_BUILD_TESTS
+  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+    return CDD_C_ERROR_UNKNOWN;
+#endif
+  ext = strrchr(filepath, '.');
+  if (!ext) {
+    *out_is_cxx = 0;
+    return CDD_C_SUCCESS;
+  }
+  *out_is_cxx = (strcmp(ext, ".cc") == 0 || strcmp(ext, ".cpp") == 0 ||
+                 strcmp(ext, ".cxx") == 0 || strcmp(ext, ".hh") == 0 ||
+                 strcmp(ext, ".hpp") == 0 || strcmp(ext, ".hxx") == 0);
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Runs C++-safe CST lowering passes (`gnu_standardize_ranges` and
+ * `cdd_transform_msvc`) on a C++ translation unit or header.
+ *
+ * @param[in,out] tree CST tree to transform.
+ * @param[in] pass_mask Active `CDD_PASS_*` bitmask.
+ * @param[in] config Transformation configuration.
+ * @return CDD_C_SUCCESS on success, or error code on failure.
+ */
+static cdd_c_error_t
+cdd_transform_cxx_pipeline(cdd_cst_tree_t *tree, unsigned int pass_mask,
+                           const cdd_transform_config_t *config) {
+  cdd_c_error_t rc;
+  int ran_gnu = 0;
+
+  if (pass_mask & CDD_PASS_GNU) {
+    rc = gnu_standardize_ranges(tree);
+    if (rc != CDD_C_SUCCESS) {
+      return rc;
+    }
+    ran_gnu = 1;
+  }
+  if (pass_mask & CDD_PASS_MSVC_PORT) {
+    if (ran_gnu) {
+      rc = cdd_cst_reparse_in_place(tree);
+      if (rc != CDD_C_SUCCESS) {
+        return rc;
+      }
+    }
+    rc = cdd_transform_msvc(tree, config);
+    if (rc != CDD_C_SUCCESS) {
+      return rc;
+    }
+  }
+  return CDD_C_SUCCESS;
+}
+
 /**
  * @brief Parses, transforms (via single pass or multi-pass pipeline), and
  * emits or audits a single C input (file or stdin).
  *
  * @param[in] filepath Path to C file, or `"-"` when reading from `stdin`.
  * @param[in] transform_fn Optional single-pass callback (NULL uses pipeline).
- * @param[in] opts CLI options and transformation configuration.
+ * @param[in,out] opts CLI options and transformation configuration.
  * @return CDD_C_SUCCESS on success, error code on failure.
  */
 static cdd_c_error_t
 process_file_ex(const char *filepath,
                 cdd_c_error_t (*transform_fn)(cdd_cst_tree_t *,
                                               const cdd_transform_config_t *),
-                const struct cli_cst_options_t *opts) {
+                struct cli_cst_options_t *opts) {
   char *str = NULL;
   cdd_cst_tree_t *tree = NULL;
   char *out = NULL;
@@ -458,29 +708,48 @@ process_file_ex(const char *filepath,
     return rc;
   }
 
-  if (transform_fn) {
-    rc = transform_fn(tree, &opts->config);
-    if (rc != CDD_C_SUCCESS) {
-      fprintf(stderr, "Error transforming %s\n", filepath);
-      C_CDD_FREE(str);
-      return cdd_c_keep_err(rc, cdd_cst_tree_free(tree));
+  {
+    char *file_dir = NULL;
+    int is_cxx = 0;
+    if (!read_stdin) {
+      rc = get_dirname(filepath, &file_dir);
+      if (rc != CDD_C_SUCCESS) {
+        C_CDD_FREE(str);
+        return cdd_c_keep_err(rc, cdd_cst_tree_free(tree));
+      }
     }
-  } else {
-    rc = cdd_transform_pipeline(tree, opts->pass_mask, &opts->config);
-    if (rc != CDD_C_SUCCESS) {
-      fprintf(stderr, "Error transforming %s\n", filepath);
-      C_CDD_FREE(str);
-      return cdd_c_keep_err(rc, cdd_cst_tree_free(tree));
-    }
-  }
+    tree->source_dir = file_dir;
+    tree->parent_preproc_ctx = opts->active_preproc_ctx;
+    tree->parent_preproc_dir = opts->active_preproc_dir;
 
-  rc = cdd_cst_emit(tree, &out);
-  if (rc != CDD_C_SUCCESS) {
-    fprintf(stderr, "Error emitting %s\n", filepath);
-    C_CDD_FREE(str);
-    return cdd_c_keep_err(rc, cdd_cst_tree_free(tree));
+    rc = is_cxx_filepath(filepath, &is_cxx);
+    if (rc != CDD_C_SUCCESS) {
+      C_CDD_FREE(file_dir);
+      C_CDD_FREE(str);
+      return cdd_c_keep_err(rc, cdd_cst_tree_free(tree));
+    }
+    rc = transform_fn ? transform_fn(tree, &opts->config)
+                      : (is_cxx ? cdd_transform_cxx_pipeline(
+                                      tree, opts->pass_mask, &opts->config)
+                                : cdd_transform_pipeline(tree, opts->pass_mask,
+                                                         &opts->config));
+    if (rc != CDD_C_SUCCESS) {
+      fprintf(stderr, "Error transforming %s\n", filepath);
+      C_CDD_FREE(file_dir);
+      C_CDD_FREE(str);
+      return cdd_c_keep_err(rc, cdd_cst_tree_free(tree));
+    }
+
+    rc = cdd_cst_emit(tree, &out);
+    if (rc != CDD_C_SUCCESS) {
+      C_CDD_FREE(file_dir);
+      fprintf(stderr, "Error emitting %s\n", filepath);
+      C_CDD_FREE(str);
+      return cdd_c_keep_err(rc, cdd_cst_tree_free(tree));
+    }
+    C_CDD_FREE(file_dir);
+    rc = cdd_cst_tree_free(tree);
   }
-  rc = cdd_cst_tree_free(tree);
 
   if (opts->to_stdout || (read_stdin && !opts->out_file && !opts->out_dir)) {
     fwrite(out, 1, strlen(out), stdout);
@@ -500,6 +769,14 @@ process_file_ex(const char *filepath,
       return rc;
     }
     C_CDD_FREE(dest_path);
+    if (!read_stdin && opts->transform_local_includes) {
+      rc = transform_reachable_local_headers(filepath, str, transform_fn, opts);
+      if (rc != CDD_C_SUCCESS) {
+        C_CDD_FREE(str);
+        C_CDD_FREE(out);
+        return rc;
+      }
+    }
   } else if (opts->is_audit) {
     if (strcmp(str, out) != 0) {
       fprintf(stdout, "%s needs formatting/fixes.\n", filepath);
@@ -637,7 +914,24 @@ static cdd_c_error_t parse_common_cst_flag(int argc, char **argv, int *idx,
     return CDD_C_SUCCESS;
   }
   if (strcmp(arg, "--with-auto-win-msvc") == 0) {
-    opts->config.with_auto_win_msvc = 1;
+    opts->config.with_auto_win_msvc |=
+        (CDD_AWM_FLAG_ACTIVE | CDD_AWM_FLAG_LLP64_SAFE |
+         CDD_AWM_FLAG_BSD_COMPAT);
+    if (opts->pass_mask & CDD_PASS_GNU) {
+      opts->pass_mask |= CDD_PASS_MACROS;
+    }
+    return CDD_C_SUCCESS;
+  }
+  if (strcmp(arg, "--llp64-safe") == 0) {
+    opts->config.with_auto_win_msvc |= CDD_AWM_FLAG_LLP64_SAFE;
+    return CDD_C_SUCCESS;
+  }
+  if (strcmp(arg, "--bsd-compat") == 0) {
+    opts->config.with_auto_win_msvc |= CDD_AWM_FLAG_BSD_COMPAT;
+    return CDD_C_SUCCESS;
+  }
+  if (strcmp(arg, "--transform-local-includes") == 0) {
+    opts->transform_local_includes = 1;
     return CDD_C_SUCCESS;
   }
   if (strcmp(arg, "--fallback-alloca") == 0 ||
@@ -966,6 +1260,13 @@ cdd_c_error_t cli_cst_transform_pipeline_main(int argc, char **argv) {
               "  --msvc-ver=<1200..1999>     Explicit _MSC_VER target\n");
       fprintf(stdout,
               "  --with-auto-win-msvc        Target auto-win-msvc headers\n");
+      fprintf(stdout,
+              "  --llp64-safe                Widen LP64 long pointer casts\n");
+      fprintf(stdout,
+              "  --bsd-compat                Lower BSD sockaddr/dirent\n");
+      fprintf(
+          stdout,
+          "  --transform-local-includes  Transform #include \"...\" hdrs\n");
       fprintf(stdout,
               "  --vla-mode=<mode>           alloca | malloc | hybrid\n");
       fprintf(stdout,

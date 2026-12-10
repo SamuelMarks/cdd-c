@@ -16,11 +16,13 @@ extern "C" {
 
 /** @brief parser_state_t struct */
 typedef struct parser_state_t {
-  /** @brief pos field */
+  /** @brief Token list being parsed */
   cdd_token_list_t *list;
-  /** @brief pos field */
+  /** @brief Current token cursor index */
   size_t pos;
-  int err; /**< err */
+  int err;                 /**< Accumulated error bitmask */
+  int in_record_block;     /**< 1 while parsing struct/union member block */
+  int closed_parent_block; /**< 1 if conditional closed enclosing `{` */
 } parser_state_t;
 
 /**

@@ -133,6 +133,13 @@ cdd_c_error_t cdd_cst_splice_children(cdd_cst_tree_t *tree,
     }
   }
 
+  if (consume_count == 0 && start_idx > 0 && new_children_count > 0) {
+    rc = cst_ensure_newline_after_preproc(&new_node->children[start_idx - 1],
+                                          &new_node->children[start_idx]);
+    if (rc != CDD_C_SUCCESS)
+      goto fail;
+  }
+
   if (tree->active_sem_env) {
     rc = cdd_cst_scope_remap_ast_node(tree->active_sem_env, node, new_node);
     if (rc != CDD_C_SUCCESS)

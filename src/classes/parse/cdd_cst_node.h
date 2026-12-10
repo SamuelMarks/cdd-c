@@ -123,6 +123,12 @@ struct cdd_cst_tree_t {
   size_t string_capacity;
   /** @brief Optional active semantic scope environment bound to this tree */
   struct cdd_cst_scope_env_t *active_sem_env;
+  /** @brief Optional directory path of the current parsed source file */
+  const char *source_dir;
+  /** @brief Optional parent TU source prefix prior to mid-file `#include` */
+  const char *parent_preproc_ctx;
+  /** @brief Optional directory path of parent TU owning `parent_preproc_ctx` */
+  const char *parent_preproc_dir;
 };
 
 #ifdef __cplusplus

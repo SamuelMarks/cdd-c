@@ -178,6 +178,17 @@ extern C_CDD_EXPORT cdd_c_error_t cdd_cst_remove_child(cdd_cst_node_t *node,
 extern C_CDD_EXPORT cdd_c_error_t cdd_cst_replace_token_child(
     cdd_cst_node_t *node, size_t idx, cdd_token_t *new_tok);
 
+/**
+ * @brief Ensures a newline trivia separates a preceding preprocessor token
+ * child from a newly inserted or spliced AST child.
+ *
+ * @param[in] prev_ch Immediate preceding CST child entry.
+ * @param[in,out] cur_ch Newly inserted CST child entry following `prev_ch`.
+ * @return CDD_C_SUCCESS on success, or error code on OOM/fault injection.
+ */
+extern C_CDD_EXPORT cdd_c_error_t cst_ensure_newline_after_preproc(
+    const cdd_cst_child_t *prev_ch, const cdd_cst_child_t *cur_ch);
+
 #ifdef __cplusplus
 }
 #endif /* __cplusplus */

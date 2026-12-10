@@ -699,12 +699,26 @@ static cdd_c_error_t te_arith_rank(const char *t, int *out_rank) {
   static const struct {
     const char *name;
     int rank;
-  } k_ranks[] = {
-      {"long double", 100},  {"double", 90},        {"float", 80},
-      {"cdd_uint128_t", 75}, {"cdd_int128_t", 70},  {"unsigned long long", 65},
-      {"uint64_t", 65},      {"long long", 60},     {"int64_t", 60},
-      {"size_t", 55},        {"unsigned long", 55}, {"long", 50},
-      {"unsigned int", 45}};
+  } k_ranks[] = {{"long double", 100},
+                 {"double", 90},
+                 {"float", 80},
+                 {"cdd_uint128_t", 75},
+                 {"cdd_int128_t", 70},
+                 {"unsigned long long", 65},
+                 {"unsigned __int64", 65},
+                 {"uint64_t", 65},
+                 {"uintptr_t", 65},
+                 {"long long", 60},
+                 {"__int64", 60},
+                 {"int64_t", 60},
+                 {"intptr_t", 60},
+                 {"size_t", 55},
+                 {"ssize_t", 55},
+                 {"ptrdiff_t", 55},
+                 {"off_t", 55},
+                 {"unsigned long", 55},
+                 {"long", 50},
+                 {"unsigned int", 45}};
   size_t i;
 #ifdef CDD_BUILD_TESTS
   if (g_cdd_te_fail_step > 0 && --g_cdd_te_fail_step == 0)

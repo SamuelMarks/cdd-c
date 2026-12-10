@@ -238,7 +238,7 @@ static cdd_c_error_t gnu_append_case_val(char *p, int v, int use_char,
   return cdd_append_int(p, v, out_p);
 }
 
-/*
+/**
  * @brief Standardizes GNU case ranges (`case A ... B:`), array range
  * designators (`[A ... B] = V`), empty braces (`{}`), and `__builtin_expect`.
  *
@@ -280,10 +280,71 @@ cdd_c_error_t gnu_standardize_ranges_ctx(cdd_cst_tree_t *tree,
       }
     } else if (t->kind == CDD_TOKEN_LBRACE && i + 1 < tree->base_tokens->size &&
                tree->base_tokens->tokens[i + 1].kind == CDD_TOKEN_RBRACE) {
-      /* Determine if it's an empty struct or empty initializer */
+      /* Determine if `{}` is an empty statement block, empty struct, or empty
+         initializer */
+      int is_stmt_block = 0;
       int is_initializer = 1;
       size_t k;
       int depth = 0;
+
+      size_t prev_ne = i;
+      while (prev_ne > 0 && tree->base_tokens->tokens[prev_ne - 1].length == 0)
+        prev_ne--;
+
+      while (prev_ne > 0) {
+        const cdd_token_t *qt = &tree->base_tokens->tokens[prev_ne - 1];
+        if (qt->kind == CDD_TOKEN_KEYWORD_NOEXCEPT ||
+            (qt->length == 5 && memcmp(qt->start, "const", 5) == 0) ||
+            (qt->length == 1 && qt->start[0] == '&') ||
+            (qt->length == 8 && memcmp(qt->start, "override", 8) == 0) ||
+            (qt->length == 5 && memcmp(qt->start, "final", 5) == 0) ||
+            (qt->length == 8 && memcmp(qt->start, "volatile", 8) == 0)) {
+          prev_ne--;
+          continue;
+        }
+        break;
+      }
+
+      if (prev_ne > 0) {
+        const cdd_token_t *pt = &tree->base_tokens->tokens[prev_ne - 1];
+        if (pt->kind == CDD_TOKEN_KEYWORD_ELSE ||
+            pt->kind == CDD_TOKEN_SEMICOLON || pt->kind == CDD_TOKEN_RBRACE ||
+            pt->kind >= CDD_TOKEN_PREPROC_INCLUDE ||
+            (pt->length == 2 && memcmp(pt->start, "do", 2) == 0)) {
+          is_stmt_block = 1;
+        } else if (pt->kind == CDD_TOKEN_RPAREN) {
+          size_t lp = prev_ne - 1;
+          int pd = 1;
+          while (lp > 0 && pd > 0) {
+            lp--;
+            if (tree->base_tokens->tokens[lp].length == 0)
+              continue;
+            if (tree->base_tokens->tokens[lp].kind == CDD_TOKEN_RPAREN)
+              pd++;
+            else if (tree->base_tokens->tokens[lp].kind == CDD_TOKEN_LPAREN)
+              pd--;
+          }
+          if (pd == 0 && lp > 0) {
+            size_t pre_idx = lp;
+            while (pre_idx > 0 &&
+                   tree->base_tokens->tokens[pre_idx - 1].length == 0)
+              pre_idx--;
+            if (pre_idx > 0) {
+              const cdd_token_t *pre_lp =
+                  &tree->base_tokens->tokens[pre_idx - 1];
+              if (pre_lp->kind == CDD_TOKEN_IDENTIFIER ||
+                  pre_lp->kind == CDD_TOKEN_KEYWORD_IF) {
+                is_stmt_block = 1;
+              }
+            }
+          }
+        }
+      }
+
+      if (is_stmt_block) {
+        continue;
+      }
+
       for (k = i; k-- > 0;) {
         cdd_token_t *tk = &tree->base_tokens->tokens[k];
         if (tk->kind == CDD_TOKEN_RBRACE)
@@ -308,7 +369,8 @@ cdd_c_error_t gnu_standardize_ranges_ctx(cdd_cst_tree_t *tree,
         }
       }
 
-      if (i > 0 && tree->base_tokens->tokens[i - 1].kind == CDD_TOKEN_COLON) {
+      if (prev_ne > 0 &&
+          tree->base_tokens->tokens[prev_ne - 1].kind == CDD_TOKEN_COLON) {
         /* Empty block following a case or default label */
         tree->base_tokens->tokens[i].start = (const uint8_t *)";";
         tree->base_tokens->tokens[i].length = 1;
@@ -488,28 +550,45 @@ cdd_c_error_t gnu_standardize_ranges_ctx(cdd_cst_tree_t *tree,
                 val_end++;
               }
               if (val_end > val_start) {
-                const uint8_t *vs = tree->base_tokens->tokens[val_start].start;
-                const uint8_t *ve =
-                    tree->base_tokens->tokens[val_end - 1].start +
-                    tree->base_tokens->tokens[val_end - 1].length;
-                size_t vlen = (size_t)(ve - vs);
+                size_t v_cap = 16;
+                size_t vk_i;
+                char *val_str = NULL;
+                size_t vlen;
                 char *heap_buf;
-                size_t alloc_sz =
-                    ((size_t)(end_val - start_val + 2)) * (32 + vlen) + 1;
+                size_t alloc_sz;
                 char *p;
                 int v;
                 const char *pooled;
                 size_t w_idx;
 
-                rc = gnu_malloc(alloc_sz, (void **)&heap_buf);
+                for (vk_i = val_start; vk_i < val_end; vk_i++) {
+                  v_cap += tree->base_tokens->tokens[vk_i].length + 2;
+                }
+                rc = gnu_malloc(v_cap, (void **)&val_str);
                 if (rc != CDD_C_SUCCESS)
                   return rc;
+                rc = gnu_tokens_to_str(&tree->base_tokens->tokens[val_start],
+                                       val_end - val_start, val_str, v_cap);
+                if (rc != CDD_C_SUCCESS) {
+                  C_CDD_FREE(val_str);
+                  return rc;
+                }
+                vlen = strlen(val_str);
+                alloc_sz =
+                    ((size_t)(end_val - start_val + 2)) * (32 + vlen) + 1;
+
+                rc = gnu_malloc(alloc_sz, (void **)&heap_buf);
+                if (rc != CDD_C_SUCCESS) {
+                  C_CDD_FREE(val_str);
+                  return rc;
+                }
                 p = heap_buf;
                 for (v = start_val; v <= end_val; v++) {
                   *p++ = '[';
                   rc = cdd_append_int(p, v, &p);
                   if (rc != CDD_C_SUCCESS) {
                     C_CDD_FREE(heap_buf);
+                    C_CDD_FREE(val_str);
                     return rc;
                   }
 #if defined(_MSC_VER)
@@ -518,7 +597,7 @@ cdd_c_error_t gnu_standardize_ranges_ctx(cdd_cst_tree_t *tree,
                   strcpy(p, "] = ");
 #endif
                   p += 4;
-                  memcpy(p, vs, vlen);
+                  memcpy(p, val_str, vlen);
                   p += vlen;
                   if (v != end_val) {
 #if defined(_MSC_VER)
@@ -530,6 +609,7 @@ cdd_c_error_t gnu_standardize_ranges_ctx(cdd_cst_tree_t *tree,
                   }
                 }
                 *p = '\0';
+                C_CDD_FREE(val_str);
 
                 rc = cdd_pool_string_safe(tree, heap_buf, &pooled);
                 if (rc != CDD_C_SUCCESS) {
@@ -594,7 +674,7 @@ cdd_c_error_t gnu_standardize_ranges_ctx(cdd_cst_tree_t *tree,
   return CDD_C_SUCCESS;
 }
 
-/*
+/**
  * @brief Expands GNU case range statements (case A ... B:) without external
  * context.
  *

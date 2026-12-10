@@ -8,14 +8,19 @@
 /* clang-format on */
 
 #ifdef CDD_BUILD_TESTS
+/** @brief Fault-injection countdown for `gnu_alloc_node`. */
 C_CDD_EXPORT volatile int g_gnu_alloc_fail = 0;
+/** @brief Fault-injection countdown for `replace_token_with_text`. */
 C_CDD_EXPORT volatile int g_gnu_replace_fail = 0;
+/** @brief Fault-injection countdown for CST builder operations. */
 C_CDD_EXPORT volatile int g_gnu_bld_fail = 0;
+/** @brief Fault-injection countdown for `gnu_malloc`. */
 C_CDD_EXPORT volatile int g_gnu_malloc_fail = 0;
+/** @brief Fault-injection countdown for `gnu_find_node`. */
 C_CDD_EXPORT volatile int g_gnu_find_fail = 0;
 #endif
 
-/*
+/**
  * @brief Allocates memory for GNU standardizer transformations.
  *
  * @param[in] sz Number of bytes to allocate.
@@ -37,7 +42,7 @@ cdd_c_error_t gnu_malloc(size_t sz, void **out_ptr) {
   return CDD_C_SUCCESS;
 }
 
-/*
+/**
  * @brief Allocates a new CST node with fault-injection support.
  *
  * @param[in] kind CST node kind to allocate.
@@ -53,7 +58,7 @@ cdd_c_error_t gnu_alloc_node(enum cdd_cst_node_kind_t kind,
   return cdd_cst_alloc_node(kind, out_node);
 }
 
-/*
+/**
  * @brief Finds the parent CST node and child index for a given token.
  *
  * @param[in] root Root CST node to search.
@@ -420,6 +425,9 @@ cdd_c_error_t cdd_magic_visitor(cdd_cst_node_t *node, void *user_data) {
                                             ctx->func_len + 2, &new_tok);
           if (rc_tok != CDD_C_SUCCESS)
             return rc_tok;
+          new_tok->line = tok->line;
+          new_tok->column = tok->column;
+          new_tok->offset = tok->offset;
           new_tok->leading_trivia = tok->leading_trivia;
           new_tok->trailing_trivia = tok->trailing_trivia;
           tok->leading_trivia = NULL;
@@ -427,6 +435,9 @@ cdd_c_error_t cdd_magic_visitor(cdd_cst_node_t *node, void *user_data) {
           rc_tok = cdd_cst_replace_token_child(node, i, new_tok);
           if (rc_tok != CDD_C_SUCCESS)
             return rc_tok;
+          tok->kind = CDD_TOKEN_STRING;
+          tok->start = (const uint8_t *)pooled;
+          tok->length = ctx->func_len + 2;
         }
       }
     }
@@ -481,7 +492,7 @@ cdd_c_error_t cdd_tramp_visitor(cdd_cst_node_t *node, void *user_data) {
   return CDD_C_SUCCESS;
 }
 
-/*
+/**
  * @brief CST node visitor for validating inline assembly statements.
  *
  * @param[in] node CST node to inspect.
@@ -614,9 +625,19 @@ cdd_c_error_t cdd_infer_type(const cdd_token_t *tokens, size_t num_tokens,
   }
 }
 
-/*
+/**
  * @brief Evaluates an expression or type slice using `gctx->sem_env` and
  * `cdd_cst_type_eval`.
+ *
+ * @param[in] gctx Optional GNU standardizer context.
+ * @param[in] context_node Optional CST node locating the active lexical scope.
+ * @param[in] tokens Token slice to evaluate.
+ * @param[in] num_tokens Number of tokens in `tokens`.
+ * @param[in] mode `cdd_cst_type_eval_mode_t` evaluation mode.
+ * @param[out] out_buf Output buffer receiving canonical C type text.
+ * @param[in] out_cap Capacity of `out_buf`.
+ * @param[out] out_is_type_expr Optional flag set to 1 if `tokens` names a type.
+ * @return CDD_C_SUCCESS on success, or error code on failure.
  */
 cdd_c_error_t cdd_eval_expr_type_scoped(struct gnu_standardizer_ctx_t *gctx,
                                         cdd_cst_node_t *context_node,
@@ -648,8 +669,12 @@ cdd_c_error_t cdd_eval_expr_type_scoped(struct gnu_standardizer_ctx_t *gctx,
                                   out_is_type_expr);
 }
 
-/*
+/**
  * @brief Checks if `config` targets an MSVC compiler profile.
+ *
+ * @param[in] config Optional transformer configuration.
+ * @param[out] out_is_msvc Receives 1 if targeting MSVC, else 0.
+ * @return CDD_C_SUCCESS or CDD_C_ERROR_INVALID_ARGUMENT.
  */
 cdd_c_error_t gnu_is_msvc_target(const cdd_transform_config_t *config,
                                  int *out_is_msvc) {
@@ -660,7 +685,9 @@ cdd_c_error_t gnu_is_msvc_target(const cdd_transform_config_t *config,
   if (!out_is_msvc)
     return CDD_C_ERROR_INVALID_ARGUMENT;
   *out_is_msvc = 0;
-  if (!config)
+  if (!config || config->target_profile == CDD_TARGET_PROFILE_WATCOM ||
+      config->target_profile == CDD_TARGET_PROFILE_ISO_C89 ||
+      config->target_profile == CDD_TARGET_PROFILE_ISO_C99)
     return CDD_C_SUCCESS;
   if (config->target_profile == CDD_TARGET_PROFILE_MSVC_LEGACY ||
       config->target_profile == CDD_TARGET_PROFILE_MSVC_MODERN ||
@@ -670,8 +697,12 @@ cdd_c_error_t gnu_is_msvc_target(const cdd_transform_config_t *config,
   return CDD_C_SUCCESS;
 }
 
-/*
+/**
  * @brief Checks if `config` targets strict non-MSVC ISO C89.
+ *
+ * @param[in] config Optional transformer configuration.
+ * @param[out] out_is_iso_c89 Receives 1 if targeting strict ISO C89, else 0.
+ * @return CDD_C_SUCCESS or CDD_C_ERROR_INVALID_ARGUMENT.
  */
 cdd_c_error_t gnu_is_strict_iso_c89(const cdd_transform_config_t *config,
                                     int *out_is_iso_c89) {
@@ -699,6 +730,15 @@ cdd_c_error_t gnu_is_strict_iso_c89(const cdd_transform_config_t *config,
   return CDD_C_SUCCESS;
 }
 
+/**
+ * @brief Best-effort lookup of a token's owning CST node and child index.
+ *
+ * @param[in] root Root CST node to search.
+ * @param[in] tok Target token to locate.
+ * @param[out] out_idx Child index when found.
+ * @param[out] out_node Owning CST node, or NULL when not found.
+ * @return CDD_C_SUCCESS or fault-injected error code.
+ */
 cdd_c_error_t gnu_opt_find_node(cdd_cst_node_t *root, cdd_token_t *tok,
                                 size_t *out_idx, cdd_cst_node_t **out_node) {
   cdd_c_error_t rc;
@@ -714,6 +754,14 @@ cdd_c_error_t gnu_opt_find_node(cdd_cst_node_t *root, cdd_token_t *tok,
   return CDD_C_SUCCESS;
 }
 
+/**
+ * @brief Best-effort lookup of the lexical scope enclosing `node`.
+ *
+ * @param[in] env Semantic scope environment.
+ * @param[in] node Target CST node.
+ * @param[in,out] io_scope Updated to the found scope on match.
+ * @return CDD_C_SUCCESS or fault-injected error code.
+ */
 cdd_c_error_t gnu_opt_scope_for_node(const cdd_cst_scope_env_t *env,
                                      const cdd_cst_node_t *node,
                                      cdd_cst_scope_t **io_scope) {
@@ -728,6 +776,15 @@ cdd_c_error_t gnu_opt_scope_for_node(const cdd_cst_scope_env_t *env,
   return CDD_C_SUCCESS;
 }
 
+/**
+ * @brief Best-effort symbol lookup in `scope` and ancestor scopes.
+ *
+ * @param[in] scope Starting lexical scope.
+ * @param[in] name Symbol identifier to look up.
+ * @param[in] kind Symbol namespace/kind filter.
+ * @param[out] out_sym Found symbol pointer, or NULL when not found.
+ * @return CDD_C_SUCCESS or fault-injected error code.
+ */
 cdd_c_error_t gnu_opt_scope_lookup(const cdd_cst_scope_t *scope,
                                    const char *name,
                                    enum cdd_cst_symbol_kind_t kind,
@@ -745,6 +802,20 @@ cdd_c_error_t gnu_opt_scope_lookup(const cdd_cst_scope_t *scope,
   return CDD_C_SUCCESS;
 }
 
+/**
+ * @brief Best-effort scoped type evaluation returning `*out_ok = 1` on success.
+ *
+ * @param[in] gctx Optional GNU standardizer context.
+ * @param[in] context_node Optional CST node locating the active lexical scope.
+ * @param[in] tokens Token slice to evaluate.
+ * @param[in] num_tokens Number of tokens in `tokens`.
+ * @param[in] mode Evaluation mode.
+ * @param[out] out_buf Output buffer receiving canonical C type text.
+ * @param[in] out_cap Capacity of `out_buf`.
+ * @param[out] out_is_type_expr Optional flag set to 1 if `tokens` names a type.
+ * @param[out] out_ok Receives 1 if type evaluation succeeded, 0 otherwise.
+ * @return CDD_C_SUCCESS or fault-injected error code.
+ */
 cdd_c_error_t gnu_opt_eval_type_scoped(struct gnu_standardizer_ctx_t *gctx,
                                        cdd_cst_node_t *context_node,
                                        const cdd_token_t *tokens,
@@ -766,6 +837,17 @@ cdd_c_error_t gnu_opt_eval_type_scoped(struct gnu_standardizer_ctx_t *gctx,
   return CDD_C_SUCCESS;
 }
 
+/**
+ * @brief Pools `snippet`, parses it via `cdd_cst_builder_t`, and splices its
+ * children into `*target_parent` at `[insert_idx, insert_idx + delete_cnt)`.
+ *
+ * @param[in,out] tree Owning CST tree.
+ * @param[in,out] target_parent Pointer to parent node pointer.
+ * @param[in] insert_idx Child insertion index.
+ * @param[in] delete_cnt Number of existing children to replace.
+ * @param[in] snippet C source snippet to pool and splice.
+ * @return CDD_C_SUCCESS on success, or error code on failure.
+ */
 cdd_c_error_t gnu_splice_snippet_at(cdd_cst_tree_t *tree,
                                     cdd_cst_node_t **target_parent,
                                     size_t insert_idx, size_t delete_cnt,
@@ -789,6 +871,17 @@ cdd_c_error_t gnu_splice_snippet_at(cdd_cst_tree_t *tree,
     return cdd_c_keep_err(rc, cdd_c_keep_err(cdd_cst_builder_free(&bld),
                                              cdd_cst_free_node(node)));
   }
+  if (delete_cnt == 0 && insert_idx < (*target_parent)->num_children) {
+    const cdd_cst_child_t *tch = &(*target_parent)->children[insert_idx];
+    while (tch->kind == CDD_CST_CHILD_NODE && tch->val.node->num_children > 0) {
+      tch = &tch->val.node->children[0];
+    }
+    if (tch->kind == CDD_CST_CHILD_TOKEN && tch->val.token->leading_trivia) {
+      node->children[0].val.token->leading_trivia =
+          tch->val.token->leading_trivia;
+      tch->val.token->leading_trivia = NULL;
+    }
+  }
   rc = cdd_cst_splice_children(tree, target_parent, insert_idx, delete_cnt,
                                node->children, node->num_children);
   if (rc != CDD_C_SUCCESS) {
@@ -797,4 +890,107 @@ cdd_c_error_t gnu_splice_snippet_at(cdd_cst_tree_t *tree,
   }
   return cdd_c_keep_err(cdd_cst_builder_free(&bld),
                         cdd_cst_free_node_only(node));
+}
+
+/**
+ * @brief Serializes `toks[0..count)` into `out_buf` by iterating tokens without
+ * subtracting `start` pointers across separate heap allocations.
+ *
+ * @param[in] toks First token of slice.
+ * @param[in] count Number of tokens in slice.
+ * @param[out] out_buf Destination character buffer.
+ * @param[in] cap Capacity of `out_buf` in bytes.
+ * @return CDD_C_SUCCESS on success, or error code on failure.
+ */
+cdd_c_error_t gnu_tokens_to_str(const cdd_token_t *toks, size_t count,
+                                char *out_buf, size_t cap) {
+  size_t pos = 0;
+  size_t k;
+  const cdd_token_t *prev = NULL;
+#ifdef CDD_BUILD_TESTS
+  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+    return CDD_C_ERROR_UNKNOWN;
+#endif
+  if (!out_buf || cap == 0)
+    return CDD_C_ERROR_INVALID_ARGUMENT;
+  out_buf[0] = '\0';
+  if (!toks)
+    return CDD_C_SUCCESS;
+  for (k = 0; k < count; k++) {
+    const cdd_token_t *cur = &toks[k];
+    int need_sp = 0;
+    if (cur->length == 0)
+      continue;
+    if (prev != NULL) {
+      unsigned char c1 = prev->start[prev->length - 1];
+      unsigned char c2 = cur->start[0];
+      if (prev->trailing_trivia != NULL || cur->leading_trivia != NULL) {
+        need_sp = 1;
+      } else if ((isalnum(c1) || c1 == '_') &&
+                 (isalnum(c2) || c2 == '_' || c2 == '"' || c2 == '\'')) {
+        need_sp = 1;
+      } else if (((c1 == '+' && c2 == '+') || (c1 == '-' && c2 == '-') ||
+                  ((c1 == 'e' || c1 == 'E' || c1 == 'p' || c1 == 'P') &&
+                   (c2 == '+' || c2 == '-'))) &&
+                 cur->offset != prev->offset + 1) {
+        need_sp = 1;
+      }
+    }
+    if (need_sp && pos + 1 < cap) {
+      out_buf[pos++] = ' ';
+    }
+    if (pos + cur->length < cap) {
+      memcpy(out_buf + pos, cur->start, cur->length);
+      pos += cur->length;
+    }
+    prev = cur;
+  }
+  out_buf[pos] = '\0';
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Checks if `tok` is a built-in C type/storage/qualifier keyword or
+ * standard fixed-width integer typedef name.
+ *
+ * @param[in] tok Token to inspect.
+ * @param[out] out_is_type_kw Receives 1 if `tok` is a type keyword, else 0.
+ * @return CDD_C_SUCCESS or error code.
+ */
+cdd_c_error_t gnu_is_type_kw_tok(const cdd_token_t *tok, int *out_is_type_kw) {
+  static const char *const k_type_kws[] = {
+      "void",       "char",      "short",      "int",      "long",
+      "float",      "double",    "signed",     "unsigned", "struct",
+      "union",      "enum",      "const",      "volatile", "restrict",
+      "__restrict", "static",    "extern",     "register", "auto",
+      "inline",     "__inline",  "__inline__", "_Bool",    "bool",
+      "__int128",   "__int64",   "size_t",     "ssize_t",  "ptrdiff_t",
+      "intptr_t",   "uintptr_t", "int8_t",     "uint8_t",  "int16_t",
+      "uint16_t",   "int32_t",   "uint32_t",   "int64_t",  "uint64_t"};
+  size_t k;
+#ifdef CDD_BUILD_TESTS
+  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+    return CDD_C_ERROR_UNKNOWN;
+#endif
+  if (!out_is_type_kw)
+    return CDD_C_ERROR_INVALID_ARGUMENT;
+  *out_is_type_kw = 0;
+  if (!tok || tok->length == 0)
+    return CDD_C_SUCCESS;
+  if (tok->kind == CDD_TOKEN_KEYWORD_INT ||
+      tok->kind == CDD_TOKEN_KEYWORD_STRUCT ||
+      tok->kind == CDD_TOKEN_KEYWORD___INT128 ||
+      tok->kind == CDD_TOKEN_KEYWORD_TYPEOF ||
+      tok->kind == CDD_TOKEN_KEYWORD___AUTO_TYPE) {
+    *out_is_type_kw = 1;
+    return CDD_C_SUCCESS;
+  }
+  for (k = 0; k < sizeof(k_type_kws) / sizeof(k_type_kws[0]); k++) {
+    size_t kl = strlen(k_type_kws[k]);
+    if (tok->length == kl && memcmp(tok->start, k_type_kws[k], kl) == 0) {
+      *out_is_type_kw = 1;
+      return CDD_C_SUCCESS;
+    }
+  }
+  return CDD_C_SUCCESS;
 }

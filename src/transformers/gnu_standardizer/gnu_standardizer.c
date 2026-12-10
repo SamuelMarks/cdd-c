@@ -75,7 +75,8 @@ static cdd_c_error_t gnu_collect_nested_scope_vars(
 }
 /**
  * @brief Checks if `func` (`func->parent->kind == CDD_CST_BLOCK`) is a genuine
- * `while`, `switch`) or aggregate block.
+ * GNU nested function definition rather than a control-flow statement (`if`,
+ * `while`, `switch`), label/case-prefixed macro block, or aggregate block.
  *
  * @param[in] func Candidate `CDD_CST_FUNCTION_DEFINITION` node.
  * @param[in] name_tok Identifier token immediately preceding `(`.
@@ -88,23 +89,45 @@ static cdd_c_error_t gnu_is_real_nested_fn(const cdd_cst_node_t *func,
                                            size_t lparen_child_idx,
                                            int *out_is_nested_fn) {
   static const char *const k_non_fn[] = {"if",
+                                         "else",
                                          "for",
                                          "while",
+                                         "do",
                                          "switch",
+                                         "case",
+                                         "default",
+                                         "return",
+                                         "goto",
+                                         "break",
+                                         "continue",
                                          "catch",
+                                         "typedef",
                                          "sizeof",
                                          "typeof",
+                                         "__typeof",
                                          "__typeof__",
                                          "typeof_unqual",
+                                         "__typeof_unqual__",
                                          "__attribute__",
                                          "__attribute",
                                          "__declspec",
                                          "_Alignas",
                                          "_Alignof",
                                          "__alignof",
-                                         "__alignof__"};
+                                         "__alignof__",
+                                         "__aligned",
+                                         "__packed",
+                                         "PACKED",
+                                         "__unused",
+                                         "__dead2",
+                                         "__pure2",
+                                         "__section"};
   size_t k;
   int has_body = 0;
+  int has_ret_spec = 0;
+  size_t rparen_child_idx = 0;
+  int pd = 1;
+  cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
   if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
     return CDD_C_ERROR_UNKNOWN;
@@ -121,17 +144,120 @@ static cdd_c_error_t gnu_is_real_nested_fn(const cdd_cst_node_t *func,
   for (k = 0; k < lparen_child_idx; k++) {
     if (func->children[k].kind == CDD_CST_CHILD_TOKEN) {
       const cdd_token_t *tk = func->children[k].val.token;
-      if (tk->kind == CDD_TOKEN_ASSIGN || tk->kind == CDD_TOKEN_SEMICOLON)
+      size_t nk;
+      if (tk->kind == CDD_TOKEN_ASSIGN || tk->kind == CDD_TOKEN_SEMICOLON ||
+          tk->kind == CDD_TOKEN_COLON ||
+          (tk->kind >= CDD_TOKEN_KEYWORD_IF &&
+           tk->kind <= CDD_TOKEN_KEYWORD_GOTO) ||
+          tk->kind == CDD_TOKEN_NUMBER || tk->kind == CDD_TOKEN_STRING ||
+          tk->kind == CDD_TOKEN_CHAR) {
         return CDD_C_SUCCESS;
-      if (tk->length == 7 && memcmp(tk->start, "typedef", 7) == 0)
+      }
+      for (nk = 0; nk < sizeof(k_non_fn) / sizeof(k_non_fn[0]); nk++) {
+        size_t nkl = strlen(k_non_fn[nk]);
+        if (tk->length == nkl && memcmp(tk->start, k_non_fn[nk], nkl) == 0)
+          return CDD_C_SUCCESS;
+      }
+      if (k + 1 < lparen_child_idx) {
+        int is_tkw = 0;
+        rc = gnu_is_type_kw_tok(tk, &is_tkw);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        if (is_tkw || tk->kind == CDD_TOKEN_IDENTIFIER)
+          has_ret_spec = 1;
+      }
+    }
+  }
+  if (!has_ret_spec)
+    return CDD_C_SUCCESS;
+
+  for (k = lparen_child_idx + 1; k < func->num_children; k++) {
+    if (func->children[k].kind == CDD_CST_CHILD_TOKEN) {
+      const cdd_token_t *tk = func->children[k].val.token;
+      if (tk->kind == CDD_TOKEN_LPAREN)
+        pd++;
+      else if (tk->kind == CDD_TOKEN_RPAREN) {
+        pd--;
+        if (pd == 0) {
+          rparen_child_idx = k;
+          break;
+        }
+      }
+    }
+  }
+
+  /* Validate parameter list inside `( ... )`: accept `()`, `(void)`, or typed
+     parameters with no expression operators/literals outside `[...]`. */
+  {
+    size_t total_ptoks = 0;
+    const cdd_token_t *only_ptok = NULL;
+    size_t seg_toks = 0;
+    int seg_has_type_kw = 0;
+    int seg_dots = 0;
+    int inner_pd = 0;
+    int inner_bd = 0;
+    for (k = lparen_child_idx + 1; k < rparen_child_idx; k++) {
+      const cdd_token_t *tk = func->children[k].val.token;
+      int is_tkw = 0;
+      total_ptoks++;
+      only_ptok = tk;
+      if (tk->kind == CDD_TOKEN_LPAREN)
+        inner_pd++;
+      else if (tk->kind == CDD_TOKEN_RPAREN)
+        inner_pd--;
+      else if (tk->kind == CDD_TOKEN_LBRACKET)
+        inner_bd++;
+      else if (tk->kind == CDD_TOKEN_RBRACKET)
+        inner_bd--;
+      else if (inner_pd == 0 && inner_bd == 0 && tk->kind == CDD_TOKEN_COMMA) {
+        if (!(seg_dots == 3 || seg_toks >= 2 || seg_has_type_kw))
+          return CDD_C_SUCCESS;
+        seg_toks = 0;
+        seg_has_type_kw = 0;
+        seg_dots = 0;
+        continue;
+      }
+      if (inner_bd == 0 &&
+          (tk->kind == CDD_TOKEN_LT || tk->kind == CDD_TOKEN_GT ||
+           tk->kind == CDD_TOKEN_EQ || tk->kind == CDD_TOKEN_NEQ ||
+           tk->kind == CDD_TOKEN_PLUS || tk->kind == CDD_TOKEN_MINUS ||
+           tk->kind == CDD_TOKEN_SLASH || tk->kind == CDD_TOKEN_ASSIGN ||
+           tk->kind == CDD_TOKEN_COLON || tk->kind == CDD_TOKEN_STRING ||
+           tk->kind == CDD_TOKEN_CHAR || tk->kind == CDD_TOKEN_NUMBER ||
+           tk->kind == CDD_TOKEN_OTHER)) {
+        return CDD_C_SUCCESS;
+      }
+      if (tk->kind == CDD_TOKEN_DOT) {
+        seg_dots++;
+      } else {
+        rc = gnu_is_type_kw_tok(tk, &is_tkw);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        if (is_tkw)
+          seg_has_type_kw = 1;
+        seg_toks++;
+      }
+    }
+    if (total_ptoks == 1) {
+      if (!(only_ptok->length == 4 &&
+            memcmp(only_ptok->start, "void", 4) == 0)) {
+        int is_tkw = 0;
+        rc = gnu_is_type_kw_tok(only_ptok, &is_tkw);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        if (!is_tkw)
+          return CDD_C_SUCCESS;
+      }
+    } else if (total_ptoks > 1) {
+      if (!(seg_dots == 3 || seg_toks >= 2 || seg_has_type_kw))
         return CDD_C_SUCCESS;
     }
   }
-  for (k = lparen_child_idx + 1; k < func->num_children; k++) {
+
+  for (k = rparen_child_idx + 1; k < func->num_children && !has_body; k++) {
     if (func->children[k].kind == CDD_CST_CHILD_NODE &&
         func->children[k].val.node->kind == CDD_CST_BLOCK) {
       has_body = 1;
-      break;
     }
   }
   *out_is_nested_fn = has_body;
@@ -565,7 +691,7 @@ gnu_lift_nested_function(cdd_cst_tree_t *tree,
   return rc_free;
 }
 
-/*
+/**
  * @brief Standardizes GNU function-level extensions (inline assembly, magic
  * function name identifiers, control-flow graph verification, and nested
  * functions/trampolines) using semantic context.
@@ -637,31 +763,30 @@ cdd_c_error_t gnu_standardize_fn_ctx(cdd_cst_tree_t *tree,
     /* Detect nested functions and trampolines, then lift direct-call nested
        functions to file scope */
     if (name_tok && func->parent->kind == CDD_CST_BLOCK) {
-      struct tramp_ctx t_ctx;
-      cdd_cst_node_t *parent_func;
       int is_real_nested = 0;
-      t_ctx.name = name_tok->start;
-      t_ctx.length = name_tok->length;
-      t_ctx.is_tramp = 0;
-      t_ctx.func_node = func;
-
-      parent_func = func->parent;
-      while (parent_func && parent_func->kind != CDD_CST_FUNCTION_DEFINITION) {
-        parent_func = parent_func->parent;
-      }
-      rc = cdd_cst_traverse_preorder(parent_func ? parent_func : tree->root,
-                                     cdd_tramp_visitor, &t_ctx);
-      if (t_ctx.is_tramp) {
-        C_CDD_FREE(res.nodes);
-        return cdd_c_keep_err(CDD_C_ERROR_SYSTEM, rc);
-      }
-
       rc = gnu_is_real_nested_fn(func, name_tok, lparen_j, &is_real_nested);
       if (rc != CDD_C_SUCCESS) {
         C_CDD_FREE(res.nodes);
         return rc;
       }
       if (is_real_nested) {
+        struct tramp_ctx t_ctx;
+        cdd_cst_node_t *parent_func = func->parent;
+        t_ctx.name = name_tok->start;
+        t_ctx.length = name_tok->length;
+        t_ctx.is_tramp = 0;
+        t_ctx.func_node = func;
+
+        while (parent_func &&
+               parent_func->kind != CDD_CST_FUNCTION_DEFINITION) {
+          parent_func = parent_func->parent;
+        }
+        rc = cdd_cst_traverse_preorder(parent_func ? parent_func : tree->root,
+                                       cdd_tramp_visitor, &t_ctx);
+        if (t_ctx.is_tramp) {
+          C_CDD_FREE(res.nodes);
+          return cdd_c_keep_err(CDD_C_ERROR_SYSTEM, rc);
+        }
         rc = gnu_lift_nested_function(tree, gctx, func, parent_func, name_tok,
                                       lparen_j);
         if (rc != CDD_C_SUCCESS) {
@@ -675,7 +800,7 @@ cdd_c_error_t gnu_standardize_fn_ctx(cdd_cst_tree_t *tree,
   return rc_free;
 }
 
-/*
+/**
  * @brief Standardizes GNU function-level extensions without external context.
  *
  * @param[in,out] tree CST tree to transform.
@@ -685,7 +810,7 @@ cdd_c_error_t gnu_standardize_fn(cdd_cst_tree_t *tree) {
   return gnu_standardize_fn_ctx(tree, NULL);
 }
 
-/*
+/**
  * @brief Applies GNU extension standardization transformations to the CST.
  *
  * @param[in,out] tree CST tree to transform.

@@ -241,6 +241,9 @@ static cdd_c_error_t sem_eval_enum_expr(cdd_cst_scope_env_t *env,
                                         size_t n, long *out_val, int *out_ok) {
   size_t i = 0;
   int neg = 0;
+  int bitnot = 0;
+  long raw_v = 0;
+  int got_v = 0;
   const cdd_token_t *t;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
@@ -256,7 +259,12 @@ static cdd_c_error_t sem_eval_enum_expr(cdd_cst_scope_env_t *env,
     i++;
   } else if (i < n && toks[i]->kind == CDD_TOKEN_PLUS) {
     i++;
+  } else if (i < n && toks[i]->kind == CDD_TOKEN_TILDE) {
+    bitnot = 1;
+    i++;
   }
+  while (i < n && toks[i]->kind == CDD_TOKEN_LPAREN)
+    i++;
   if (i >= n)
     return CDD_C_SUCCESS;
   t = toks[i];
@@ -273,16 +281,16 @@ static cdd_c_error_t sem_eval_enum_expr(cdd_cst_scope_env_t *env,
     } else {
       v = strtol(buf, NULL, 0);
     }
-    *out_val = neg ? -v : v;
-    *out_ok = 1;
+    raw_v = v;
+    got_v = 1;
   } else if (t->kind == CDD_TOKEN_CHAR && t->length >= 3) {
     long v = (unsigned char)t->start[1];
     if (t->start[1] == 92 && t->length >= 4) {
       char esc = (char)t->start[2];
       v = (esc == 'n') ? 10 : (esc == '0' ? 0 : (unsigned char)esc);
     }
-    *out_val = neg ? -v : v;
-    *out_ok = 1;
+    raw_v = v;
+    got_v = 1;
   } else if (t->kind == CDD_TOKEN_IDENTIFIER && t->length < 120) {
     char id_buf[128];
     cdd_cst_symbol_t *sym = NULL;
@@ -292,9 +300,13 @@ static cdd_c_error_t sem_eval_enum_expr(cdd_cst_scope_env_t *env,
     if (rc != CDD_C_SUCCESS)
       return rc;
     if (sym) {
-      *out_val = neg ? -sym->enum_value : sym->enum_value;
-      *out_ok = 1;
+      raw_v = sym->enum_value;
+      got_v = 1;
     }
+  }
+  if (got_v) {
+    *out_val = neg ? -raw_v : (bitnot ? ~raw_v : raw_v);
+    *out_ok = 1;
   }
   return CDD_C_SUCCESS;
 }
@@ -387,6 +399,7 @@ sem_parse_declarator_list(cdd_cst_scope_env_t *env, const char *base_type,
     {
       size_t decl_end = seg_end;
       int ptr_count = 0;
+      int last_ptr_const = 0;
       int is_func_decl = 0;
       int is_fn_ptr = 0;
       size_t arr_len = 0;
@@ -415,6 +428,7 @@ sem_parse_declarator_list(cdd_cst_scope_env_t *env, const char *base_type,
         }
         if (toks[k]->kind == CDD_TOKEN_STAR) {
           ptr_count++;
+          last_ptr_const = 0;
         } else if (toks[k]->kind == CDD_TOKEN_LPAREN) {
           if (k + 2 < decl_end && toks[k + 1]->kind == CDD_TOKEN_STAR &&
               toks[k + 2]->kind == CDD_TOKEN_IDENTIFIER) {
@@ -441,7 +455,7 @@ sem_parse_declarator_list(cdd_cst_scope_env_t *env, const char *base_type,
                            (unsigned long)arr_len);
             }
           } else if (arr_suffix[0] == '\0') {
-            CDD_SNPRINTF(arr_suffix, sizeof(arr_suffix), " *");
+            CDD_SNPRINTF(arr_suffix, sizeof(arr_suffix), "*");
           }
           while (k < decl_end && toks[k]->kind != CDD_TOKEN_RBRACKET)
             k++;
@@ -455,6 +469,9 @@ sem_parse_declarator_list(cdd_cst_scope_env_t *env, const char *base_type,
             size_t nl = toks[k]->length < 127 ? toks[k]->length : 127;
             memcpy(id_name, toks[k]->start, nl);
             id_name[nl] = '\0';
+          } else if (ptr_count > 0 && id_name[0] == '\0' &&
+                     toks[k]->length == 5) {
+            last_ptr_const = 1;
           }
         }
       }
@@ -487,10 +504,22 @@ sem_parse_declarator_list(cdd_cst_scope_env_t *env, const char *base_type,
         }
 
         if (tag_owner) {
+          cdd_cst_field_info_t *tfi;
           rc = cdd_cst_symbol_add_field(tag_owner, id_name, full_type, arr_len,
                                         colon_pos < seg_end ? 1 : 0);
           if (rc != CDD_C_SUCCESS)
             return rc;
+          tfi = tag_owner->fields;
+          while (tfi->next)
+            tfi = tfi->next;
+          if (!has_arr && !is_fn_ptr) {
+            if (ptr_count > 0) {
+              tfi->is_ptr_const = last_ptr_const;
+            } else if (!tfi->is_bitfield &&
+                       strncmp(base_type, "const ", 6) == 0) {
+              tfi->is_val_const = 1;
+            }
+          }
         } else {
           enum cdd_cst_symbol_kind_t sk =
               is_typedef ? CDD_CST_SYMBOL_TYPEDEF
@@ -696,6 +725,10 @@ sem_extract_decl_specs(cdd_cst_scope_env_t *env, const cdd_token_t *const *toks,
       return rc;
     if (m) {
       i++;
+      if (t->length == 6 && memcmp(t->start, "extern", 6) == 0 && i < n &&
+          toks[i]->kind == CDD_TOKEN_STRING) {
+        i++;
+      }
       continue;
     }
 
@@ -799,6 +832,74 @@ sem_extract_decl_specs(cdd_cst_scope_env_t *env, const cdd_token_t *const *toks,
   return CDD_C_SUCCESS;
 }
 
+static cdd_c_error_t sem_analyze_aggregate_into(
+    cdd_cst_scope_env_t *env, cdd_cst_node_t *node,
+    cdd_cst_node_t *trailing_node, cdd_cst_symbol_t *field_owner,
+    struct cdd_semantic_scan_ctx_t *ctx, int *out_consumed_next);
+
+/**
+ * @brief Classifies pre-`{` tokens of a candidate aggregate declaration.
+ *
+ * @param[in] pre_toks Tokens preceding the `{ ... }` block.
+ * @param[in] n_pre Number of tokens in `pre_toks`.
+ * @param[out] out_is_typedef Receives 1 if `typedef` was present, else 0.
+ * @param[out] out_agg_kind Receives -1 if function `(`, 0 if none, 1 struct,
+ * 2 union, 3 enum.
+ * @param[out] out_tag Buffer receiving explicit tag identifier (empty if anon).
+ * @param[in] tag_cap Capacity of `out_tag`.
+ * @return CDD_C_SUCCESS or error code.
+ */
+static cdd_c_error_t sem_classify_agg_header(const cdd_token_t *const *pre_toks,
+                                             size_t n_pre, int *out_is_typedef,
+                                             int *out_agg_kind, char *out_tag,
+                                             size_t tag_cap) {
+  size_t i;
+  cdd_c_error_t rc;
+
+  *out_is_typedef = 0;
+  *out_agg_kind = 0;
+  out_tag[0] = '\0';
+
+  for (i = 0; i < n_pre; i++) {
+    int skipped = 0;
+    rc = sem_skip_attr(pre_toks, n_pre, &i, &skipped);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    if (skipped) {
+      i--;
+      continue;
+    }
+    if (pre_toks[i]->kind == CDD_TOKEN_LPAREN) {
+      *out_agg_kind = -1;
+      return CDD_C_SUCCESS;
+    }
+    if (pre_toks[i]->length == 7 &&
+        memcmp(pre_toks[i]->start, "typedef", 7) == 0) {
+      *out_is_typedef = 1;
+    } else if (pre_toks[i]->kind == CDD_TOKEN_KEYWORD_STRUCT ||
+               (pre_toks[i]->length == 5 &&
+                memcmp(pre_toks[i]->start, "union", 5) == 0) ||
+               (pre_toks[i]->length == 4 &&
+                memcmp(pre_toks[i]->start, "enum", 4) == 0)) {
+      if (pre_toks[i]->kind == CDD_TOKEN_KEYWORD_STRUCT)
+        *out_agg_kind = 1;
+      else if (pre_toks[i]->length == 5)
+        *out_agg_kind = 2;
+      else
+        *out_agg_kind = 3;
+      if (i + 1 < n_pre && pre_toks[i + 1]->kind == CDD_TOKEN_IDENTIFIER) {
+        size_t max_l = tag_cap - 1;
+        size_t nl =
+            pre_toks[i + 1]->length < max_l ? pre_toks[i + 1]->length : max_l;
+        memcpy(out_tag, pre_toks[i + 1]->start, nl);
+        out_tag[nl] = '\0';
+        i++;
+      }
+    }
+  }
+  return CDD_C_SUCCESS;
+}
+
 /**
  * @brief Parses all member declarations inside a `struct` or `union` block into
  * `tag_sym->fields`.
@@ -806,17 +907,19 @@ sem_extract_decl_specs(cdd_cst_scope_env_t *env, const cdd_token_t *const *toks,
  * @param[in,out] env Active scope environment.
  * @param[in,out] tag_sym Struct or union tag symbol.
  * @param[in] body_block CST block node `{ ... }` of the struct/union.
+ * @param[in,out] ctx Semantic scan state.
  * @return CDD_C_SUCCESS on success, or error code.
  */
-static cdd_c_error_t sem_parse_record_fields(cdd_cst_scope_env_t *env,
-                                             cdd_cst_symbol_t *tag_sym,
-                                             cdd_cst_node_t *body_block) {
+static cdd_c_error_t
+sem_parse_record_fields(cdd_cst_scope_env_t *env, cdd_cst_symbol_t *tag_sym,
+                        cdd_cst_node_t *body_block,
+                        struct cdd_semantic_scan_ctx_t *ctx) {
   size_t i;
   cdd_c_error_t rc;
   for (i = 0; i < body_block->num_children; i++) {
     if (body_block->children[i].kind == CDD_CST_CHILD_NODE) {
       cdd_cst_node_t *mem_node = body_block->children[i].val.node;
-      const cdd_token_t *mtoks[64];
+      const cdd_token_t *mtoks[64] = {0};
       size_t mn = 0;
       cdd_cst_node_t *sub_blk = NULL;
       int is_td = 0;
@@ -826,10 +929,53 @@ static cdd_c_error_t sem_parse_record_fields(cdd_cst_scope_env_t *env,
       rc = sem_collect_direct_tokens(mem_node, mtoks, 64, &mn, &sub_blk);
       if (rc != CDD_C_SUCCESS)
         return rc;
+      if (sub_blk != NULL) {
+        cdd_cst_node_t *trail_cand = NULL;
+        int consumed_next = 0;
+        if (i + 1 < body_block->num_children &&
+            body_block->children[i + 1].kind == CDD_CST_CHILD_NODE) {
+          const cdd_token_t *ntoks[64] = {0};
+          size_t nmn = 0;
+          cdd_cst_node_t *nsub = NULL;
+          int ntd = 0;
+          char nbty[128];
+          size_t nds = 0;
+          rc = sem_collect_direct_tokens(body_block->children[i + 1].val.node,
+                                         ntoks, 64, &nmn, &nsub);
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          rc = sem_extract_decl_specs(env, ntoks, nmn, &ntd, nbty, sizeof(nbty),
+                                      &nds);
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          if (nsub == NULL && nbty[0] == '\0') {
+            trail_cand = body_block->children[i + 1].val.node;
+          }
+        }
+        rc = sem_analyze_aggregate_into(env, mem_node, trail_cand, tag_sym, ctx,
+                                        &consumed_next);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        if (consumed_next > 0)
+          i++;
+        continue;
+      }
       rc = sem_extract_decl_specs(env, mtoks, mn, &is_td, btype, sizeof(btype),
                                   &dstart);
       if (rc != CDD_C_SUCCESS)
         return rc;
+      if (btype[0] == '\0' && mn >= 3 &&
+          mtoks[0]->kind == CDD_TOKEN_IDENTIFIER &&
+          (mtoks[1]->kind == CDD_TOKEN_STAR ||
+           mtoks[1]->kind == CDD_TOKEN_IDENTIFIER)) {
+        size_t bl = 0;
+        rc =
+            sem_buf_append_tok(btype, sizeof(btype), &bl,
+                               (const char *)mtoks[0]->start, mtoks[0]->length);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        dstart = 1;
+      }
       if (btype[0] != '\0' && dstart < mn) {
         rc = sem_parse_declarator_list(env, btype, 0, tag_sym, &mtoks[dstart],
                                        mn - dstart, NULL);
@@ -842,21 +988,110 @@ static cdd_c_error_t sem_parse_record_fields(cdd_cst_scope_env_t *env,
 }
 
 /**
+ * @brief Registers an aggregate tag, its member fields or enumerators, and any
+ * trailing declarators/typedefs.
+ *
+ * @param[in,out] env Active scope environment.
+ * @param[in] is_typedef Non-zero if `typedef` storage class was present.
+ * @param[in] agg_kind 1 for struct, 2 for union, 3 for enum.
+ * @param[in] raw_tag Explicit tag name, or empty string for unnamed aggregate.
+ * @param[in] body_block CST block node `{ ... }` of the aggregate.
+ * @param[in] post_toks Trailing declarator tokens following `}`.
+ * @param[in] n_post Number of tokens in `post_toks`.
+ * @param[in] rec_decl Optional CST declaration node.
+ * @param[in,out] field_owner Optional parent struct/union symbol for nested
+ * member aggregates.
+ * @param[in,out] ctx Semantic scan state.
+ * @return CDD_C_SUCCESS or error code.
+ */
+static cdd_c_error_t sem_register_aggregate_body(
+    cdd_cst_scope_env_t *env, int is_typedef, int agg_kind, const char *raw_tag,
+    cdd_cst_node_t *body_block, const cdd_token_t *const *post_toks,
+    size_t n_post, cdd_cst_node_t *rec_decl, cdd_cst_symbol_t *field_owner,
+    struct cdd_semantic_scan_ctx_t *ctx) {
+  char tag_name[128];
+  char full_tag_type[160];
+  cdd_cst_symbol_t *tag_sym = NULL;
+  cdd_c_error_t rc;
+
+  if (raw_tag[0] == '\0') {
+    CDD_SNPRINTF(tag_name, sizeof(tag_name), "__cdd_anon_tag_%d",
+                 ctx->anon_tag_seq++);
+  } else {
+    CDD_SNPRINTF(tag_name, sizeof(tag_name), "%s", raw_tag);
+  }
+
+  if (agg_kind == 3) {
+    rc = sem_register_typed_symbol(env, tag_name, CDD_CST_SYMBOL_ENUM_TAG,
+                                   "int", rec_decl, &tag_sym);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    rc = sem_parse_enum_block(env, body_block, rec_decl);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    if (raw_tag[0] == '\0') {
+      CDD_SNPRINTF(full_tag_type, sizeof(full_tag_type), "int");
+    } else {
+      CDD_SNPRINTF(full_tag_type, sizeof(full_tag_type), "enum %s", tag_name);
+    }
+  } else {
+    int is_union = (agg_kind == 2);
+    enum cdd_cst_symbol_kind_t tkind =
+        is_union ? CDD_CST_SYMBOL_UNION_TAG : CDD_CST_SYMBOL_STRUCT_TAG;
+    CDD_SNPRINTF(full_tag_type, sizeof(full_tag_type), "%s %s",
+                 is_union ? "union" : "struct", tag_name);
+    rc = sem_register_typed_symbol(env, tag_name, tkind, full_tag_type,
+                                   rec_decl, &tag_sym);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    rc = sem_parse_record_fields(env, tag_sym, body_block, ctx);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+  }
+
+  {
+    cdd_cst_field_info_t *prev_tail = field_owner ? field_owner->fields : NULL;
+    while (prev_tail && prev_tail->next)
+      prev_tail = prev_tail->next;
+    if (n_post > 0) {
+      rc = sem_parse_declarator_list(env, full_tag_type,
+                                     field_owner ? 0 : is_typedef, field_owner,
+                                     post_toks, n_post, rec_decl);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+    }
+    if (field_owner != NULL && agg_kind != 3 &&
+        (raw_tag[0] == '\0' || strncmp(raw_tag, "_cdd_anon_", 10) == 0 ||
+         strncmp(raw_tag, "__cdd_anon_tag_", 15) == 0) &&
+        tag_sym->fields != NULL &&
+        (prev_tail ? prev_tail->next : field_owner->fields) == NULL) {
+      rc = cdd_cst_symbol_add_field(field_owner, "", full_tag_type, 0, 0);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+    }
+  }
+
+  return CDD_C_SUCCESS;
+}
+
+/**
  * @brief Analyzes a `struct`/`union`/`enum` aggregate declaration (optionally
  * split across `node` and `trailing_node` by the CST parser).
  *
  * @param[in,out] env Active scope environment.
  * @param[in] node CST node holding the aggregate specifier and `{ ... }` block.
  * @param[in] trailing_node Optional sibling CST node holding post-`}` tokens.
+ * @param[in,out] field_owner Optional parent struct/union symbol for nested
+ * aggregates.
  * @param[in,out] ctx Semantic scan state.
- * @param[out] out_consumed_next Receives 1 if `trailing_node` was consumed.
+ * @param[out] out_consumed_next Receives 1 if `trailing_node` was consumed, -1
+ * if function header.
  * @return CDD_C_SUCCESS on success, or error code.
  */
-static cdd_c_error_t sem_analyze_aggregate(cdd_cst_scope_env_t *env,
-                                           cdd_cst_node_t *node,
-                                           cdd_cst_node_t *trailing_node,
-                                           struct cdd_semantic_scan_ctx_t *ctx,
-                                           int *out_consumed_next) {
+static cdd_c_error_t sem_analyze_aggregate_into(
+    cdd_cst_scope_env_t *env, cdd_cst_node_t *node,
+    cdd_cst_node_t *trailing_node, cdd_cst_symbol_t *field_owner,
+    struct cdd_semantic_scan_ctx_t *ctx, int *out_consumed_next) {
   const cdd_token_t *pre_toks[32];
   const cdd_token_t *post_toks[64];
   size_t n_pre = 0;
@@ -865,17 +1100,12 @@ static cdd_c_error_t sem_analyze_aggregate(cdd_cst_scope_env_t *env,
   size_t i;
   int seen_block = 0;
   int is_typedef = 0;
-  int is_union = 0;
-  int is_enum = 0;
-  int is_struct = 0;
-  char tag_name[128];
-  char full_tag_type[160];
-  cdd_cst_symbol_t *tag_sym = NULL;
+  int agg_kind = 0;
+  char tag_name[121];
   cdd_cst_node_t *rec_decl = ctx->is_external ? NULL : node;
   cdd_c_error_t rc;
 
   *out_consumed_next = 0;
-  tag_name[0] = '\0';
 
   for (i = 0; i < node->num_children; i++) {
     if (node->children[i].kind == CDD_CST_CHILD_NODE) {
@@ -896,40 +1126,15 @@ static cdd_c_error_t sem_analyze_aggregate(cdd_cst_scope_env_t *env,
     }
   }
 
-  for (i = 0; i < n_pre; i++) {
-    int skipped = 0;
-    rc = sem_skip_attr(pre_toks, n_pre, &i, &skipped);
-    if (rc != CDD_C_SUCCESS)
-      return rc;
-    if (skipped) {
-      i--;
-      continue;
-    }
-    if (pre_toks[i]->length == 7 &&
-        memcmp(pre_toks[i]->start, "typedef", 7) == 0) {
-      is_typedef = 1;
-    } else if (pre_toks[i]->kind == CDD_TOKEN_KEYWORD_STRUCT ||
-               (pre_toks[i]->length == 5 &&
-                memcmp(pre_toks[i]->start, "union", 5) == 0) ||
-               (pre_toks[i]->length == 4 &&
-                memcmp(pre_toks[i]->start, "enum", 4) == 0)) {
-      if (pre_toks[i]->kind == CDD_TOKEN_KEYWORD_STRUCT)
-        is_struct = 1;
-      else if (pre_toks[i]->length == 5)
-        is_union = 1;
-      else
-        is_enum = 1;
-      if (i + 1 < n_pre && pre_toks[i + 1]->kind == CDD_TOKEN_IDENTIFIER) {
-        size_t nl =
-            pre_toks[i + 1]->length < 120 ? pre_toks[i + 1]->length : 120;
-        memcpy(tag_name, pre_toks[i + 1]->start, nl);
-        tag_name[nl] = '\0';
-        i++;
-      }
-    }
+  rc = sem_classify_agg_header(pre_toks, n_pre, &is_typedef, &agg_kind,
+                               tag_name, sizeof(tag_name));
+  if (rc != CDD_C_SUCCESS)
+    return rc;
+  if (agg_kind < 0) {
+    *out_consumed_next = -1;
+    return CDD_C_SUCCESS;
   }
-
-  if (!is_struct && !is_union && !is_enum)
+  if (agg_kind == 0)
     return CDD_C_SUCCESS;
 
   if (n_post == 0 && trailing_node && trailing_node->kind == CDD_CST_UNKNOWN) {
@@ -941,46 +1146,9 @@ static cdd_c_error_t sem_analyze_aggregate(cdd_cst_scope_env_t *env,
     *out_consumed_next = 1;
   }
 
-  if (tag_name[0] == '\0') {
-    CDD_SNPRINTF(tag_name, sizeof(tag_name), "__cdd_anon_tag_%d",
-                 ctx->anon_tag_seq++);
-  }
-
-  if (is_enum) {
-    rc = sem_register_typed_symbol(env, tag_name, CDD_CST_SYMBOL_ENUM_TAG,
-                                   "int", rec_decl, &tag_sym);
-    if (rc != CDD_C_SUCCESS)
-      return rc;
-    rc = sem_parse_enum_block(env, body_block, rec_decl);
-    if (rc != CDD_C_SUCCESS)
-      return rc;
-    if (memcmp(tag_name, "__cdd_anon_tag_", 15) == 0) {
-      CDD_SNPRINTF(full_tag_type, sizeof(full_tag_type), "int");
-    } else {
-      CDD_SNPRINTF(full_tag_type, sizeof(full_tag_type), "enum %s", tag_name);
-    }
-  } else {
-    enum cdd_cst_symbol_kind_t tkind =
-        is_union ? CDD_CST_SYMBOL_UNION_TAG : CDD_CST_SYMBOL_STRUCT_TAG;
-    CDD_SNPRINTF(full_tag_type, sizeof(full_tag_type), "%s %s",
-                 is_union ? "union" : "struct", tag_name);
-    rc = sem_register_typed_symbol(env, tag_name, tkind, full_tag_type,
-                                   rec_decl, &tag_sym);
-    if (rc != CDD_C_SUCCESS)
-      return rc;
-    rc = sem_parse_record_fields(env, tag_sym, body_block);
-    if (rc != CDD_C_SUCCESS)
-      return rc;
-  }
-
-  if (n_post > 0) {
-    rc = sem_parse_declarator_list(env, full_tag_type, is_typedef, NULL,
-                                   post_toks, n_post, rec_decl);
-    if (rc != CDD_C_SUCCESS)
-      return rc;
-  }
-
-  return CDD_C_SUCCESS;
+  return sem_register_aggregate_body(env, is_typedef, agg_kind, tag_name,
+                                     body_block, post_toks, n_post, rec_decl,
+                                     field_owner, ctx);
 }
 
 /**
@@ -1201,6 +1369,188 @@ static cdd_c_error_t extract_identifier(cdd_cst_node_t *node, char **out_name) {
 }
 
 /**
+ * @brief Attempts to recognize a function definition signature in
+ * `ftoks[0..fn)` and register its `CDD_CST_SYMBOL_FUNCTION` symbol.
+ *
+ * @param[in,out] env Active scope environment.
+ * @param[in] ftoks Pre-body signature tokens.
+ * @param[in] fn Number of tokens in `ftoks`.
+ * @param[in] decl_node Optional CST declaration node.
+ * @param[out] out_is_fn Receives 1 if a real function header was registered.
+ * @param[out] out_lparen Receives index of `(` opening parameter list.
+ * @param[out] out_rparen Receives index of matching `)`.
+ * @return CDD_C_SUCCESS or error code.
+ */
+static cdd_c_error_t
+sem_try_register_fn_tokens(cdd_cst_scope_env_t *env,
+                           const cdd_token_t *const *ftoks, size_t fn,
+                           cdd_cst_node_t *decl_node, int *out_is_fn,
+                           size_t *out_lparen, size_t *out_rparen) {
+  size_t lparen_idx = 0;
+  size_t rparen_idx = 0;
+  int is_real_fn = 0;
+  cdd_c_error_t rc;
+
+  *out_is_fn = 0;
+  *out_lparen = 0;
+  *out_rparen = 0;
+
+  if (fn >= 3) {
+    int is_ctrl = 0;
+    int has_eq = 0;
+    size_t k;
+    rc = sem_is_control_kw(ftoks[0], &is_ctrl);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    for (k = 0; k < fn; k++) {
+      if (ftoks[k]->kind == CDD_TOKEN_ASSIGN) {
+        has_eq = 1;
+        break;
+      }
+      if (ftoks[k]->kind == CDD_TOKEN_LPAREN && lparen_idx == 0 && k > 0) {
+        lparen_idx = k;
+      }
+    }
+    if (!is_ctrl && !has_eq && lparen_idx > 0 &&
+        ftoks[lparen_idx - 1]->kind == CDD_TOKEN_IDENTIFIER) {
+      int depth = 0;
+      for (k = lparen_idx; k < fn; k++) {
+        if (ftoks[k]->kind == CDD_TOKEN_LPAREN)
+          depth++;
+        else if (ftoks[k]->kind == CDD_TOKEN_RPAREN) {
+          depth--;
+          if (depth == 0) {
+            rparen_idx = k;
+            is_real_fn = 1;
+            break;
+          }
+        }
+      }
+    }
+  }
+  if (is_real_fn) {
+    int is_td = 0;
+    char ret_type[128];
+    size_t dstart = 0;
+    size_t k;
+    size_t rlen;
+    char fname[128];
+    size_t fnl;
+
+    rc = sem_extract_decl_specs(env, ftoks, lparen_idx - 1, &is_td, ret_type,
+                                sizeof(ret_type), &dstart);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    if (ret_type[0] == '\0') {
+      CDD_SNPRINTF(ret_type, sizeof(ret_type), "int");
+    }
+    rlen = strlen(ret_type);
+    for (k = dstart; k < lparen_idx - 1; k++) {
+      if (ftoks[k]->kind == CDD_TOKEN_STAR) {
+        rc = sem_buf_append_tok(ret_type, sizeof(ret_type), &rlen, "*", 1);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+      }
+    }
+    fnl = ftoks[lparen_idx - 1]->length < 127 ? ftoks[lparen_idx - 1]->length
+                                              : 127;
+    memcpy(fname, ftoks[lparen_idx - 1]->start, fnl);
+    fname[fnl] = '\0';
+    rc = sem_register_typed_symbol(env, fname, CDD_CST_SYMBOL_FUNCTION,
+                                   ret_type, decl_node, NULL);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    *out_is_fn = 1;
+    *out_lparen = lparen_idx;
+    *out_rparen = rparen_idx;
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Analyzes child CST nodes of `node` directly within
+ * `env->current_scope`.
+ *
+ * @param[in,out] env Scope environment to populate.
+ * @param[in] node Parent CST container node.
+ * @param[in,out] ctx Optional semantic scan state.
+ * @param[in] bind_ast Non-zero to bind `scope->ast_node` pointers.
+ * @return CDD_C_SUCCESS on success, or an error code.
+ */
+static cdd_c_error_t
+sem_analyze_children_in_scope(cdd_cst_scope_env_t *env, cdd_cst_node_t *node,
+                              struct cdd_semantic_scan_ctx_t *ctx,
+                              int bind_ast) {
+  size_t i;
+  cdd_c_error_t rc;
+  for (i = 0; i < node->num_children; i++) {
+    if (node->children[i].kind == CDD_CST_CHILD_NODE) {
+      cdd_cst_node_t *ch = node->children[i].val.node;
+      if (ctx && (ch->kind == CDD_CST_CLASS_DECLARATION ||
+                  ch->kind == CDD_CST_FUNCTION_DEFINITION)) {
+        static const char *const k_agg_lead[] = {"typedef", "union", "enum"};
+        const cdd_token_t *ctoks[16] = {0};
+        size_t cn = 0;
+        cdd_cst_node_t *cblk = NULL;
+        int m_lead = 0;
+        int has_assign = 0;
+        rc = sem_collect_direct_tokens(ch, ctoks, 16, &cn, &cblk);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        {
+          size_t ti;
+          int pdepth = 0;
+          for (ti = 0; ti < cn; ti++) {
+            if (ctoks[ti]->kind == CDD_TOKEN_LPAREN)
+              pdepth++;
+            else if (ctoks[ti]->kind == CDD_TOKEN_RPAREN && pdepth > 0)
+              pdepth--;
+            else if (pdepth == 0) {
+              if (ctoks[ti]->kind == CDD_TOKEN_ASSIGN) {
+                has_assign = 1;
+              } else {
+                int m_cur = 0;
+                rc = sem_tok_in_table(
+                    ctoks[ti], k_agg_lead,
+                    sizeof(k_agg_lead) / sizeof(k_agg_lead[0]), &m_cur);
+                if (rc != CDD_C_SUCCESS)
+                  return rc;
+                if (ctoks[ti]->kind == CDD_TOKEN_KEYWORD_STRUCT || m_cur) {
+                  m_lead = 1;
+                }
+              }
+            }
+          }
+        }
+        if (cblk && !has_assign &&
+            (ch->kind == CDD_CST_CLASS_DECLARATION || m_lead)) {
+          cdd_cst_node_t *next_sib = NULL;
+          int consumed_next = 0;
+          if (i + 1 < node->num_children &&
+              node->children[i + 1].kind == CDD_CST_CHILD_NODE) {
+            next_sib = node->children[i + 1].val.node;
+          }
+          rc = sem_analyze_aggregate_into(env, ch, next_sib, NULL, ctx,
+                                          &consumed_next);
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          if (consumed_next >= 0) {
+            if (consumed_next > 0)
+              i++;
+            continue;
+          }
+        }
+      }
+
+      rc = analyze_node_ctx(env, ch, ctx, bind_ast);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+    }
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
  * @brief Analyzes a CST node and its children to populate scopes, tags,
  * typedefs, functions, parameters, variables, and included headers.
  *
@@ -1215,7 +1565,6 @@ static cdd_c_error_t analyze_node_ctx(cdd_cst_scope_env_t *env,
                                       struct cdd_semantic_scan_ctx_t *ctx,
                                       int bind_ast) {
   cdd_c_error_t rc;
-  size_t i;
   int entered_scope = 0;
 
   if (!node)
@@ -1243,76 +1592,19 @@ static cdd_c_error_t analyze_node_ctx(cdd_cst_scope_env_t *env,
       rc = sem_collect_direct_tokens(node, ftoks, 128, &fn, &fblk);
       if (rc != CDD_C_SUCCESS)
         return rc;
-      if (fn >= 3) {
-        int is_ctrl = 0;
-        int has_eq = 0;
-        size_t k;
-        rc = sem_is_control_kw(ftoks[0], &is_ctrl);
-        if (rc != CDD_C_SUCCESS)
-          return rc;
-        for (k = 0; k < fn; k++) {
-          if (ftoks[k]->kind == CDD_TOKEN_ASSIGN) {
-            has_eq = 1;
-            break;
-          }
-          if (ftoks[k]->kind == CDD_TOKEN_LPAREN && lparen_idx == 0 && k > 0) {
-            lparen_idx = k;
-          }
-        }
-        if (!is_ctrl && !has_eq && lparen_idx > 0 &&
-            ftoks[lparen_idx - 1]->kind == CDD_TOKEN_IDENTIFIER) {
-          int depth = 0;
-          for (k = lparen_idx; k < fn; k++) {
-            if (ftoks[k]->kind == CDD_TOKEN_LPAREN)
-              depth++;
-            else if (ftoks[k]->kind == CDD_TOKEN_RPAREN) {
-              depth--;
-              if (depth == 0) {
-                rparen_idx = k;
-                is_real_fn = 1;
-                break;
-              }
-            }
-          }
-        }
+      if (fn == 2 && ftoks[0]->length == 6 &&
+          memcmp(ftoks[0]->start, "extern", 6) == 0 &&
+          ftoks[1]->kind == CDD_TOKEN_STRING && fblk) {
+        return sem_analyze_children_in_scope(env, fblk, ctx, bind_ast);
       }
-      if (is_real_fn) {
-        int is_td = 0;
-        char ret_type[128];
-        size_t dstart = 0;
-        size_t k;
-        size_t rlen;
-        char fname[128];
-        size_t fnl;
-
-        rc = sem_extract_decl_specs(env, ftoks, lparen_idx - 1, &is_td,
-                                    ret_type, sizeof(ret_type), &dstart);
-        if (rc != CDD_C_SUCCESS)
-          return rc;
-        if (ret_type[0] == '\0') {
-          CDD_SNPRINTF(ret_type, sizeof(ret_type), "int");
-        }
-        rlen = strlen(ret_type);
-        for (k = dstart; k < lparen_idx - 1; k++) {
-          if (ftoks[k]->kind == CDD_TOKEN_STAR) {
-            rc = sem_buf_append_tok(ret_type, sizeof(ret_type), &rlen, "*", 1);
-            if (rc != CDD_C_SUCCESS)
-              return rc;
-          }
-        }
-        fnl = ftoks[lparen_idx - 1]->length < 127
-                  ? ftoks[lparen_idx - 1]->length
-                  : 127;
-        memcpy(fname, ftoks[lparen_idx - 1]->start, fnl);
-        fname[fnl] = '\0';
-        rc = sem_register_typed_symbol(env, fname, CDD_CST_SYMBOL_FUNCTION,
-                                       ret_type, ctx->is_external ? NULL : node,
-                                       NULL);
-        if (rc != CDD_C_SUCCESS)
-          return rc;
-      } else if (fn > 3 && ftoks[0]->length == 3 &&
-                 memcmp(ftoks[0]->start, "for", 3) == 0 &&
-                 ftoks[1]->kind == CDD_TOKEN_LPAREN) {
+      rc = sem_try_register_fn_tokens(env, ftoks, fn,
+                                      ctx->is_external ? NULL : node,
+                                      &is_real_fn, &lparen_idx, &rparen_idx);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      if (!is_real_fn && fn > 3 && ftoks[0]->length == 3 &&
+          memcmp(ftoks[0]->start, "for", 3) == 0 &&
+          ftoks[1]->kind == CDD_TOKEN_LPAREN) {
         size_t semi = 2;
         while (semi < fn && ftoks[semi]->kind != CDD_TOKEN_SEMICOLON)
           semi++;
@@ -1406,6 +1698,154 @@ static cdd_c_error_t analyze_node_ctx(cdd_cst_scope_env_t *env,
         return rc;
     }
     break;
+  case CDD_CST_PREPROC_CONDITIONAL:
+    if (ctx) {
+      size_t ci = 0;
+      cdd_cst_node_t *rec_decl = ctx->is_external ? NULL : node;
+      while (ci < node->num_children) {
+        if (node->children[ci].kind == CDD_CST_CHILD_TOKEN) {
+          const cdd_token_t *ct = node->children[ci].val.token;
+          if (ct->kind == CDD_TOKEN_PREPROC_INCLUDE) {
+            rc = sem_scan_include_token(env, ct, ctx);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+            ci++;
+            continue;
+          }
+          if (ct->length == 0 ||
+              (ct->kind >= CDD_TOKEN_PREPROC_INCLUDE &&
+               ct->kind <= CDD_TOKEN_PREPROC_PRAGMA) ||
+              (ct->kind == CDD_TOKEN_OTHER && ct->start[0] == '#') ||
+              ct->kind == CDD_TOKEN_LBRACE || ct->kind == CDD_TOKEN_RBRACE ||
+              ct->kind == CDD_TOKEN_SEMICOLON) {
+            ci++;
+            continue;
+          }
+        } else {
+          rc =
+              analyze_node_ctx(env, node->children[ci].val.node, ctx, bind_ast);
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          ci++;
+          continue;
+        }
+        {
+          const cdd_token_t *utoks[128];
+          size_t un = 0;
+          int handled_blk = 0;
+          int saw_semi = 0;
+          int has_eq = 0;
+          while (ci < node->num_children) {
+            if (node->children[ci].kind == CDD_CST_CHILD_NODE) {
+              cdd_cst_node_t *blk_ch = node->children[ci].val.node;
+              if (has_eq) {
+                ci++;
+                continue;
+              }
+              if (un == 2 && utoks[0]->length == 6 &&
+                  memcmp(utoks[0]->start, "extern", 6) == 0 &&
+                  utoks[1]->kind == CDD_TOKEN_STRING) {
+                ci++;
+                rc = sem_analyze_children_in_scope(env, blk_ch, ctx, bind_ast);
+                if (rc != CDD_C_SUCCESS)
+                  return rc;
+                handled_blk = 1;
+                break;
+              }
+              {
+                int agg_td = 0;
+                int agg_kind = 0;
+                char agg_tag[121];
+                rc = sem_classify_agg_header(utoks, un, &agg_td, &agg_kind,
+                                             agg_tag, sizeof(agg_tag));
+                if (rc != CDD_C_SUCCESS)
+                  return rc;
+                if (agg_kind > 0) {
+                  const cdd_token_t *post_toks[64];
+                  size_t n_post = 0;
+                  ci++;
+                  while (ci < node->num_children &&
+                         node->children[ci].kind == CDD_CST_CHILD_TOKEN) {
+                    const cdd_token_t *pt = node->children[ci].val.token;
+                    if (pt->kind >= CDD_TOKEN_PREPROC_INCLUDE &&
+                        pt->kind <= CDD_TOKEN_PREPROC_PRAGMA) {
+                      break;
+                    }
+                    if (pt->length > 0 && n_post < 64)
+                      post_toks[n_post++] = pt;
+                    ci++;
+                    if (pt->kind == CDD_TOKEN_SEMICOLON)
+                      break;
+                  }
+                  rc = sem_register_aggregate_body(env, agg_td, agg_kind,
+                                                   agg_tag, blk_ch, post_toks,
+                                                   n_post, rec_decl, NULL, ctx);
+                  if (rc != CDD_C_SUCCESS)
+                    return rc;
+                  handled_blk = 1;
+                  break;
+                }
+              }
+              {
+                int is_fn = 0;
+                size_t lp_i = 0;
+                size_t rp_i = 0;
+                rc = sem_try_register_fn_tokens(env, utoks, un, rec_decl,
+                                                &is_fn, &lp_i, &rp_i);
+                if (rc != CDD_C_SUCCESS)
+                  return rc;
+                ci++;
+                rc = analyze_node_ctx(env, blk_ch, ctx, bind_ast);
+                if (rc != CDD_C_SUCCESS)
+                  return rc;
+                handled_blk = 1;
+                break;
+              }
+            } else {
+              const cdd_token_t *st = node->children[ci].val.token;
+              if (st->kind >= CDD_TOKEN_PREPROC_INCLUDE &&
+                  st->kind <= CDD_TOKEN_PREPROC_PRAGMA) {
+                break;
+              }
+              if (st->kind == CDD_TOKEN_ASSIGN)
+                has_eq = 1;
+              if (st->length > 0 && un < 128)
+                utoks[un++] = st;
+              ci++;
+              if (st->kind == CDD_TOKEN_SEMICOLON) {
+                saw_semi = 1;
+                break;
+              }
+            }
+          }
+          if (!handled_blk && saw_semi && un > 1) {
+            int is_ctrl = 0;
+            rc = sem_is_control_kw(utoks[0], &is_ctrl);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+            if (!is_ctrl) {
+              int is_td = 0;
+              char btype[128];
+              size_t dstart = 0;
+              rc = sem_extract_decl_specs(env, utoks, un, &is_td, btype,
+                                          sizeof(btype), &dstart);
+              if (rc != CDD_C_SUCCESS)
+                return rc;
+              if (btype[0] != '\0') {
+                rc = sem_parse_declarator_list(env, btype, is_td, NULL,
+                                               &utoks[dstart], un - dstart,
+                                               rec_decl);
+                if (rc != CDD_C_SUCCESS)
+                  return rc;
+              }
+            }
+          }
+        }
+      }
+      return CDD_C_SUCCESS;
+    }
+    break;
+  case CDD_CST_CLASS_DECLARATION:
   case CDD_CST_UNKNOWN:
     if (ctx) {
       const cdd_token_t *utoks[128];
@@ -1415,7 +1855,7 @@ static cdd_c_error_t analyze_node_ctx(cdd_cst_scope_env_t *env,
       rc = sem_collect_direct_tokens(node, utoks, 128, &un, &ublk);
       if (rc != CDD_C_SUCCESS)
         return rc;
-      if (un > 0) {
+      if (un > 0 && !ublk) {
         rc = sem_is_control_kw(utoks[0], &is_ctrl);
         if (rc != CDD_C_SUCCESS)
           return rc;
@@ -1442,82 +1882,12 @@ static cdd_c_error_t analyze_node_ctx(cdd_cst_scope_env_t *env,
     break;
   }
 
-  for (i = 0; i < node->num_children; i++) {
-    if (node->children[i].kind == CDD_CST_CHILD_NODE) {
-      cdd_cst_node_t *ch = node->children[i].val.node;
-      if (ctx && (ch->kind == CDD_CST_CLASS_DECLARATION ||
-                  ch->kind == CDD_CST_FUNCTION_DEFINITION)) {
-        static const char *const k_agg_lead[] = {"typedef", "union", "enum"};
-        const cdd_token_t *ctoks[16] = {0};
-        size_t cn = 0;
-        cdd_cst_node_t *cblk = NULL;
-        int m_lead = 0;
-        int has_assign = 0;
-        rc = sem_collect_direct_tokens(ch, ctoks, 16, &cn, &cblk);
-        if (rc != CDD_C_SUCCESS) {
-          if (entered_scope) {
-            return cdd_c_keep_err(rc, cdd_cst_scope_leave(env));
-          }
-          return rc;
-        }
-        {
-          size_t ti;
-          int pdepth = 0;
-          for (ti = 0; ti < cn; ti++) {
-            if (ctoks[ti]->kind == CDD_TOKEN_LPAREN)
-              pdepth++;
-            else if (ctoks[ti]->kind == CDD_TOKEN_RPAREN && pdepth > 0)
-              pdepth--;
-            else if (pdepth == 0) {
-              if (ctoks[ti]->kind == CDD_TOKEN_ASSIGN) {
-                has_assign = 1;
-              } else {
-                int m_cur = 0;
-                rc = sem_tok_in_table(
-                    ctoks[ti], k_agg_lead,
-                    sizeof(k_agg_lead) / sizeof(k_agg_lead[0]), &m_cur);
-                if (rc != CDD_C_SUCCESS) {
-                  if (entered_scope) {
-                    return cdd_c_keep_err(rc, cdd_cst_scope_leave(env));
-                  }
-                  return rc;
-                }
-                if (ctoks[ti]->kind == CDD_TOKEN_KEYWORD_STRUCT || m_cur) {
-                  m_lead = 1;
-                }
-              }
-            }
-          }
-        }
-        if (cblk && !has_assign &&
-            (ch->kind == CDD_CST_CLASS_DECLARATION || m_lead)) {
-          cdd_cst_node_t *next_sib = NULL;
-          int consumed_next = 0;
-          if (i + 1 < node->num_children &&
-              node->children[i + 1].kind == CDD_CST_CHILD_NODE) {
-            next_sib = node->children[i + 1].val.node;
-          }
-          rc = sem_analyze_aggregate(env, ch, next_sib, ctx, &consumed_next);
-          if (rc != CDD_C_SUCCESS) {
-            if (entered_scope) {
-              return cdd_c_keep_err(rc, cdd_cst_scope_leave(env));
-            }
-            return rc;
-          }
-          if (consumed_next)
-            i++;
-          continue;
-        }
-      }
-
-      rc = analyze_node_ctx(env, ch, ctx, bind_ast);
-      if (rc != CDD_C_SUCCESS) {
-        if (entered_scope) {
-          return cdd_c_keep_err(rc, cdd_cst_scope_leave(env));
-        }
-        return rc;
-      }
+  rc = sem_analyze_children_in_scope(env, node, ctx, bind_ast);
+  if (rc != CDD_C_SUCCESS) {
+    if (entered_scope) {
+      return cdd_c_keep_err(rc, cdd_cst_scope_leave(env));
     }
+    return rc;
   }
 
   if (entered_scope) {
@@ -1544,6 +1914,8 @@ cdd_c_error_t cdd_cst_build_semantic_info_ex(cdd_cst_tree_t *tree,
   cdd_cst_scope_env_t *env = NULL;
   struct cdd_semantic_scan_ctx_t ctx;
   struct cdd_semantic_scan_ctx_t *ctx_ptr = NULL;
+  const char *eff_inc_dirs[66];
+  size_t num_eff_inc = 0;
   cdd_c_error_t rc;
   size_t v;
 
@@ -1554,14 +1926,41 @@ cdd_c_error_t cdd_cst_build_semantic_info_ex(cdd_cst_tree_t *tree,
   if (rc != CDD_C_SUCCESS)
     return rc;
 
+  if (tree->parent_preproc_dir)
+    eff_inc_dirs[num_eff_inc++] = tree->parent_preproc_dir;
+  if (tree->source_dir)
+    eff_inc_dirs[num_eff_inc++] = tree->source_dir;
+  for (v = 0; v < num_include_dirs && num_eff_inc < 66; v++)
+    eff_inc_dirs[num_eff_inc++] = include_dirs[v];
+
   memset(&ctx, 0, sizeof(ctx));
-  ctx.include_dirs = include_dirs;
-  ctx.num_include_dirs = num_include_dirs;
+  ctx.include_dirs = num_eff_inc > 0 ? eff_inc_dirs : include_dirs;
+  ctx.num_include_dirs = num_eff_inc;
 
   if (tree->base_tokens != NULL) {
     ctx_ptr = &ctx;
     if (tree->root)
       env->global_scope->ast_node = tree->root;
+    if (tree->parent_preproc_ctx != NULL) {
+      cdd_cst_tree_t *ptree = NULL;
+      rc = cdd_cst_parse(az_span_create_from_str(tree->parent_preproc_ctx),
+                         &ptree);
+      if (rc != CDD_C_SUCCESS) {
+        return cdd_c_keep_err(rc, cdd_cst_scope_env_free(env));
+      }
+      ctx.is_external = 1;
+      rc = analyze_node_ctx(env, ptree->root, &ctx, 0);
+      if (rc != CDD_C_SUCCESS) {
+        ctx.is_external = 0;
+        for (v = 0; v < ctx.num_visited; v++) {
+          C_CDD_FREE(ctx.visited[v]);
+        }
+        return cdd_c_keep_err(rc, cdd_c_keep_err(cdd_cst_tree_free(ptree),
+                                                 cdd_cst_scope_env_free(env)));
+      }
+      ctx.is_external = 0;
+      rc = cdd_cst_tree_free(ptree);
+    }
   }
 
   rc = analyze_node_ctx(env, tree->root, ctx_ptr, tree->base_tokens != NULL);
