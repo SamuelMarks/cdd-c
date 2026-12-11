@@ -3650,15 +3650,18 @@ cdd_c_error_t gnu_standardize_types_ctx(cdd_cst_tree_t *tree,
                            (itk->length == 13 &&
                             memcmp(itk->start, "__forceinline", 13) == 0))) {
                         if (ki > attr_end) {
+                          cdd_trivia_t *tr = itk->leading_trivia;
+                          while (tr) {
+                            cdd_trivia_t *nxt = tr->next;
+                            C_CDD_FREE(tr);
+                            tr = nxt;
+                          }
                           itk->leading_trivia = NULL;
                         }
                         rc = replace_token_with_text(tree, itk, itk->kind, "",
                                                      0);
                         if (rc != CDD_C_SUCCESS)
                           return rc;
-                        if (ki > attr_end) {
-                          itk->leading_trivia = NULL;
-                        }
                       }
                     }
                     if (emit_in_place_before_pp) {

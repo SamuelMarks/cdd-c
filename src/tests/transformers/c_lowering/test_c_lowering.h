@@ -3626,13 +3626,13 @@ TEST test_c_lowering_repro_4_5_inline_param_watcom_hygiene(void) {
         "  return r1 + r2 + r3;\n"
         "}\n"};
     const char *inc_dirs[1];
-    FILE *fh = fopen("/tmp/cdd_build_c3_watcom_test_hdr.h", "wb");
+    FILE *fh = fopen("cdd_build_c3_watcom_test_hdr.h", "wb");
     char hyg_src[1536];
     size_t hli, hpos = 0;
     ASSERT(fh != NULL);
     fputs("int wat_hdr_ok;\n", fh);
     fclose(fh);
-    inc_dirs[0] = "/tmp";
+    inc_dirs[0] = ".";
     for (hli = 0; hli < sizeof(k_hyg_lines) / sizeof(k_hyg_lines[0]); hli++) {
       size_t hll = strlen(k_hyg_lines[hli]);
       memcpy(hyg_src + hpos, k_hyg_lines[hli], hll);
@@ -3648,7 +3648,7 @@ TEST test_c_lowering_repro_4_5_inline_param_watcom_hygiene(void) {
               cdd_cst_parse(az_span_create_from_str(hyg_src), &tree));
     ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
     ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
-    remove("/tmp/cdd_build_c3_watcom_test_hdr.h");
+    remove("cdd_build_c3_watcom_test_hdr.h");
 
     ASSERT(strstr(out, "__has_include") == NULL);
     ASSERT(strstr(out, "#if 1 && 1") != NULL);
@@ -5274,10 +5274,28 @@ TEST test_c_lowering_repro_branch_and_fault_completion(void) {
                 CDD_C_SUCCESS,
                 cdd_cst_parse(az_span_create_from_str(k_trunc_br[bi]), &tree));
             orig_sz = tree->base_tokens->size;
-            if (orig_sz > cut)
+            if (orig_sz > cut) {
+              size_t tk_i;
+              for (tk_i = orig_sz - cut; tk_i < orig_sz; tk_i++) {
+                cdd_trivia_t *tr =
+                    tree->base_tokens->tokens[tk_i].leading_trivia;
+                while (tr) {
+                  cdd_trivia_t *nxt = tr->next;
+                  C_CDD_FREE(tr);
+                  tr = nxt;
+                }
+                tree->base_tokens->tokens[tk_i].leading_trivia = NULL;
+                tr = tree->base_tokens->tokens[tk_i].trailing_trivia;
+                while (tr) {
+                  cdd_trivia_t *nxt = tr->next;
+                  C_CDD_FREE(tr);
+                  tr = nxt;
+                }
+                tree->base_tokens->tokens[tk_i].trailing_trivia = NULL;
+              }
               tree->base_tokens->size = orig_sz - cut;
+            }
             g_cdd_last_alloc_err = cdd_transform_c_lowering(tree, &cfg);
-            tree->base_tokens->size = orig_sz;
             ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
             tree = NULL;
           }

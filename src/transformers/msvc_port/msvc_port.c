@@ -1421,6 +1421,12 @@ static cdd_c_error_t msvc_replace_token_span(cdd_cst_tree_t *tree, size_t s,
   if (rc != CDD_C_SUCCESS)
     return rc;
   if (s < e_incl) {
+    cdd_trivia_t *old_tr = tree->base_tokens->tokens[s].trailing_trivia;
+    while (old_tr) {
+      cdd_trivia_t *nxt_tr = old_tr->next;
+      C_CDD_FREE(old_tr);
+      old_tr = nxt_tr;
+    }
     tree->base_tokens->tokens[s].trailing_trivia =
         tree->base_tokens->tokens[e_incl].trailing_trivia;
     tree->base_tokens->tokens[e_incl].trailing_trivia = NULL;

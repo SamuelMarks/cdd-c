@@ -704,7 +704,10 @@ cleanup: {
     C_CDD_FREE(args[j]);
   C_CDD_FREE(args);
 }
-  return cdd_c_keep_err(rc, c_low_sb_free(&sb));
+  if (rc != CDD_C_SUCCESS) {
+    return cdd_c_keep_err(rc, c_low_sb_free(&sb));
+  }
+  return CDD_C_SUCCESS;
 }
 
 /**
@@ -3030,8 +3033,15 @@ static cdd_c_error_t c_low_build_positional_struct_init(
               goto cleanup;
             }
             C_CDD_FREE(exp_s);
-            if (delegated_whole)
+            if (delegated_whole) {
+              rc = c_low_sb_array_free(fnested, nf);
+              fnested = NULL;
+              if (rc != CDD_C_SUCCESS) {
+                C_CDD_FREE(*out_pos);
+                *out_pos = NULL;
+              }
               goto cleanup;
+            }
             last_macro_slot = -1;
             rc = c_low_step_past_comma(toks, ee, e_excl, &ek);
             if (rc != CDD_C_SUCCESS)
@@ -3203,6 +3213,10 @@ static cdd_c_error_t c_low_build_positional_struct_init(
   rc = c_low_sb_append(&out_sb, " }");
   if (rc != CDD_C_SUCCESS)
     goto cleanup;
+  rc = c_low_sb_array_free(fnested, nf);
+  fnested = NULL;
+  if (rc != CDD_C_SUCCESS)
+    goto cleanup;
 
   *out_pos = out_sb.data;
   out_sb.data = NULL;
@@ -3218,7 +3232,10 @@ cleanup:
   C_CDD_FREE(fcovered);
   C_CDD_FREE(f_arr);
   rc = (cdd_c_error_t)((int)rc | (int)c_low_sb_array_free(fnested, nf));
-  return cdd_c_keep_err(rc, c_low_sb_free(&out_sb));
+  if (rc != CDD_C_SUCCESS) {
+    return cdd_c_keep_err(rc, c_low_sb_free(&out_sb));
+  }
+  return CDD_C_SUCCESS;
 }
 
 /**

@@ -1296,6 +1296,7 @@ TEST test_cdd_cst_parser_reproducers_and_splice_newline(void) {
       ASSERT_EQ(CDD_C_ERROR_MEMORY,
                 cdd_cst_insert_child_node_at(ins_parent, 1, ins_child));
       g_cdd_alloc_fail = 0;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_node_free(ins_child));
       ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_node_free(ins_parent));
 
       for (fi = 1; fi <= 25; fi++) {

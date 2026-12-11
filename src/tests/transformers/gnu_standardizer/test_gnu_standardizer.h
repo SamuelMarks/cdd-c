@@ -3763,6 +3763,19 @@ TEST test_gnu_wave02_cxx_quals_builtins_vptr_s64_and_unroll(void) {
     ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
     tree = NULL;
 
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(
+                                "static __attribute__((always_inline))\n"
+                                "  inline int nl_ai_fn(void) { return 1; }\n"),
+                            &tree));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_gnu(tree, &cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+    ASSERT(strstr(out, "__forceinline") != NULL);
+    free(out);
+    out = NULL;
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+
     /* Standalone fused `((const void *)` without `void *` token pair, and
        synthetic unclosed `__builtin_clzl(` */
     {

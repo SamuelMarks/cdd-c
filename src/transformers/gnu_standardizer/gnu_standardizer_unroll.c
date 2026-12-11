@@ -2090,8 +2090,11 @@ static cdd_c_error_t unroll_hoist_stmt_expr(cdd_cst_tree_t *tree,
         if (!has_child_block && tokens[k].length > 0) {
           rc =
               replace_token_with_text(tree, &tokens[k], CDD_TOKEN_OTHER, "", 0);
-          if (rc != CDD_C_SUCCESS)
+          if (rc != CDD_C_SUCCESS) {
+            C_CDD_FREE(fin_str);
+            C_CDD_FREE(pre_str);
             return rc;
+          }
         } else {
           tokens[k].kind = CDD_TOKEN_OTHER;
           tokens[k].start = (const uint8_t *)"";

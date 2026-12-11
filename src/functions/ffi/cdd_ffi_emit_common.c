@@ -170,6 +170,34 @@ NO_DISCARD cdd_c_error_t cdd_ffi_snprintf_checked(char *out_buf, size_t out_cap,
   return CDD_C_SUCCESS;
 }
 
+#if defined(__GNUC__) || defined(__clang__)
+static NO_DISCARD cdd_c_error_t cdd_ffi_write_fmt_va(FILE *fp, const char *fmt,
+                                                     va_list ap)
+    __attribute__((format(printf, 2, 0)));
+#endif
+
+/**
+ * @brief Formats and writes a `va_list` argument list to `fp` with full error
+ * percolation.
+ *
+ * @param[in,out] fp Open output file stream.
+ * @param[in] fmt Printf-style format string.
+ * @param[in] ap Initialized `va_list` argument list.
+ * @return CDD_C_SUCCESS on success, CDD_C_ERROR_MEMORY on OOM/truncation, or
+ * CDD_C_ERROR_IO on write failure.
+ */
+static NO_DISCARD cdd_c_error_t cdd_ffi_write_fmt_va(FILE *fp, const char *fmt,
+                                                     va_list ap) {
+  char buf[4096];
+  cdd_c_error_t rc;
+
+  rc = cdd_ffi_vsnprintf_checked(buf, sizeof(buf), fmt, ap);
+  if (rc != CDD_C_SUCCESS)
+    return rc;
+
+  return cdd_ffi_write_str(fp, buf);
+}
+
 /*
  * @brief Formats and writes a `printf`-style string to `fp` with full error
  * percolation.
@@ -180,22 +208,29 @@ NO_DISCARD cdd_c_error_t cdd_ffi_snprintf_checked(char *out_buf, size_t out_cap,
  * CDD_C_ERROR_MEMORY on OOM/truncation, or CDD_C_ERROR_IO on write failure.
  */
 NO_DISCARD cdd_c_error_t cdd_ffi_write_fmt(FILE *fp, const char *fmt, ...) {
-  char buf[4096];
   va_list ap;
   cdd_c_error_t rc;
 
   if (!fp || !fmt)
     return CDD_C_ERROR_INVALID_ARGUMENT;
 
+#ifdef CDD_BUILD_TESTS
+  if (fp == (FILE *)(void *)&s_ffi_sink_slot) {
+    if (g_ffi_emit_fail_step > 0 && --g_ffi_emit_fail_step == 0)
+      return CDD_C_ERROR_MEMORY;
+    return cdd_ffi_write_str(fp, "");
+  }
+#endif
+
   va_start(ap, fmt);
-  rc = cdd_ffi_vsnprintf_checked(buf, sizeof(buf), fmt, ap);
+  rc = cdd_ffi_write_fmt_va(fp, fmt, ap);
   if (rc != CDD_C_SUCCESS) {
     va_end(ap);
     return rc;
   }
   va_end(ap);
 
-  return cdd_ffi_write_str(fp, buf);
+  return CDD_C_SUCCESS;
 }
 
 /*

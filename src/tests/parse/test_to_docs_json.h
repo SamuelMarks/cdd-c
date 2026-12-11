@@ -137,32 +137,35 @@ TEST test_to_docs_json_basic(void) {
 
   /* Redirect stdout to capture output */
   fflush(stdout);
-  fgetpos(stdout, &pos);
-  stdout_fd = dup(fileno(stdout));
   {
-    FILE *f_tmp = NULL;
+    int had_pos = (fgetpos(stdout, &pos) == 0);
+    stdout_fd = dup(fileno(stdout));
+    {
+      FILE *f_tmp = NULL;
 #if defined(_MSC_VER)
-    if (fopen_s(&f_tmp, TEMP_OUT_FILE, "w") == 0) {
-      ASSERT_NEQ(-1, dup2(fileno(f_tmp), fileno(stdout)));
-      fclose(f_tmp);
-    }
+      if (fopen_s(&f_tmp, TEMP_OUT_FILE, "w") == 0) {
+        ASSERT_NEQ(-1, dup2(fileno(f_tmp), fileno(stdout)));
+        fclose(f_tmp);
+      }
 #else
-    f_tmp = fopen(TEMP_OUT_FILE, "w");
-    if (f_tmp) {
-      ASSERT_NEQ(-1, dup2(fileno(f_tmp), fileno(stdout)));
-      fclose(f_tmp);
-    }
+      f_tmp = fopen(TEMP_OUT_FILE, "w");
+      if (f_tmp) {
+        ASSERT_NEQ(-1, dup2(fileno(f_tmp), fileno(stdout)));
+        fclose(f_tmp);
+      }
 #endif
+    }
+
+    rc = to_docs_json_cli_main(3, argv);
+
+    /* Restore stdout */
+    fflush(stdout);
+    ASSERT_NEQ(-1, dup2(stdout_fd, fileno(stdout)));
+    close(stdout_fd);
+    if (had_pos)
+      fsetpos(stdout, &pos);
+    clearerr(stdout);
   }
-
-  rc = to_docs_json_cli_main(3, argv);
-
-  /* Restore stdout */
-  fflush(stdout);
-  ASSERT_NEQ(-1, dup2(stdout_fd, fileno(stdout)));
-  close(stdout_fd);
-  clearerr(stdout);
-  fsetpos(stdout, &pos);
 
   ASSERT_EQ(0, rc);
 
@@ -515,32 +518,35 @@ TEST test_to_docs_json_no_imports_no_wrapping(void) {
 
   /* Redirect stdout */
   fflush(stdout);
-  fgetpos(stdout, &pos);
-  stdout_fd = dup(fileno(stdout));
   {
-    FILE *f_tmp = NULL;
+    int had_pos = (fgetpos(stdout, &pos) == 0);
+    stdout_fd = dup(fileno(stdout));
+    {
+      FILE *f_tmp = NULL;
 #if defined(_MSC_VER)
-    if (fopen_s(&f_tmp, TEMP_OUT_FILE, "w") == 0) {
-      ASSERT_NEQ(-1, dup2(fileno(f_tmp), fileno(stdout)));
-      fclose(f_tmp);
-    }
+      if (fopen_s(&f_tmp, TEMP_OUT_FILE, "w") == 0) {
+        ASSERT_NEQ(-1, dup2(fileno(f_tmp), fileno(stdout)));
+        fclose(f_tmp);
+      }
 #else
-    f_tmp = fopen(TEMP_OUT_FILE, "w");
-    if (f_tmp) {
-      ASSERT_NEQ(-1, dup2(fileno(f_tmp), fileno(stdout)));
-      fclose(f_tmp);
-    }
+      f_tmp = fopen(TEMP_OUT_FILE, "w");
+      if (f_tmp) {
+        ASSERT_NEQ(-1, dup2(fileno(f_tmp), fileno(stdout)));
+        fclose(f_tmp);
+      }
 #endif
+    }
+
+    rc = to_docs_json_cli_main(5, argv);
+
+    /* Restore stdout */
+    fflush(stdout);
+    ASSERT_NEQ(-1, dup2(stdout_fd, fileno(stdout)));
+    close(stdout_fd);
+    if (had_pos)
+      fsetpos(stdout, &pos);
+    clearerr(stdout);
   }
-
-  rc = to_docs_json_cli_main(5, argv);
-
-  /* Restore stdout */
-  fflush(stdout);
-  ASSERT_NEQ(-1, dup2(stdout_fd, fileno(stdout)));
-  close(stdout_fd);
-  clearerr(stdout);
-  fsetpos(stdout, &pos);
 
   ASSERT_EQ(0, rc);
 
