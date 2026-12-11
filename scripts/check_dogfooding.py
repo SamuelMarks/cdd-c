@@ -88,9 +88,7 @@ def check_file(filepath: str) -> list:
     if not norm_path.startswith(os.path.join("src", "classes", "emit", "cli_struct")):
         for m in GETOPT_CALL_RE.finditer(stripped):
             line_no = raw.count("\n", 0, m.start()) + 1
-            errors.append(
-                f"{filepath}:{line_no}: Forbidden '{m.group(1)}()' call (must dogfood cdd-c CLI parser)"
-            )
+            errors.append(f"{filepath}:{line_no}: Forbidden '{m.group(1)}()' call (must dogfood cdd-c CLI parser)")
 
     # 3. Check legacy unchecked Parson calls in src/ (excluding src/json_dom.c and include/parson.h)
     if norm_path.startswith("src" + os.sep) and norm_path != os.path.normpath("src/json_dom.c"):
@@ -122,9 +120,7 @@ def check_file(filepath: str) -> list:
     # 4. Check CLI entrypoints dogfood cdd_cli_parse_reflected_argv
     if norm_path in CLI_ENTRYPOINT_FILES:
         if "cdd_cli_parse_reflected_argv" not in stripped:
-            errors.append(
-                f"{filepath}:1: CLI entrypoint must dogfood 'cdd_cli_parse_reflected_argv'"
-            )
+            errors.append(f"{filepath}:1: CLI entrypoint must dogfood 'cdd_cli_parse_reflected_argv'")
         if "cdd_reflect_find_field" in stripped:
             errors.append(
                 f"{filepath}:1: CLI entrypoint must not manually call 'cdd_reflect_find_field' (use 'cdd_cli_parse_reflected_argv')"
@@ -132,18 +128,13 @@ def check_file(filepath: str) -> list:
 
     # 5. Check OpenAPI and Arazzo reflection helpers delegate to cdd_reflect_*_json_object
     if norm_path == os.path.normpath("src/openapi/parse/openapi_metadata.c"):
-        if (
-            "cdd_reflect_from_json_object" not in stripped
-            or "OpenAPI_SecurityScheme_type_info" not in stripped
-        ):
+        if "cdd_reflect_from_json_object" not in stripped or "OpenAPI_SecurityScheme_type_info" not in stripped:
             errors.append(
                 f"{filepath}:1: OpenAPI metadata parser must dogfood 'cdd_reflect_from_json_object' and 'OpenAPI_SecurityScheme_type_info'"
             )
     if norm_path == os.path.normpath("src/openapi/emit/openapi_info.c"):
         if "cdd_reflect_to_json_object" not in stripped:
-            errors.append(
-                f"{filepath}:1: OpenAPI info emitter must dogfood 'cdd_reflect_to_json_object'"
-            )
+            errors.append(f"{filepath}:1: OpenAPI info emitter must dogfood 'cdd_reflect_to_json_object'")
     if norm_path == os.path.normpath("src/arazzo/parse/arazzo.c"):
         if (
             "cdd_reflect_from_json_object" not in stripped
@@ -216,20 +207,14 @@ def check_file(filepath: str) -> list:
             )
 
     if is_transformer_mod:
-        empty_swallow_re = re.compile(
-            r"\bif\s*\([^{};]*!=\s*CDD_C_SUCCESS\s*\)\s*\{\s*\}", re.M
-        )
+        empty_swallow_re = re.compile(r"\bif\s*\([^{};]*!=\s*CDD_C_SUCCESS\s*\)\s*\{\s*\}", re.M)
         for m in empty_swallow_re.finditer(stripped):
             line_no = raw.count("\n", 0, m.start()) + 1
-            errors.append(
-                f"{filepath}:{line_no}: Forbidden empty '!= CDD_C_SUCCESS) {{}}' error-swallowing block"
-            )
+            errors.append(f"{filepath}:{line_no}: Forbidden empty '!= CDD_C_SUCCESS) {{}}' error-swallowing block")
         void_cast_re = re.compile(r"\(void\)\s*[a-zA-Z_][a-zA-Z0-9_]*")
         for m in void_cast_re.finditer(stripped):
             line_no = raw.count("\n", 0, m.start()) + 1
-            errors.append(
-                f"{filepath}:{line_no}: Forbidden '(void)' discard in transformer module: {m.group(0)}"
-            )
+            errors.append(f"{filepath}:{line_no}: Forbidden '(void)' discard in transformer module: {m.group(0)}")
 
     # 10. Forbid empty `if ((_rc|api_rc) != CDD_C_SUCCESS) {}` blocks in code emitters
     if norm_path in {
@@ -258,21 +243,13 @@ def check_cdd_api_cli_reflection() -> list[str]:
     with open(c_path, "r", encoding="utf-8") as f:
         c_text = f.read()
 
-    struct_block_re = re.compile(
-        r"@cdd\s+cli\([^)]*\)[\s\S]*?typedef\s+struct\s+\w+\s*\{([\s\S]*?)\}\s*(\w+)\s*;"
-    )
-    field_re = re.compile(
-        r"/\*\*[^\n]*?@cdd\s+cli\(([^)]*)\)[^\n]*?\*/\s*\n\s*[^;]+\b(\w+)\s*;"
-    )
+    struct_block_re = re.compile(r"@cdd\s+cli\([^)]*\)[\s\S]*?typedef\s+struct\s+\w+\s*\{([\s\S]*?)\}\s*(\w+)\s*;")
+    field_re = re.compile(r"/\*\*[^\n]*?@cdd\s+cli\(([^)]*)\)[^\n]*?\*/\s*\n\s*[^;]+\b(\w+)\s*;")
 
     for m in struct_block_re.finditer(h_text):
         body, typedef_name = m.group(1), m.group(2)
-        base_name = (
-            typedef_name[:-2] if typedef_name.endswith("_t") else typedef_name
-        )
-        table_re = re.compile(
-            rf"g_{re.escape(base_name)}_fields\[\]\s*=\s*\{{([\s\S]*?)\}}\s*;"
-        )
+        base_name = typedef_name[:-2] if typedef_name.endswith("_t") else typedef_name
+        table_re = re.compile(rf"g_{re.escape(base_name)}_fields\[\]\s*=\s*\{{([\s\S]*?)\}}\s*;")
         tm = table_re.search(c_text)
         if not tm:
             errors.append(

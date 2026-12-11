@@ -1539,7 +1539,8 @@ TEST test_cdd_transform_msvc_branch_completion(void) {
         if (cdd_cst_parse(az_span_create_from_str(k_ms_trunc[ti]), &tree) ==
                 CDD_C_SUCCESS &&
             tree) {
-          (void)cdd_transform_msvc(tree, &cfg);
+          cdd_c_error_t mrc = cdd_transform_msvc(tree, &cfg);
+          ASSERT(mrc == CDD_C_SUCCESS || mrc == CDD_C_ERROR_PARSE);
           ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
         }
       }
@@ -1588,6 +1589,10 @@ TEST test_cdd_transform_msvc_branch_completion(void) {
             "  (%s + %s + %s)->sa_len = 4;\n"
             "}\n",
             id70, id70, id70, id70, id70, id70, id70, id70, id70);
+        ep += (size_t)CDD_SNPRINTF(
+            big_edge + ep, sizeof(big_edge) - ep,
+            "#if 0\n#elif defined(%s%s%s%s%s%s%s%s)\nint g_el512;\n#endif\n",
+            id70, id70, id70, id70, id70, id70, id70, id70);
 
         tree = NULL;
         ASSERT_EQ(CDD_C_SUCCESS,

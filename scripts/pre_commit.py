@@ -75,11 +75,7 @@ def main():
 
     elif job == "audit":
         print("=== Auditing with Transformer ===")
-        cdd_c_bin = (
-            os.path.join("bin", "cdd-c.exe")
-            if os.name == "nt"
-            else os.path.join("bin", "cdd-c")
-        )
+        cdd_c_bin = os.path.join("bin", "cdd-c.exe") if os.name == "nt" else os.path.join("bin", "cdd-c")
         if not os.path.exists(cdd_c_bin):
             print(f"Warning: {cdd_c_bin} not found. Run build first. Skipping audit.")
             sys.exit(0)
@@ -118,15 +114,11 @@ def main():
                     if fn.endswith((".c", ".h")):
                         fpath = os.path.join(dp, fn)
                         norm_fpath = fpath.replace("\\", "/")
-                        with open(
-                            fpath, "r", encoding="utf-8", errors="ignore"
-                        ) as f:
+                        with open(fpath, "r", encoding="utf-8", errors="ignore") as f:
                             content = f.read()
                         if "tests" not in dp and "transformers" not in dp:
                             for m in void_var_re.finditer(content):
-                                print(
-                                    f"Forbidden (void) discard in {fpath}: {m.group(0)}"
-                                )
+                                print(f"Forbidden (void) discard in {fpath}: {m.group(0)}")
                                 test_lint_errors += 1
                         if (
                             "tests" not in dp
@@ -135,9 +127,7 @@ def main():
                             and norm_fpath != "src/cdd_c_error.c"
                         ):
                             for m in alloc_err_re.finditer(content):
-                                print(
-                                    f"Forbidden g_cdd_last_alloc_err = assignment in {fpath}"
-                                )
+                                print(f"Forbidden g_cdd_last_alloc_err = assignment in {fpath}")
                                 test_lint_errors += 1
         for dp, _, fns in os.walk("src/tests"):
             for fn in fns:
@@ -221,9 +211,7 @@ def main():
                         ]
                     )
                 except Exception:
-                    print(
-                        "Warning: valgrind is not installed or failed. Skipping valgrind."
-                    )
+                    print("Warning: valgrind is not installed or failed. Skipping valgrind.")
         else:
             print("=== Valgrind (Skipped on non-Linux) ===")
 
@@ -258,9 +246,7 @@ def main():
                 if not os.path.exists(dest):
                     print(f"Downloading {dest}...")
                     try:
-                        req = urllib.request.Request(
-                            url, headers={"User-Agent": "Mozilla/5.0"}
-                        )
+                        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
                         with (
                             urllib.request.urlopen(req) as response,
                             open(dest, "wb") as out_file,
@@ -308,18 +294,14 @@ def main():
                 for _ in range(30):
                     try:
                         urllib.request.urlopen("http://localhost:8092/api/swagger.json")
-                        urllib.request.urlopen(
-                            "http://localhost:8093/api/v3/openapi.json"
-                        )
+                        urllib.request.urlopen("http://localhost:8093/api/v3/openapi.json")
                         jvm_started = True
                         break
                     except Exception:
                         time.sleep(2)
 
                 if not jvm_started:
-                    print(
-                        "Warning: JVM Petstore servers failed to start or become ready in time. Falling back..."
-                    )
+                    print("Warning: JVM Petstore servers failed to start or become ready in time. Falling back...")
                     sw2_proc.kill()
                     oas3_proc.kill()
             else:
@@ -395,17 +377,13 @@ def main():
 
             try:
                 print("Fetching Swagger 2.0 spec from JVM server...")
-                urllib.request.urlretrieve(
-                    "http://localhost:8092/api/swagger.json", spec_sw2
-                )
+                urllib.request.urlretrieve("http://localhost:8092/api/swagger.json", spec_sw2)
             except Exception as e:
                 print(f"Warning: Failed to fetch Swagger 2.0 spec: {e}")
 
             try:
                 print("Fetching OAS3 spec from JVM server...")
-                urllib.request.urlretrieve(
-                    "http://localhost:8093/api/v3/openapi.json", spec_oas3
-                )
+                urllib.request.urlretrieve("http://localhost:8093/api/v3/openapi.json", spec_oas3)
             except Exception as e:
                 print(f"Warning: Failed to fetch OAS3 spec: {e}")
         elif has_docker:
@@ -413,9 +391,7 @@ def main():
 
             try:
                 print("Fetching Swagger 2.0 spec from container...")
-                urllib.request.urlretrieve(
-                    "http://localhost:8092/v2/swagger.json", spec_sw2
-                )
+                urllib.request.urlretrieve("http://localhost:8092/v2/swagger.json", spec_sw2)
             except Exception as e:
                 print(f"Warning: Failed to fetch Swagger 2.0 spec: {e}")
 
@@ -424,21 +400,13 @@ def main():
                 # Note: both containers are using swaggerapi/petstore image which might default to swagger.json,
                 # but we'll try to fetch whatever is served at the base path or fall back to swagger.json
                 try:
-                    urllib.request.urlretrieve(
-                        "http://localhost:8093/api/v3/openapi.json", spec_oas3
-                    )
+                    urllib.request.urlretrieve("http://localhost:8093/api/v3/openapi.json", spec_oas3)
                 except urllib.error.URLError:
-                    urllib.request.urlretrieve(
-                        "http://localhost:8093/api/v3/swagger.json", spec_oas3
-                    )
+                    urllib.request.urlretrieve("http://localhost:8093/api/v3/swagger.json", spec_oas3)
             except Exception as e:
                 print(f"Warning: Failed to fetch OAS3 spec: {e}")
 
-        cdd_c_bin = (
-            os.path.join("bin", "cdd-c.exe")
-            if os.name == "nt"
-            else os.path.join("bin", "cdd-c")
-        )
+        cdd_c_bin = os.path.join("bin", "cdd-c.exe") if os.name == "nt" else os.path.join("bin", "cdd-c")
 
         if os.path.exists(spec_oas3) and os.path.exists(cdd_c_bin):
             print("=== OpenAPI 3.2.0 Petstore Test ===")
@@ -476,9 +444,7 @@ def main():
                 check=True,
             )
         else:
-            print(
-                f"Warning: Spec {spec_oas3} or binary {cdd_c_bin} not found. Skipping OAS3 test."
-            )
+            print(f"Warning: Spec {spec_oas3} or binary {cdd_c_bin} not found. Skipping OAS3 test.")
 
         if os.path.exists(spec_sw2) and os.path.exists(cdd_c_bin):
             print("=== Swagger 2.0 Petstore Test ===")
@@ -516,9 +482,7 @@ def main():
                 check=True,
             )
         else:
-            print(
-                f"Warning: Spec {spec_sw2} or binary {cdd_c_bin} not found. Skipping Swagger 2 test."
-            )
+            print(f"Warning: Spec {spec_sw2} or binary {cdd_c_bin} not found. Skipping Swagger 2 test.")
 
         if jvm_started:
             print("=== Tearing down JVM Petstore Servers ===")

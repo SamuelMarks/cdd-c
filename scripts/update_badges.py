@@ -51,15 +51,11 @@ def get_doc_coverage():
                 doxy_path = os.path.join(tmpdir, "Doxyfile")
                 with open(doxy_path, "w", encoding="utf-8") as f:
                     f.write(doxy)
-                res = subprocess.run(
-                    ["doxygen", doxy_path], cwd=tmpdir, capture_output=True, text=True
-                )
+                res = subprocess.run(["doxygen", doxy_path], cwd=tmpdir, capture_output=True, text=True)
                 warnings = [
                     line
                     for line in (res.stderr + "\n" + res.stdout).splitlines()
-                    if "warning:" in line
-                    and "multiple @param" not in line
-                    and "too many @param" not in line
+                    if "warning:" in line and "multiple @param" not in line and "too many @param" not in line
                 ]
                 total_files = 0
                 files_with_file_tag = 0
@@ -73,17 +69,11 @@ def get_doc_coverage():
                         for file in files:
                             if file.endswith(".h") or file.endswith(".c"):
                                 total_files += 1
-                                with open(
-                                    os.path.join(root, file), "r", encoding="utf-8"
-                                ) as fp:
+                                with open(os.path.join(root, file), "r", encoding="utf-8") as fp:
                                     c = fp.read()
                                 if "@file" in c or "/**" in c:
                                     files_with_file_tag += 1
-                if (
-                    len(warnings) == 0
-                    and total_files > 0
-                    and files_with_file_tag == total_files
-                ):
+                if len(warnings) == 0 and total_files > 0 and files_with_file_tag == total_files:
                     return 100.0
                 penalty = len(warnings) + (total_files - files_with_file_tag)
                 return max(0.0, round(100.0 - (penalty * 0.5), 1))
@@ -114,11 +104,7 @@ def get_doc_coverage():
 
     if total_funcs == 0:
         return 100.0
-    cov = (
-        min(100.0, round((documented_funcs / total_funcs) * 100.0, 1))
-        if total_funcs > 0
-        else 100.0
-    )
+    cov = min(100.0, round((documented_funcs / total_funcs) * 100.0, 1)) if total_funcs > 0 else 100.0
     return cov
 
 
@@ -153,9 +139,7 @@ def get_test_coverage():
             env=env,
             capture_output=True,
         )
-        subprocess.run(
-            ["cmake", "--build", "."], cwd=bdir, env=env, capture_output=True
-        )
+        subprocess.run(["cmake", "--build", "."], cwd=bdir, env=env, capture_output=True)
 
     for bdir_name in build_dirs:
         bdir = os.path.join(repo_root, bdir_name)
@@ -315,7 +299,9 @@ def main():
 
         if test_cov is not None:
             test_color = get_color(test_cov)
-            test_badge = f"[![Test Coverage](https://img.shields.io/badge/Test%20Coverage-{test_cov}%25-{test_color}.svg)](#)"
+            test_badge = (
+                f"[![Test Coverage](https://img.shields.io/badge/Test%20Coverage-{test_cov}%25-{test_color}.svg)](#)"
+            )
             test_badge_pattern = r"\[\!\[Test Coverage\]\(.*?\)\]\(.*?\)"
             if re.search(test_badge_pattern, content):
                 content = re.sub(test_badge_pattern, test_badge, content)

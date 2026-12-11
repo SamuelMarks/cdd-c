@@ -12,9 +12,7 @@ import re
 import sys
 from typing import Iterable, List, Tuple
 
-SPAN_CALL_RE = re.compile(
-    r"\b(az_span_create(?:_from_str(?:_of_size)?|_from_const_u8)?)\s*\("
-)
+SPAN_CALL_RE = re.compile(r"\b(az_span_create(?:_from_str(?:_of_size)?|_from_const_u8)?)\s*\(")
 
 FORBIDDEN_ARG_PATTERNS = [
     (
@@ -37,8 +35,7 @@ FORBIDDEN_ARG_PATTERNS = [
     ),
     (
         re.compile(r"\bstrlen\s*\("),
-        "Avoid `strlen(...)` inside `az_span_create*`; use "
-        "`az_span_create_from_str(str)` instead.",
+        "Avoid `strlen(...)` inside `az_span_create*`; use `az_span_create_from_str(str)` instead.",
     ),
 ]
 

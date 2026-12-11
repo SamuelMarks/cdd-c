@@ -2951,14 +2951,14 @@ static cdd_c_error_t c_low_build_positional_struct_init(
   rc = gnu_malloc(nf * sizeof(*fvals), (void **)&fvals);
   if (rc != CDD_C_SUCCESS)
     goto cleanup;
+  memset(fvals, 0, nf * sizeof(*fvals));
   rc = gnu_malloc(nf * sizeof(*fcovered), (void **)&fcovered);
   if (rc != CDD_C_SUCCESS)
     goto cleanup;
+  memset(fcovered, 0, nf * sizeof(*fcovered));
   rc = gnu_malloc(nf * sizeof(*fnested), (void **)&fnested);
   if (rc != CDD_C_SUCCESS)
     goto cleanup;
-  memset(fvals, 0, nf * sizeof(*fvals));
-  memset(fcovered, 0, nf * sizeof(*fcovered));
   memset(fnested, 0, nf * sizeof(*fnested));
   fi = 0;
   for (fp = agg_sym->fields; fp && fi < nf; fp = fp->next)

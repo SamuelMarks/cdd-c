@@ -56,9 +56,7 @@ for file in files:
     is_test_file = fn.startswith("src/tests/")
     if is_test_file:
         continue
-    if not is_test_runner and (
-        lp < 100.0 or fp < 100.0 or (not is_test_file and bp_val < 100.0)
-    ):
+    if not is_test_runner and (lp < 100.0 or fp < 100.0 or (not is_test_file and bp_val < 100.0)):
         undercovered.append(entry)
     else:
         covered.append(entry)
@@ -80,9 +78,7 @@ lines.append("")
 lines.append("## Coverage Summary")
 lines.append("")
 lines.append("- **Total Files Evaluated:** {0}".format(len(files)))
-lines.append(
-    "- **Undercovered Files (< 100% Coverage):** {0}".format(len(undercovered))
-)
+lines.append("- **Undercovered Files (< 100% Coverage):** {0}".format(len(undercovered)))
 lines.append("- **Fully Covered Files (100% Coverage):** {0}".format(len(covered)))
 lines.append("")
 lines.append("---")

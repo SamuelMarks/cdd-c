@@ -2670,7 +2670,7 @@ TEST test_gnu_zero_patch_branch_completion(void) {
                           "void f(int n) { while (1) { int a[n]; break; } }\n"),
                       &t_null) == CDD_C_SUCCESS &&
         t_null) {
-      (void)cdd_transform_gnu(t_null, NULL);
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_gnu(t_null, NULL));
       ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(t_null));
     }
     memset(&cfg_vla_fb, 0, sizeof(cfg_vla_fb));
@@ -2734,7 +2734,15 @@ TEST test_gnu_zero_patch_branch_completion(void) {
           "  return 0;\n"
           "}\n",
           ") ({ int a = 1; a; });\n",
-          "(c) ({ int a = 1; a; });\n"};
+          "(c) ({ int a = 1; a; });\n",
+          "int UNDECL_ELV(int);\n"
+          "void f_elvis_and_amp(int *p) {\n"
+          "  static double sx = UNDECL_ELV_NO_DECL(1) ?: 2.0;\n"
+          "  double dx = UNDECL_ELV_NO_DECL(1) ?: 2.0;\n"
+          "  int *vp = &*p + ({ int z = 0; z; });\n"
+          "  int y = 1 |+2 + ({ int z = 1; z; });\n"
+          "  if (sx > 0.0 || dx > 0.0 || y > 0 || vp != 0) y = 0;\n"
+          "}\n"};
       size_t gi, gm;
       memcpy(long_prag, "_Pragma(\"", 9);
       for (pk = 0; pk < 270; pk++)
@@ -2814,7 +2822,8 @@ TEST test_gnu_zero_patch_branch_completion(void) {
       if (cdd_cst_parse(az_span_create_from_str(k_snips[si]), &tree) ==
               CDD_C_SUCCESS &&
           tree) {
-        (void)cdd_transform_gnu(tree, &cfg);
+        cdd_c_error_t grc = cdd_transform_gnu(tree, &cfg);
+        ASSERT(grc == CDD_C_SUCCESS || grc == CDD_C_ERROR_PARSE);
         ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
       }
     }
@@ -2850,12 +2859,10 @@ static cdd_c_error_t run_gnu_test_snippet(const char *part1, const char *part2,
     return rc;
   rc = cdd_transform_gnu(tree, cfg);
   if (rc != CDD_C_SUCCESS) {
-    (void)cdd_cst_tree_free(tree);
-    return rc;
+    return cdd_c_keep_err(rc, cdd_cst_tree_free(tree));
   }
   rc = cdd_cst_emit(tree, out_str);
-  (void)cdd_cst_tree_free(tree);
-  return rc;
+  return cdd_c_keep_err(rc, cdd_cst_tree_free(tree));
 }
 
 /**

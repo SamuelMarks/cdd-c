@@ -1506,7 +1506,12 @@ macro_lower_include_next(cdd_cst_tree_t *tree, cdd_token_t *tok,
       probe = fopen(cand_path, "rb");
 #endif
       if (probe) {
+        size_t ci;
         fclose(probe);
+        for (ci = 0; cand_path[ci] != '\0'; ci++) {
+          int is_bs = (cand_path[ci] == '\\');
+          cand_path[ci] = (char)(cand_path[ci] + is_bs * ('/' - '\\'));
+        }
         hits++;
         if (hits == 1) {
           CDD_SNPRINTF(first_hit, sizeof(first_hit), "%s", cand_path);

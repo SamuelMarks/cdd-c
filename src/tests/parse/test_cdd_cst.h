@@ -1076,7 +1076,11 @@ TEST test_cdd_cst_preproc_nested_brace_lookahead(void) {
 #endif
 
   tree = NULL;
-  (void)cdd_cst_parse(az_span_create_from_str(k_eof_unclosed), &tree);
+  {
+    cdd_c_error_t prc =
+        cdd_cst_parse(az_span_create_from_str(k_eof_unclosed), &tree);
+    ASSERT_NEQ(CDD_C_ERROR_MEMORY, prc);
+  }
   if (tree)
     ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
 
@@ -1163,8 +1167,10 @@ TEST test_cdd_cst_parser_reproducers_and_splice_newline(void) {
         "template", "namespace ns"};
     ASSERT_EQ(CDD_C_ERROR_INVALID_ARGUMENT, cdd_cst_reparse_in_place(NULL));
     for (ri = 0; ri < sizeof(k_tail_edges) / sizeof(k_tail_edges[0]); ri++) {
+      cdd_c_error_t prc;
       tree = NULL;
-      (void)cdd_cst_parse(az_span_create_from_str(k_tail_edges[ri]), &tree);
+      prc = cdd_cst_parse(az_span_create_from_str(k_tail_edges[ri]), &tree);
+      ASSERT_NEQ(CDD_C_ERROR_MEMORY, prc);
       if (tree)
         ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
     }

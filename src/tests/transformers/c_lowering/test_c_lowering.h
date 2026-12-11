@@ -4981,7 +4981,7 @@ TEST test_c_lowering_repro_branch_and_fault_completion(void) {
           ASSERT_EQ(
               CDD_C_SUCCESS,
               cdd_cst_parse(az_span_create_from_str(k_extra_cov[ei]), &tree));
-          (void)cdd_transform_c_lowering(tree, &cfg);
+          g_cdd_last_alloc_err = cdd_transform_c_lowering(tree, &cfg);
           ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
           tree = NULL;
         }
@@ -5254,7 +5254,7 @@ TEST test_c_lowering_repro_branch_and_fault_completion(void) {
           cfg.target_profile = CDD_TARGET_PROFILE_WATCOM;
           if (cdd_cst_parse(az_span_create_from_str(k_mod_br[bi]), &tree) ==
               CDD_C_SUCCESS) {
-            (void)cdd_transform_c_lowering(tree, &cfg);
+            g_cdd_last_alloc_err = cdd_transform_c_lowering(tree, &cfg);
             ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
             tree = NULL;
           }
@@ -5276,7 +5276,7 @@ TEST test_c_lowering_repro_branch_and_fault_completion(void) {
             orig_sz = tree->base_tokens->size;
             if (orig_sz > cut)
               tree->base_tokens->size = orig_sz - cut;
-            (void)cdd_transform_c_lowering(tree, &cfg);
+            g_cdd_last_alloc_err = cdd_transform_c_lowering(tree, &cfg);
             tree->base_tokens->size = orig_sz;
             ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
             tree = NULL;
@@ -5337,7 +5337,7 @@ TEST test_c_lowering_repro_branch_and_fault_completion(void) {
                 break;
               }
             }
-            (void)cdd_transform_c_lowering(tree, &cfg);
+            g_cdd_last_alloc_err = cdd_transform_c_lowering(tree, &cfg);
             for (ti = 0; ti < tree->base_tokens->size; ti++) {
               if (tree->base_tokens->tokens[ti].length == 0 &&
                   tree->base_tokens->tokens[ti].start != NULL) {
@@ -5359,10 +5359,34 @@ TEST test_c_lowering_repro_branch_and_fault_completion(void) {
           }
           if (cdd_cst_parse(az_span_create_from_str(k_leg_br[bi]), &tree) ==
               CDD_C_SUCCESS) {
-            (void)cdd_transform_c_lowering(tree, &cfg);
+            g_cdd_last_alloc_err = cdd_transform_c_lowering(tree, &cfg);
             ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
             tree = NULL;
           }
+        }
+        /* Deep >64 nested block compound literal (`brace_d > 64`) */
+        {
+          char deep_cl[512];
+          size_t dp = 0;
+          int di;
+          dp += (size_t)CDD_SNPRINTF(deep_cl + dp, sizeof(deep_cl) - dp,
+                                     "struct DpS { int a; }; void f_dp(void) ");
+          for (di = 0; di < 66; di++)
+            deep_cl[dp++] = '{';
+          dp += (size_t)CDD_SNPRINTF(
+              deep_cl + dp, sizeof(deep_cl) - dp,
+              " int v = (struct DpS){ 1 }.a; if (v) v = 0; ");
+          for (di = 0; di < 66; di++)
+            deep_cl[dp++] = '}';
+          deep_cl[dp] = '\0';
+          memset(&cfg, 0, sizeof(cfg));
+          cfg.target_profile = CDD_TARGET_PROFILE_ISO_C89;
+          cfg.target_c89 = 1;
+          ASSERT_EQ(CDD_C_SUCCESS,
+                    cdd_cst_parse(az_span_create_from_str(deep_cl), &tree));
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+          tree = NULL;
         }
       }
     }

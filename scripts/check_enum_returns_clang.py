@@ -34,12 +34,7 @@ def is_test_function(name: str) -> bool:
     """
     if not name:
         return False
-    return (
-        name == "main"
-        or name == "mexFunction"
-        or name.lower().startswith("test_")
-        or name.startswith("TEST")
-    )
+    return name == "main" or name == "mexFunction" or name.lower().startswith("test_") or name.startswith("TEST")
 
 
 def is_math_function(name: str) -> bool:
@@ -54,18 +49,12 @@ def is_math_function(name: str) -> bool:
     if not name:
         return False
     name_lower = name.lower()
-    if (
-        name_lower.startswith("compare_")
-        or name_lower.endswith("_cmp")
-        or name_lower.startswith("sort_")
-    ):
+    if name_lower.startswith("compare_") or name_lower.endswith("_cmp") or name_lower.startswith("sort_"):
         return True
     return False
 
 
-def should_exclude(
-    filepath: str, exclude_patterns: list, use_default_exceptions: bool
-) -> bool:
+def should_exclude(filepath: str, exclude_patterns: list, use_default_exceptions: bool) -> bool:
     """Checks if a file should be excluded based on patterns or default rules.
 
     Args:
@@ -90,9 +79,7 @@ def should_exclude(
             return True
 
     if use_default_exceptions:
-        if fnmatch.fnmatch(path.name, "test_*.c") or fnmatch.fnmatch(
-            path.name, "test_*.h"
-        ):
+        if fnmatch.fnmatch(path.name, "test_*.c") or fnmatch.fnmatch(path.name, "test_*.h"):
             return True
         if (
             "test" in path.parts
@@ -106,9 +93,7 @@ def should_exclude(
     return False
 
 
-def gather_files(
-    paths: list, exclude_patterns: list = None, use_default_exceptions: bool = True
-) -> list:
+def gather_files(paths: list, exclude_patterns: list = None, use_default_exceptions: bool = True) -> list:
     """Gathers C files from a list of files and directories.
 
     Args:
@@ -131,11 +116,7 @@ def gather_files(
             c_files.extend(str(p) for p in path.rglob("*.c"))
             c_files.extend(str(p) for p in path.rglob("*.h"))
 
-    filtered_files = [
-        f
-        for f in c_files
-        if not should_exclude(f, exclude_patterns, use_default_exceptions)
-    ]
+    filtered_files = [f for f in c_files if not should_exclude(f, exclude_patterns, use_default_exceptions)]
     return sorted(list(set(filtered_files)))
 
 
@@ -153,9 +134,7 @@ def discover_system_compile_args(existing_args: list) -> list:
         list: Additional compiler flags to append for reliable header resolution.
     """
     extra = []
-    has_sysroot = any(
-        arg == "-isysroot" or arg.startswith("--isysroot=") for arg in existing_args
-    )
+    has_sysroot = any(arg == "-isysroot" or arg.startswith("--isysroot=") for arg in existing_args)
     if sys.platform == "darwin" and not has_sysroot:
         try:
             res = subprocess.run(
@@ -180,11 +159,7 @@ def discover_system_compile_args(existing_args: list) -> list:
             out = res.stdout.strip()
             if res.returncode != 0 or not out:
                 continue
-            cand = (
-                out
-                if cmd[-1].startswith("-print-file-name")
-                else os.path.join(out, "include")
-            )
+            cand = out if cmd[-1].startswith("-print-file-name") else os.path.join(out, "include")
             if os.path.isfile(os.path.join(cand, "stddef.h")):
                 flag = f"-isystem{cand}"
                 if flag not in existing_args:
@@ -245,15 +220,8 @@ def check_file(
                     ):
                         continue
                     filtered_args.append(arg)
-                db_has_sysroot = any(
-                    a == "-isysroot" or a.startswith("--isysroot=")
-                    for a in filtered_args
-                )
-                base_args = [
-                    a
-                    for a in compile_args
-                    if not (db_has_sysroot and a.startswith("--isysroot="))
-                ]
+                db_has_sysroot = any(a == "-isysroot" or a.startswith("--isysroot=") for a in filtered_args)
+                base_args = [a for a in compile_args if not (db_has_sysroot and a.startswith("--isysroot="))]
                 args_to_use = base_args + filtered_args
                 break
 
@@ -365,9 +333,7 @@ def main():
     Returns:
         None
     """
-    parser = argparse.ArgumentParser(
-        description="Enforce enum return types for C functions using libclang."
-    )
+    parser = argparse.ArgumentParser(description="Enforce enum return types for C functions using libclang.")
     parser.add_argument(
         "paths",
         metavar="files_or_dirs",
@@ -482,9 +448,7 @@ def main():
                 file=sys.stderr,
             )
 
-    files_to_check = gather_files(
-        args.paths, args.exclude_files, not args.no_default_exceptions
-    )
+    files_to_check = gather_files(args.paths, args.exclude_files, not args.no_default_exceptions)
 
     total_errors = 0
     for filename in files_to_check:

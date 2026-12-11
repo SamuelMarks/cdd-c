@@ -91,9 +91,7 @@ def resolve_c_ci_script(script_name):
     candidates = [script_name]
     mod_file = globals().get("__file__")
     if mod_file:
-        candidates.append(
-            os.path.join(os.path.dirname(os.path.abspath(mod_file)), script_name)
-        )
+        candidates.append(os.path.join(os.path.dirname(os.path.abspath(mod_file)), script_name))
     candidates.extend(
         [
             os.path.join("..", "c-ci", script_name),
@@ -152,17 +150,12 @@ def has_msdos_watcom():
         os.path.join(os.path.dirname(os.path.abspath(matrix_sh)), "..", "bento"),
         os.path.expanduser(os.path.join("~", "repos", "bento")),
     ]
-    return any(
-        cand and os.path.isfile(os.path.join(cand, "msdos-builder.sh"))
-        for cand in bento_candidates
-    )
+    return any(cand and os.path.isfile(os.path.join(cand, "msdos-builder.sh")) for cand in bento_candidates)
 
 
 def main():
     if len(sys.argv) < 2:
-        print(
-            "Usage: python precommit_matrix.py [cppcheck|build|test|valgrind|shields] [toolchain]"
-        )
+        print("Usage: python precommit_matrix.py [cppcheck|build|test|valgrind|shields] [toolchain]")
         sys.exit(1)
 
     repo_root = os.path.abspath(".")
@@ -288,9 +281,7 @@ def main():
                 f.write("# Dummy file to prevent cross-compilation crash\n")
 
             env = os.environ.copy()
-            msvc_wine_path = os.environ.get(
-                "MSVC_WINE_PATH", os.path.expanduser("~/my_msvc/opt/msvc")
-            )
+            msvc_wine_path = os.environ.get("MSVC_WINE_PATH", os.path.expanduser("~/my_msvc/opt/msvc"))
             env["PATH"] = f"{msvc_wine_path}/bin/x64:{env.get('PATH', '')}"
             winepath = f"{os.path.abspath(build_dir)};{msvc_wine_path}/bin/x64;{msvc_wine_path}/VC/Redist/MSVC/14.51.36231/debug_nonredist/x64/Microsoft.VC145.DebugCRT;{msvc_wine_path}/Windows Kits/10/bin/10.0.26100.0/x64/ucrt"
             env["WINEPATH"] = winepath
@@ -370,34 +361,24 @@ def main():
             run_cmd(["cmake", "--build", "."], cwd=build_dir, env=env)
         elif toolchain == "msdos":
             if not is_msdos_opted_in("."):
-                print(
-                    "MS-DOS testing not opted in (set msdos_testing: true in workflow or MSDOS_TESTING=1). Skipping."
-                )
+                print("MS-DOS testing not opted in (set msdos_testing: true in workflow or MSDOS_TESTING=1). Skipping.")
                 sys.exit(0)
             build_sh = resolve_c_ci_script("build_dos_watcom.sh")
             if build_sh and is_tool("sh") and is_tool("cmake"):
                 run_cmd(["sh", build_sh])
             else:
-                print(
-                    "OpenWatcom DOS build script or prerequisites not found on this host. Skipping."
-                )
+                print("OpenWatcom DOS build script or prerequisites not found on this host. Skipping.")
         else:
-            print(
-                f"Toolchain {toolchain} not found or not supported on this OS. Skipping build."
-            )
+            print(f"Toolchain {toolchain} not found or not supported on this OS. Skipping build.")
         sys.exit(0)
 
     elif job == "test":
         if toolchain == "msdos":
             if not is_msdos_opted_in("."):
-                print(
-                    "MS-DOS testing not opted in (set msdos_testing: true in workflow or MSDOS_TESTING=1). Skipping."
-                )
+                print("MS-DOS testing not opted in (set msdos_testing: true in workflow or MSDOS_TESTING=1). Skipping.")
                 sys.exit(0)
             if not has_msdos_watcom():
-                print(
-                    "MS-DOS QEMU/Bento/OpenWatcom prerequisites not available on this host. Skipping."
-                )
+                print("MS-DOS QEMU/Bento/OpenWatcom prerequisites not available on this host. Skipping.")
                 sys.exit(0)
             matrix_sh = resolve_c_ci_script("run_dos_watcom_matrix.sh")
             os_targets = os.environ.get("MSDOS_VERSIONS", "msdos")
@@ -446,9 +427,7 @@ def main():
 
         env = os.environ.copy()
         if toolchain == "msvc_wine":
-            msvc_wine_path = os.environ.get(
-                "MSVC_WINE_PATH", os.path.expanduser("~/my_msvc/opt/msvc")
-            )
+            msvc_wine_path = os.environ.get("MSVC_WINE_PATH", os.path.expanduser("~/my_msvc/opt/msvc"))
             winepath = f"{os.path.abspath(build_dir)};{msvc_wine_path}/bin/x64;{msvc_wine_path}/VC/Redist/MSVC/14.51.36231/debug_nonredist/x64/Microsoft.VC145.DebugCRT;{msvc_wine_path}/Windows Kits/10/bin/10.0.26100.0/x64/ucrt"
             deps_dir = os.path.join(build_dir, "_deps")
             if os.path.exists(deps_dir):
@@ -475,15 +454,9 @@ def main():
             sys.exit(0)
         print("=== Auditing with Transformer ===")
         tool = sys.argv[2]
-        cdd_c_bin = (
-            os.path.join("bin", "cdd-c.exe")
-            if os.name == "nt"
-            else os.path.join("bin", "cdd-c")
-        )
+        cdd_c_bin = os.path.join("bin", "cdd-c.exe") if os.name == "nt" else os.path.join("bin", "cdd-c")
         if not os.path.exists(cdd_c_bin):
-            print(
-                f"Warning: {cdd_c_bin} not found. Ensure build job ran first. Skipping audit."
-            )
+            print(f"Warning: {cdd_c_bin} not found. Ensure build job ran first. Skipping audit.")
             sys.exit(0)
 
         # find all C files in src/ and include/
@@ -505,12 +478,7 @@ def main():
         sys.exit(0)
 
     elif job == "valgrind":
-        if (
-            toolchain == "gcc"
-            and has_gcc()
-            and is_tool("valgrind")
-            and sys.platform.startswith("linux")
-        ):
+        if toolchain == "gcc" and has_gcc() and is_tool("valgrind") and sys.platform.startswith("linux"):
             build_dir = "build_gcc"
             if not os.path.exists(build_dir):
                 print(f"Build directory {build_dir} not found. Skipping valgrind.")
@@ -532,9 +500,7 @@ def main():
                     ):
                         cmd = ["valgrind", "--leak-check=full", "--error-exitcode=1"]
                         if os.path.exists(".valgrind.supp"):
-                            cmd.append(
-                                f"--suppressions={os.path.abspath('.valgrind.supp')}"
-                            )
+                            cmd.append(f"--suppressions={os.path.abspath('.valgrind.supp')}")
                         cmd.append(os.path.join(dp, f))
                         # Run the test relative to build_dir so it doesn't corrupt repo root
                         rel_f = os.path.relpath(os.path.join(dp, f), build_dir)
@@ -613,9 +579,7 @@ def main():
                 cache_path = os.path.join(bdir, "CMakeCache.txt")
                 if os.path.exists(cache_path):
                     try:
-                        with open(
-                            cache_path, "r", encoding="utf-8", errors="ignore"
-                        ) as f:
+                        with open(cache_path, "r", encoding="utf-8", errors="ignore") as f:
                             for line in f:
                                 if line.startswith("CMAKE_C_COMPILER:"):
                                     compiler = line.split("=", 1)[1].strip()
@@ -624,9 +588,7 @@ def main():
                                     if "gcc" in c_basename:
                                         gcov_name = c_basename.replace("gcc", "gcov")
                                         if c_dirname:
-                                            candidates.append(
-                                                os.path.join(c_dirname, gcov_name)
-                                            )
+                                            candidates.append(os.path.join(c_dirname, gcov_name))
                                         candidates.append(gcov_name)
                                     elif "clang" in c_basename:
                                         candidates.append("llvm-cov gcov")
@@ -711,7 +673,9 @@ def main():
         test_shield = ""
         if test_cov is not None:
             test_color = get_color(test_cov)
-            test_shield = f"[![Test Coverage](https://img.shields.io/badge/Test%20Coverage-{test_cov}%25-{test_color}.svg)](#)"
+            test_shield = (
+                f"[![Test Coverage](https://img.shields.io/badge/Test%20Coverage-{test_cov}%25-{test_color}.svg)](#)"
+            )
 
         if os.path.exists("README.md"):
             with open("README.md", "r", encoding="utf-8") as f:

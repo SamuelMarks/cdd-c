@@ -410,8 +410,18 @@ static cdd_c_error_t write_out_of_tree_file(const char *dest_path,
     fprintf(stderr, "Error opening %s for writing\n", dest_path);
     return CDD_C_ERROR_INVALID_ARGUMENT;
   }
-  fwrite(content, 1, strlen(content), out_f);
-  fclose(out_f);
+  {
+    size_t content_len = strlen(content);
+    size_t written = fwrite(content, 1, content_len, out_f);
+#ifdef CDD_BUILD_TESTS
+    if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+      written = content_len + 1;
+#endif
+    fclose(out_f);
+    if (written != content_len) {
+      return CDD_C_ERROR_IO;
+    }
+  }
   return CDD_C_SUCCESS;
 }
 
@@ -752,7 +762,17 @@ process_file_ex(const char *filepath,
   }
 
   if (opts->to_stdout || (read_stdin && !opts->out_file && !opts->out_dir)) {
-    fwrite(out, 1, strlen(out), stdout);
+    size_t out_len = strlen(out);
+    size_t written = fwrite(out, 1, out_len, stdout);
+#ifdef CDD_BUILD_TESTS
+    if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+      written = out_len + 1;
+#endif
+    if (written != out_len) {
+      C_CDD_FREE(str);
+      C_CDD_FREE(out);
+      return CDD_C_ERROR_IO;
+    }
   } else if (opts->out_file || opts->out_dir) {
     char *dest_path = NULL;
     rc = resolve_output_filepath(filepath, opts, &dest_path);
@@ -803,8 +823,20 @@ process_file_ex(const char *filepath,
           C_CDD_FREE(out);
           return CDD_C_ERROR_INVALID_ARGUMENT;
         }
-        fwrite(out, 1, strlen(out), out_f);
-        fclose(out_f);
+        {
+          size_t out_len = strlen(out);
+          size_t written = fwrite(out, 1, out_len, out_f);
+#ifdef CDD_BUILD_TESTS
+          if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+            written = out_len + 1;
+#endif
+          fclose(out_f);
+          if (written != out_len) {
+            C_CDD_FREE(str);
+            C_CDD_FREE(out);
+            return CDD_C_ERROR_IO;
+          }
+        }
         fprintf(stdout, "Fixed %s\n", filepath);
         rc = CDD_C_SUCCESS;
       }

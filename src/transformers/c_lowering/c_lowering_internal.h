@@ -329,7 +329,8 @@ C_CDD_EXPORT cdd_c_error_t c_low_sb_append_len(struct c_low_strbuf_t *sb,
  * @param[in] str Null-terminated string to append.
  * @return CDD_C_SUCCESS or CDD_C_ERROR_MEMORY.
  */
-cdd_c_error_t c_low_sb_append(struct c_low_strbuf_t *sb, const char *str);
+C_CDD_EXPORT cdd_c_error_t c_low_sb_append(struct c_low_strbuf_t *sb,
+                                           const char *str);
 
 /**
  * @brief Appends `count` NUL-terminated strings onto dynamic string buffer
@@ -349,7 +350,8 @@ C_CDD_EXPORT cdd_c_error_t c_low_sb_append_n(struct c_low_strbuf_t *sb,
  * @param[in] val Integer value to format and append.
  * @return CDD_C_SUCCESS or CDD_C_ERROR_MEMORY.
  */
-cdd_c_error_t c_low_sb_append_int(struct c_low_strbuf_t *sb, int val);
+C_CDD_EXPORT cdd_c_error_t c_low_sb_append_int(struct c_low_strbuf_t *sb,
+                                               int val);
 
 /**
  * @brief Releases heap memory owned by dynamic string buffer `sb`.
@@ -379,10 +381,9 @@ C_CDD_EXPORT cdd_c_error_t c_low_prepend_root(cdd_cst_tree_t *tree,
  * @param[out] out_sym Resolved symbol pointer or NULL.
  * @return CDD_C_SUCCESS on completion, or error code on fault injection.
  */
-cdd_c_error_t c_low_opt_scope_lookup(const cdd_cst_scope_t *scope,
-                                     const char *name,
-                                     enum cdd_cst_symbol_kind_t kind,
-                                     cdd_cst_symbol_t **out_sym);
+C_CDD_EXPORT cdd_c_error_t c_low_opt_scope_lookup(
+    const cdd_cst_scope_t *scope, const char *name,
+    enum cdd_cst_symbol_kind_t kind, cdd_cst_symbol_t **out_sym);
 
 /**
  * @brief Extracts space-separated token text from `toks[s..e_excl)` into fixed
@@ -409,8 +410,9 @@ C_CDD_EXPORT cdd_c_error_t c_low_slice_text(const cdd_token_t *toks, size_t s,
  * @param[out] out_str Receives heap-allocated NUL-terminated string.
  * @return CDD_C_SUCCESS or CDD_C_ERROR_MEMORY.
  */
-cdd_c_error_t c_low_slice_text_dup(const cdd_token_t *toks, size_t s,
-                                   size_t e_excl, char **out_str);
+C_CDD_EXPORT cdd_c_error_t c_low_slice_text_dup(const cdd_token_t *toks,
+                                                size_t s, size_t e_excl,
+                                                char **out_str);
 
 /**
  * @brief Finds the index of the `}` matching `toks[lb_idx]`, accounting for
@@ -422,8 +424,10 @@ cdd_c_error_t c_low_slice_text_dup(const cdd_token_t *toks, size_t s,
  * @param[out] out_idx Receives index of matching `}`, or `limit` if unclosed.
  * @return CDD_C_SUCCESS or error code on fault injection.
  */
-cdd_c_error_t c_low_find_matching_rbrace(const cdd_token_t *toks, size_t lb_idx,
-                                         size_t limit, size_t *out_idx);
+C_CDD_EXPORT cdd_c_error_t c_low_find_matching_rbrace(const cdd_token_t *toks,
+                                                      size_t lb_idx,
+                                                      size_t limit,
+                                                      size_t *out_idx);
 
 /**
  * @brief Computes the exclusive end token index of the complete C statement
@@ -449,8 +453,8 @@ C_CDD_EXPORT cdd_c_error_t c_low_find_stmt_end(const cdd_token_t *toks,
  * @param[in] repl Null-terminated replacement string.
  * @return CDD_C_SUCCESS or error code.
  */
-cdd_c_error_t c_low_replace_span(cdd_cst_tree_t *tree, size_t s, size_t e_incl,
-                                 const char *repl);
+C_CDD_EXPORT cdd_c_error_t c_low_replace_span(cdd_cst_tree_t *tree, size_t s,
+                                              size_t e_incl, const char *repl);
 
 /**
  * @brief Prepends `prefix` onto `tok` in `tree`.
@@ -460,8 +464,9 @@ cdd_c_error_t c_low_replace_span(cdd_cst_tree_t *tree, size_t s, size_t e_incl,
  * @param[in] prefix Null-terminated prefix string.
  * @return CDD_C_SUCCESS or error code.
  */
-cdd_c_error_t c_low_prepend_tok(cdd_cst_tree_t *tree, cdd_token_t *tok,
-                                const char *prefix);
+C_CDD_EXPORT cdd_c_error_t c_low_prepend_tok(cdd_cst_tree_t *tree,
+                                             cdd_token_t *tok,
+                                             const char *prefix);
 
 /**
  * @brief Appends `suffix` onto `tok` in `tree`.
@@ -471,8 +476,9 @@ cdd_c_error_t c_low_prepend_tok(cdd_cst_tree_t *tree, cdd_token_t *tok,
  * @param[in] suffix Null-terminated suffix string.
  * @return CDD_C_SUCCESS or error code.
  */
-cdd_c_error_t c_low_append_tok(cdd_cst_tree_t *tree, cdd_token_t *tok,
-                               const char *suffix);
+C_CDD_EXPORT cdd_c_error_t c_low_append_tok(cdd_cst_tree_t *tree,
+                                            cdd_token_t *tok,
+                                            const char *suffix);
 
 /**
  * @brief Inserts `ins` immediately after the opening `{` character of `tok`.
@@ -482,8 +488,9 @@ cdd_c_error_t c_low_append_tok(cdd_cst_tree_t *tree, cdd_token_t *tok,
  * @param[in] ins Null-terminated declaration text to insert after `{`.
  * @return CDD_C_SUCCESS or error code.
  */
-cdd_c_error_t c_low_insert_after_lbrace(cdd_cst_tree_t *tree, cdd_token_t *tok,
-                                        const char *ins);
+C_CDD_EXPORT cdd_c_error_t c_low_insert_after_lbrace(cdd_cst_tree_t *tree,
+                                                     cdd_token_t *tok,
+                                                     const char *ins);
 
 /**
  * @brief Executes Phase 3.1 C99/C11/C23 lowering passes required on both Legacy

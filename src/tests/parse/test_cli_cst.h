@@ -383,9 +383,20 @@ TEST test_cli_cst_process_errors(void) {
 #ifdef CDD_BUILD_TESTS
   {
     extern C_CDD_EXPORT int g_cdd_cst_emit_realloc_fail;
+    int sfi;
     g_cdd_cst_emit_realloc_fail = 1;
     ASSERT_EQ(CDD_C_ERROR_MEMORY, cli_cst_transformer_main(3, argv_fix));
     g_cdd_cst_emit_realloc_fail = 0;
+    for (sfi = 1; sfi <= 30; sfi++) {
+      cdd_c_error_t s_rc;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                write_to_file("test_cli_cst_file.h", "void foo();"));
+      g_cdd_step_fail = sfi;
+      s_rc = cli_cst_transformer_main(3, argv_fix);
+      g_cdd_step_fail = 0;
+      if (s_rc == CDD_C_SUCCESS)
+        break;
+    }
   }
 #endif
 
@@ -757,6 +768,28 @@ TEST test_cli_cst_out_of_tree_and_dispatch(void) {
     g_cdd_alloc_fail = 1;
     ASSERT_EQ(CDD_C_ERROR_MEMORY, cli_cst_transform_pipeline_main(8, a_cfg));
     g_cdd_alloc_fail = 0;
+
+#ifdef CDD_BUILD_TESTS
+    {
+      char *a_out_fail[3];
+      int sfi;
+      int saw_io_err = 0;
+      a_out_fail[0] = cdd_test_mut_str("--passes=none");
+      a_out_fail[1] = cdd_test_mut_str("--stdout");
+      a_out_fail[2] = cdd_test_mut_str("test_tf_in.c");
+      for (sfi = 1; sfi <= 40; sfi++) {
+        cdd_c_error_t s_rc;
+        g_cdd_step_fail = sfi;
+        s_rc = cli_cst_transform_pipeline_main(3, a_out_fail);
+        g_cdd_step_fail = 0;
+        if (s_rc == CDD_C_ERROR_IO)
+          saw_io_err = 1;
+        if (s_rc == CDD_C_SUCCESS)
+          break;
+      }
+      ASSERT_EQ(1, saw_io_err);
+    }
+#endif
   }
 
   /* 5. --stdin / "-" streaming */

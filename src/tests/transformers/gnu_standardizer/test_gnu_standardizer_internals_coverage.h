@@ -3444,30 +3444,44 @@ run_c2_fault_sweep_on_snip(const char *snip,
   rc = cdd_cst_parse(az_span_create_from_str(snip), &tree);
   if (rc != CDD_C_SUCCESS)
     return rc;
-  (void)cdd_transform_gnu(tree, cfg);
-  (void)cdd_cst_tree_free(tree);
+  rc = cdd_transform_gnu(tree, cfg);
+  rc = cdd_c_keep_err(rc, cdd_cst_tree_free(tree));
+  if (rc != CDD_C_SUCCESS && rc != CDD_C_ERROR_PARSE)
+    return rc;
 
   {
     int total_steps = 0;
     struct gnu_standardizer_ctx_t mctx;
+    cdd_c_error_t m_rc;
     rc = cdd_cst_parse(az_span_create_from_str(snip), &tree);
     if (rc != CDD_C_SUCCESS)
       return rc;
     memset(&mctx, 0, sizeof(mctx));
     mctx.config = cfg;
     mctx.tree = tree;
-    (void)cdd_cst_build_semantic_info_ex(tree, NULL, 0, &mctx.sem_env);
+    rc = cdd_cst_build_semantic_info_ex(tree, NULL, 0, &mctx.sem_env);
+    if (rc != CDD_C_SUCCESS)
+      return cdd_c_keep_err(rc, cdd_cst_tree_free(tree));
     g_cdd_step_fail = 100000;
-    (void)gnu_standardize_asm_ctx(tree, &mctx);
-    (void)gnu_standardize_builtins_ctx(tree, &mctx);
-    (void)gnu_standardize_types_ctx(tree, &mctx);
-    (void)gnu_standardize_ranges_ctx(tree, &mctx);
-    (void)gnu_standardize_expr_ctx(tree, &mctx);
-    (void)gnu_standardize_unroll_ctx(tree, &mctx);
+    m_rc = gnu_standardize_asm_ctx(tree, &mctx);
+    if (m_rc == CDD_C_SUCCESS)
+      m_rc = gnu_standardize_builtins_ctx(tree, &mctx);
+    if (m_rc == CDD_C_SUCCESS)
+      m_rc = gnu_standardize_types_ctx(tree, &mctx);
+    if (m_rc == CDD_C_SUCCESS)
+      m_rc = gnu_standardize_ranges_ctx(tree, &mctx);
+    if (m_rc == CDD_C_SUCCESS)
+      m_rc = gnu_standardize_expr_ctx(tree, &mctx);
+    if (m_rc == CDD_C_SUCCESS)
+      m_rc = gnu_standardize_unroll_ctx(tree, &mctx);
     total_steps = 100000 - g_cdd_step_fail;
     g_cdd_step_fail = 0;
-    (void)cdd_cst_scope_env_free(mctx.sem_env);
-    (void)cdd_cst_tree_free(tree);
+    rc = cdd_cst_scope_env_free(mctx.sem_env);
+    rc = cdd_c_keep_err(rc, cdd_cst_tree_free(tree));
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    if (m_rc != CDD_C_SUCCESS && m_rc != CDD_C_ERROR_PARSE)
+      return m_rc;
 
     for (fi = 1; fi <= total_steps + 2; ++fi) {
       struct gnu_standardizer_ctx_t lctx;
@@ -3478,7 +3492,9 @@ run_c2_fault_sweep_on_snip(const char *snip,
       memset(&lctx, 0, sizeof(lctx));
       lctx.config = cfg;
       lctx.tree = tree;
-      (void)cdd_cst_build_semantic_info_ex(tree, NULL, 0, &lctx.sem_env);
+      rc = cdd_cst_build_semantic_info_ex(tree, NULL, 0, &lctx.sem_env);
+      if (rc != CDD_C_SUCCESS)
+        return cdd_c_keep_err(rc, cdd_cst_tree_free(tree));
       g_cdd_step_fail = fi;
       p_rc = gnu_standardize_asm_ctx(tree, &lctx);
       if (p_rc == CDD_C_SUCCESS)
@@ -3492,8 +3508,10 @@ run_c2_fault_sweep_on_snip(const char *snip,
       if (p_rc == CDD_C_SUCCESS)
         p_rc = gnu_standardize_unroll_ctx(tree, &lctx);
       g_cdd_step_fail = 0;
-      (void)cdd_cst_scope_env_free(lctx.sem_env);
-      (void)cdd_cst_tree_free(tree);
+      rc = cdd_cst_scope_env_free(lctx.sem_env);
+      rc = cdd_c_keep_err(rc, cdd_cst_tree_free(tree));
+      if (rc != CDD_C_SUCCESS)
+        return rc;
     }
   }
 
@@ -3506,11 +3524,15 @@ run_c2_fault_sweep_on_snip(const char *snip,
     p_rc = cdd_transform_gnu(tree, cfg);
     if (p_rc == CDD_C_SUCCESS && g_gnu_replace_fail > 0) {
       g_gnu_replace_fail = 0;
-      (void)cdd_cst_tree_free(tree);
+      rc = cdd_cst_tree_free(tree);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
       break;
     }
     g_gnu_replace_fail = 0;
-    (void)cdd_cst_tree_free(tree);
+    rc = cdd_cst_tree_free(tree);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
   }
 
   for (fi = 1; fi <= 150; ++fi) {
@@ -3522,11 +3544,15 @@ run_c2_fault_sweep_on_snip(const char *snip,
     p_rc = cdd_transform_gnu(tree, cfg);
     if (p_rc == CDD_C_SUCCESS && g_gnu_malloc_fail > 0) {
       g_gnu_malloc_fail = 0;
-      (void)cdd_cst_tree_free(tree);
+      rc = cdd_cst_tree_free(tree);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
       break;
     }
     g_gnu_malloc_fail = 0;
-    (void)cdd_cst_tree_free(tree);
+    rc = cdd_cst_tree_free(tree);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
   }
 
   for (fi = 1; fi <= 150; ++fi) {
@@ -3538,11 +3564,15 @@ run_c2_fault_sweep_on_snip(const char *snip,
     p_rc = cdd_transform_gnu(tree, cfg);
     if (p_rc == CDD_C_SUCCESS && g_cdd_cst_realloc_fail > 0) {
       g_cdd_cst_realloc_fail = 0;
-      (void)cdd_cst_tree_free(tree);
+      rc = cdd_cst_tree_free(tree);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
       break;
     }
     g_cdd_cst_realloc_fail = 0;
-    (void)cdd_cst_tree_free(tree);
+    rc = cdd_cst_tree_free(tree);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
   }
 
   for (fi = 1; fi <= 80; ++fi) {
@@ -3554,11 +3584,15 @@ run_c2_fault_sweep_on_snip(const char *snip,
     p_rc = cdd_transform_gnu(tree, cfg);
     if (p_rc == CDD_C_SUCCESS && g_gnu_find_fail > 0) {
       g_gnu_find_fail = 0;
-      (void)cdd_cst_tree_free(tree);
+      rc = cdd_cst_tree_free(tree);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
       break;
     }
     g_gnu_find_fail = 0;
-    (void)cdd_cst_tree_free(tree);
+    rc = cdd_cst_tree_free(tree);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
   }
 
   for (fi = 1; fi <= 80; ++fi) {
@@ -3570,11 +3604,15 @@ run_c2_fault_sweep_on_snip(const char *snip,
     p_rc = cdd_transform_gnu(tree, cfg);
     if (p_rc == CDD_C_SUCCESS && g_gnu_alloc_fail > 0) {
       g_gnu_alloc_fail = 0;
-      (void)cdd_cst_tree_free(tree);
+      rc = cdd_cst_tree_free(tree);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
       break;
     }
     g_gnu_alloc_fail = 0;
-    (void)cdd_cst_tree_free(tree);
+    rc = cdd_cst_tree_free(tree);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
   }
 
   for (fi = 1; fi <= 160; ++fi) {
@@ -3586,11 +3624,15 @@ run_c2_fault_sweep_on_snip(const char *snip,
     p_rc = cdd_transform_gnu(tree, cfg);
     if (p_rc == CDD_C_SUCCESS && g_cdd_alloc_fail > 0) {
       g_cdd_alloc_fail = 0;
-      (void)cdd_cst_tree_free(tree);
+      rc = cdd_cst_tree_free(tree);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
       break;
     }
     g_cdd_alloc_fail = 0;
-    (void)cdd_cst_tree_free(tree);
+    rc = cdd_cst_tree_free(tree);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
   }
   return CDD_C_SUCCESS;
 }
@@ -3886,12 +3928,15 @@ TEST test_gnu_standardizer_c2_reproducer_branches_and_oom(void) {
           "  return 0;\n"
           "}\n";
       for (ufi = 0; ufi <= 16; ufi++) {
+        cdd_c_error_t urc;
         ASSERT_EQ(CDD_C_SUCCESS,
                   cdd_cst_parse(az_span_create_from_str(u_raw), &rt));
         if (ufi > 0)
           g_gnu_replace_fail = ufi;
-        (void)gnu_standardize_unroll(rt, &cfg);
+        urc = gnu_standardize_unroll(rt, &cfg);
         g_gnu_replace_fail = 0;
+        if (ufi == 0)
+          ASSERT_EQ(CDD_C_SUCCESS, urc);
         ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(rt));
       }
     }
@@ -3942,7 +3987,7 @@ TEST test_gnu_standardizer_c2_reproducer_branches_and_oom(void) {
         cfg.msvc_ver = 1930;
         if (nfi > 0)
           g_gnu_replace_fail = nfi;
-        (void)cdd_transform_gnu(rt, &cfg);
+        g_cdd_last_alloc_err = cdd_transform_gnu(rt, &cfg);
         g_gnu_replace_fail = 0;
         for (ti = 0; ti < n_save; ti++) {
           if (saved_lead[ti])
@@ -3960,7 +4005,7 @@ TEST test_gnu_standardizer_c2_reproducer_branches_and_oom(void) {
                     "int f(int x) { RET_MAC bad1(x) { x++; } return x; }\n"),
                 &rt));
         g_cdd_step_fail = nfi;
-        (void)gnu_standardize_fn(rt);
+        g_cdd_last_alloc_err = gnu_standardize_fn(rt);
         g_cdd_step_fail = 0;
         ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(rt));
       }

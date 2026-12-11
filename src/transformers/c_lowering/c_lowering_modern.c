@@ -4751,8 +4751,8 @@ static cdd_c_error_t c_low_emit_atomic_call_repl(
       if (rc != CDD_C_SUCCESS)
         goto cleanup;
     } else {
-      char vty[96];
-      char hdecl[160];
+      char vty[128];
+      char hdecl[200];
       char tnm[48];
       int tid = ++ctx->at_tmp_idx;
       rc = c_low_infer_atomic_pointee(ctx, at_vars, num_at, arg_s[0], arg_e[0],
