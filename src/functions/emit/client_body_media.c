@@ -96,52 +96,52 @@ cdd_c_error_t client_body_method_str_to_enum_str(const char *method,
     *_out_val = NULL;
     return CDD_C_SUCCESS;
   }
-  rc = (cdd_c_error_t)((int)rc | (int)c_cdd_str_iequal(method, "get", &eq));
+  rc = cdd_c_keep_err(rc, c_cdd_str_iequal(method, "get", &eq));
   if (eq) {
     *_out_val = "HTTP_GET";
     return rc;
   }
-  rc = (cdd_c_error_t)((int)rc | (int)c_cdd_str_iequal(method, "post", &eq));
+  rc = cdd_c_keep_err(rc, c_cdd_str_iequal(method, "post", &eq));
   if (eq) {
     *_out_val = "HTTP_POST";
     return rc;
   }
-  rc = (cdd_c_error_t)((int)rc | (int)c_cdd_str_iequal(method, "put", &eq));
+  rc = cdd_c_keep_err(rc, c_cdd_str_iequal(method, "put", &eq));
   if (eq) {
     *_out_val = "HTTP_PUT";
     return rc;
   }
-  rc = (cdd_c_error_t)((int)rc | (int)c_cdd_str_iequal(method, "delete", &eq));
+  rc = cdd_c_keep_err(rc, c_cdd_str_iequal(method, "delete", &eq));
   if (eq) {
     *_out_val = "HTTP_DELETE";
     return rc;
   }
-  rc = (cdd_c_error_t)((int)rc | (int)c_cdd_str_iequal(method, "patch", &eq));
+  rc = cdd_c_keep_err(rc, c_cdd_str_iequal(method, "patch", &eq));
   if (eq) {
     *_out_val = "HTTP_PATCH";
     return rc;
   }
-  rc = (cdd_c_error_t)((int)rc | (int)c_cdd_str_iequal(method, "head", &eq));
+  rc = cdd_c_keep_err(rc, c_cdd_str_iequal(method, "head", &eq));
   if (eq) {
     *_out_val = "HTTP_HEAD";
     return rc;
   }
-  rc = (cdd_c_error_t)((int)rc | (int)c_cdd_str_iequal(method, "options", &eq));
+  rc = cdd_c_keep_err(rc, c_cdd_str_iequal(method, "options", &eq));
   if (eq) {
     *_out_val = "HTTP_OPTIONS";
     return rc;
   }
-  rc = (cdd_c_error_t)((int)rc | (int)c_cdd_str_iequal(method, "trace", &eq));
+  rc = cdd_c_keep_err(rc, c_cdd_str_iequal(method, "trace", &eq));
   if (eq) {
     *_out_val = "HTTP_TRACE";
     return rc;
   }
-  rc = (cdd_c_error_t)((int)rc | (int)c_cdd_str_iequal(method, "query", &eq));
+  rc = cdd_c_keep_err(rc, c_cdd_str_iequal(method, "query", &eq));
   if (eq) {
     *_out_val = "HTTP_QUERY";
     return rc;
   }
-  rc = (cdd_c_error_t)((int)rc | (int)c_cdd_str_iequal(method, "connect", &eq));
+  rc = cdd_c_keep_err(rc, c_cdd_str_iequal(method, "connect", &eq));
   if (eq) {
     *_out_val = "HTTP_CONNECT";
     return rc;
@@ -545,8 +545,7 @@ cdd_c_error_t media_type_is_json(const char *media_type, int *out) {
     return rc;
   }
 
-  rc = (cdd_c_error_t)((int)rc |
-                       (int)media_type_has_suffix(media_type, "+json", &suf));
+  rc = CDD_C_FIRST_ERR(rc, media_type_has_suffix(media_type, "+json", &suf));
   *out = suf;
   return rc;
 }
@@ -761,22 +760,19 @@ cdd_c_error_t media_type_is_textual(const char *media_type, int *out) {
     return rc;
   }
 
-  rc = (cdd_c_error_t)((int)rc |
-                       (int)media_type_has_prefix(media_type, "text/", &res));
+  rc = cdd_c_keep_err(rc, media_type_has_prefix(media_type, "text/", &res));
   if (res) {
     *out = 1;
     return rc;
   }
 
-  rc = (cdd_c_error_t)((int)rc | (int)media_type_ieq(media_type,
-                                                     "application/xml", &res));
+  rc = cdd_c_keep_err(rc, media_type_ieq(media_type, "application/xml", &res));
   if (res) {
     *out = 1;
     return rc;
   }
 
-  rc = (cdd_c_error_t)((int)rc |
-                       (int)media_type_has_suffix(media_type, "+xml", &res));
+  rc = CDD_C_FIRST_ERR(rc, media_type_has_suffix(media_type, "+xml", &res));
   *out = res;
   return rc;
 }
@@ -806,16 +802,15 @@ cdd_c_error_t media_type_is_binary(const char *media_type, int *out) {
   if (res)
     return rc;
 
-  rc = (cdd_c_error_t)((int)rc | (int)media_type_is_form(media_type, &res));
+  rc = cdd_c_keep_err(rc, media_type_is_form(media_type, &res));
   if (res)
     return rc;
 
-  rc =
-      (cdd_c_error_t)((int)rc | (int)media_type_is_multipart(media_type, &res));
+  rc = cdd_c_keep_err(rc, media_type_is_multipart(media_type, &res));
   if (res)
     return rc;
 
-  rc = (cdd_c_error_t)((int)rc | (int)media_type_is_textual(media_type, &res));
+  rc = cdd_c_keep_err(rc, media_type_is_textual(media_type, &res));
   if (res)
     return rc;
 
@@ -870,8 +865,8 @@ cdd_c_error_t response_is_textual_string(const struct OpenAPI_Response *resp,
   if (!is_textual)
     return rc;
 
-  return (cdd_c_error_t)((int)rc | (int)schema_inline_is_string(
-                                       &resp->schema, out_is_textual_string));
+  return cdd_c_keep_err(
+      rc, schema_inline_is_string(&resp->schema, out_is_textual_string));
 }
 
 /**

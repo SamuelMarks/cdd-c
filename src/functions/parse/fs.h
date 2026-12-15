@@ -6,19 +6,28 @@
  */
 
 #ifndef FS_H
-/* clang-format off */
-#include "c_cdd/no_discard.h"
 #define FS_H
 
+/* clang-format off */
+#include "c_cdd/no_discard.h"
+#include <errno.h>
+#include "cdd_c_error.h"
+#include <stdio.h>
+#include <c_cdd_export.h>
+#if defined(_WIN32) || defined(_MSC_VER)
+#include <direct.h>
+#include <io.h>
+#include <sys/stat.h>
+#else
+#include <limits.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+/* clang-format on */
 
 #ifdef __cplusplus
 extern "C" {
 #endif /* __cplusplus */
-#include <errno.h>
-#include "cdd_c_error.h"
-#include <stdio.h>
-
-#include <c_cdd_export.h>
 
 /* Windows compatibility macros and types */
 #if defined(_WIN32) || defined(_MSC_VER)
@@ -34,10 +43,6 @@ typedef struct _stat32 c_stat;
 /** @brief Platform stat structure typedef */
 typedef struct stat c_stat;
 #endif
-
-#include <direct.h>
-#include <io.h>
-#include <sys/stat.h>
 
 /* Map POSIX constants/functions to MSVC equivalents */
 #ifndef F_OK
@@ -70,7 +75,8 @@ typedef struct stat c_stat;
  * @param[out] out_is_unc Pointer to store 1 if UNC, 0 otherwise.
  * @return 0 on success, EINVAL on missing parameters.
  */
-extern C_CDD_EXPORT cdd_c_error_t path_is_unc(const char *path, int *out_is_unc);
+extern C_CDD_EXPORT cdd_c_error_t path_is_unc(const char *path,
+                                              int *out_is_unc);
 
 /**
  * @brief Convert ASCII string to Wide string (Windows only).
@@ -81,7 +87,9 @@ extern C_CDD_EXPORT cdd_c_error_t path_is_unc(const char *path, int *out_is_unc)
  * @param[out] out_len Pointer to store the number of characters written.
  * @return 0 on success, non-zero error code on failure.
  */
-extern C_CDD_EXPORT cdd_c_error_t ascii_to_wide(const char *s, wchar_t *ws, size_t buf_cap, size_t *out_len);
+extern C_CDD_EXPORT cdd_c_error_t ascii_to_wide(const char *s, wchar_t *ws,
+                                                size_t buf_cap,
+                                                size_t *out_len);
 
 /**
  * @brief Convert Wide string to ASCII string (Windows only).
@@ -92,26 +100,12 @@ extern C_CDD_EXPORT cdd_c_error_t ascii_to_wide(const char *s, wchar_t *ws, size
  * @param[out] out_len Pointer to store the number of bytes written.
  * @return 0 on success, non-zero error code on failure.
  */
-extern C_CDD_EXPORT cdd_c_error_t wide_to_ascii(const wchar_t *ws, char *s, size_t buf_cap, size_t *out_len);
+extern C_CDD_EXPORT cdd_c_error_t wide_to_ascii(const wchar_t *ws, char *s,
+                                                size_t buf_cap,
+                                                size_t *out_len);
 
 #else
 /* POSIX systems */
-#include <limits.h>
-#include <sys/stat.h>
-#if defined(_MSC_VER)
-#include <io.h>
-#else
-#if defined(_MSC_VER)
-#include <io.h>
-#else
-#if defined(_WIN32)
-#include <io.h>
-#else
-#include <unistd.h>
-#endif
-#endif
-/* clang-format on */
-#endif
 
 /** @brief c_stat definition */
 typedef struct stat c_stat;
@@ -159,6 +153,33 @@ extern C_CDD_EXPORT cdd_c_error_t errno_to_cdd_error(int err);
 extern C_CDD_EXPORT cdd_c_error_t fs_path_join(const char *dir,
                                                const char *name,
                                                char **out_path);
+
+/**
+ * @brief Lexically normalize a filesystem path, collapsing duplicate
+ * separators, `.` segments, and `segment/..` components while preserving drive
+ * prefixes and root slashes.
+ *
+ * @param[in] path Input filesystem path string.
+ * @param[out] out_norm Pointer receiving newly allocated normalized path.
+ * @return `CDD_C_SUCCESS` on success, `CDD_C_ERROR_INVALID_ARGUMENT` if NULL,
+ * or `CDD_C_ERROR_MEMORY` on allocation failure.
+ */
+extern C_CDD_EXPORT NO_DISCARD cdd_c_error_t fs_path_normalize(const char *path,
+                                                               char **out_norm);
+
+/**
+ * @brief Atomically write string content to `dest_path`, short-circuiting when
+ * existing file bytes match `content` (preserving mtimes) and publishing via a
+ * sibling temporary file rename (`MoveFileExA` on Windows, `rename` on POSIX).
+ *
+ * @param[in] dest_path Target file path to write.
+ * @param[in] content Null-terminated string content to write.
+ * @return `CDD_C_SUCCESS` on success, `CDD_C_ERROR_INVALID_ARGUMENT` if
+ * `dest_path` is NULL or a directory, or `CDD_C_ERROR_IO` /
+ * `CDD_C_ERROR_MEMORY` on failure.
+ */
+extern C_CDD_EXPORT NO_DISCARD cdd_c_error_t
+fs_atomic_write_file(const char *dest_path, const char *content);
 
 /**
  * @brief Format a temporary file path with prefix, number, and suffix.

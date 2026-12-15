@@ -374,14 +374,14 @@ TEST test_zero_patch_porting_pipeline(void) {
 
   ASSERT(strstr(out, "#pragma pack(push, 1)") != NULL);
   ASSERT(strstr(out, "#pragma pack(pop)") != NULL);
-  ASSERT(strstr(out, "do ") != NULL && strstr(out, "while (0)") != NULL);
+  ASSERT(strstr(out, "if (c) { g_int++;") != NULL);
   ASSERT(strstr(out, "_ReadWriteBarrier()") != NULL);
   ASSERT(strstr(out, "side_void(); return;") != NULL);
   ASSERT(strstr(out, "char seq[8]") != NULL);
   ASSERT(strstr(out, "(*prefixes)[16]") != NULL);
   ASSERT(strstr(out, "\"\\033[0m\"") != NULL);
   ASSERT(strstr(out, "j.u.number = x;") != NULL);
-  ASSERT(strstr(out, "__awm_div_fzero(1.0)") != NULL);
+  ASSERT(strstr(out, "((double)((float)(1e+300)))") != NULL);
   ASSERT(strstr(out, "uintptr_t") != NULL);
   ASSERT(strstr(out, "#define WORD __awm_tu_WORD") != NULL);
   ASSERT(strstr(out, "void empty_fn(void) {}") != NULL);
@@ -415,6 +415,100 @@ TEST test_cli_transform_dispatch(void) {
   ASSERT_NEQ(CDD_C_SUCCESS, rc);
   PASS();
 }
+
+/**
+ * @brief Verify `CDD_PASS_GNULIB` template instantiation and multicall symbol
+ * isolation + `main` signature normalization in the standalone transformer.
+ *
+ * @return Greatest test result status.
+ */
+TEST test_gnulib_and_multicall_standalone(void) {
+  static char src[] = "#undef PACKAGE\n"
+                      "int helper_val = @GNULIB_VAL@;\n"
+                      "int main(void) { return helper_val; }\n";
+  static const cdd_key_val_t k_defs[] = {{"PACKAGE", "\"sed\""}};
+  cdd_cst_tree_t *tree = NULL;
+  cdd_transform_config_t cfg;
+  char *out = NULL;
+  cdd_c_error_t rc;
+  cdd_c_error_t free_rc;
+
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.is_autoconf_config_h = 1;
+  cfg.autoconf_defines = k_defs;
+  cfg.num_autoconf_defines = 1u;
+  cfg.gnulib_default_zero = 1;
+  cfg.multicall_prefix = "app_";
+  cfg.normalize_main_signature = 1;
+
+  rc = cdd_cst_parse(az_span_create_from_str(src), &tree);
+  ASSERT_EQ(CDD_C_SUCCESS, rc);
+
+  rc = cdd_transform_pipeline(tree, (unsigned int)CDD_PASS_GNULIB, &cfg);
+  ASSERT_EQ(CDD_C_SUCCESS, rc);
+
+  rc = cdd_cst_emit(tree, &out);
+  free_rc = cdd_cst_tree_free(tree);
+  ASSERT_EQ(CDD_C_SUCCESS, free_rc);
+  ASSERT_EQ(CDD_C_SUCCESS, rc);
+  ASSERT(out != NULL);
+  ASSERT(strstr(out, "#define PACKAGE \"sed\"") != NULL);
+  ASSERT(strstr(out, "int app_helper_val = 0;") != NULL);
+  ASSERT(strstr(out, "int app_main(int __cdd_argc, char *__cdd_argv[])") !=
+         NULL);
+  ASSERT(strstr(out, "(void)") == NULL);
+  free(out);
+  PASS();
+}
+
+/**
+ * @brief Verify `CDD_PASS_TESTABLE` state-reset synthesis and
+ * `--with-auto-win-msvc` caller-frame `vfork()` lowering in the standalone
+ * transformer library.
+ *
+ * @return Greatest test result status.
+ */
+TEST test_testable_and_vfork_standalone(void) {
+  static char src[] = "static int counter = 5;\n"
+                      "int run_sub(void) {\n"
+                      "  int pid = vfork();\n"
+                      "  if (pid == 0) { counter = 0; _exit(0); }\n"
+                      "  return counter;\n"
+                      "}\n";
+  static const cdd_key_val_t k_hooks[] = {{"_exit", "hook_exit"}};
+  cdd_cst_tree_t *tree = NULL;
+  cdd_transform_config_t cfg;
+  char *out = NULL;
+  cdd_c_error_t rc;
+  cdd_c_error_t free_rc;
+
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.with_auto_win_msvc = CDD_AWM_FLAG_ACTIVE;
+  cfg.tu_stem = "sub";
+  cfg.emit_tu_reset = 1;
+  cfg.hook_calls = k_hooks;
+  cfg.num_hook_calls = 1u;
+
+  rc = cdd_cst_parse(az_span_create_from_str(src), &tree);
+  ASSERT_EQ(CDD_C_SUCCESS, rc);
+
+  rc = cdd_transform_pipeline(
+      tree, (unsigned int)(CDD_PASS_MSVC_PORT | CDD_PASS_TESTABLE), &cfg);
+  ASSERT_EQ(CDD_C_SUCCESS, rc);
+
+  rc = cdd_cst_emit(tree, &out);
+  free_rc = cdd_cst_tree_free(tree);
+  ASSERT_EQ(CDD_C_SUCCESS, free_rc);
+  ASSERT_EQ(CDD_C_SUCCESS, rc);
+  ASSERT(out != NULL);
+  ASSERT(strstr(out, "__CDD_AWM_VFORK_CALL") != NULL);
+  ASSERT(strstr(out, "void cdd_testable_reset_sub(void)") != NULL);
+  ASSERT(strstr(out, "counter = 5;") != NULL);
+  ASSERT(strstr(out, "(void)__") == NULL);
+  ASSERT(strstr(out, "; (void)") == NULL);
+  free(out);
+  PASS();
+}
 #endif /* !defined(CDD_DOS_I86_LEAN) */
 
 /**
@@ -432,6 +526,8 @@ SUITE(cdd_transform_suite) {
   RUN_TEST(test_transform_pipeline_watcom);
   RUN_TEST(test_zero_patch_porting_pipeline);
   RUN_TEST(test_cli_transform_dispatch);
+  RUN_TEST(test_gnulib_and_multicall_standalone);
+  RUN_TEST(test_testable_and_vfork_standalone);
 #endif
 }
 

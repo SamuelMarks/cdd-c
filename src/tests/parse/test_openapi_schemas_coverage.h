@@ -327,6 +327,17 @@ TEST test_openapi_schemas_type_and_constraints(void) {
   }
   jo = json_value_get_object(jv);
   ASSERT_EQ(CDD_C_SUCCESS, parse_schema_constraints(jo, &target));
+
+  /* cleanup path when target.pattern == NULL and target.example != NULL with
+   * target.example_set == NULL */
+  memset(&target, 0, sizeof(target));
+  target.example = &example_val;
+  target.example_set = NULL;
+  target.unique_items = &unique_items;
+  g_cdd_step_fail = 1;
+  ASSERT_EQ(CDD_C_ERROR_UNKNOWN, parse_schema_constraints(jo, &target));
+  g_cdd_step_fail = 0;
+
   g_cdd_last_alloc_err = json_value_free(jv);
 
   PASS();

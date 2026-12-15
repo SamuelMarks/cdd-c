@@ -328,6 +328,7 @@ cdd_c_error_t cdd_transform_safe_crt(cdd_cst_tree_t *tree,
                                      const cdd_transform_config_t *config) {
   cdd_cst_query_result_t res;
   cdd_c_error_t rc = CDD_C_SUCCESS;
+  cdd_c_error_t rc_free = CDD_C_SUCCESS;
   size_t i;
   int replaced_any;
   char indent[64];
@@ -360,7 +361,7 @@ cdd_c_error_t cdd_transform_safe_crt(cdd_cst_tree_t *tree,
     rc = cdd_cst_find_nodes_by_type(tree->root, CDD_CST_UNKNOWN, &res);
     if (rc != CDD_C_SUCCESS) {
       current_tree = NULL;
-      return cdd_c_keep_err(rc, arena_free_all());
+      return cdd_c_keep_err(rc, cdd_c_keep_err(rc_free, arena_free_all()));
     }
 
     for (i = 0; i < res.size; i++) {
@@ -433,7 +434,8 @@ cdd_c_error_t cdd_transform_safe_crt(cdd_cst_tree_t *tree,
           rc = cdd_cst_bld_newline(&bld);
           if (rc != CDD_C_SUCCESS)
             goto stmt_err;
-          rc = cdd_cst_bld_ifdef(&bld, "_MSC_VER");
+          rc = cdd_cst_bld_token(&bld, CDD_TOKEN_PREPROC_IFDEF,
+                                 "#if defined(_MSC_VER)\n");
           if (rc != CDD_C_SUCCESS)
             goto stmt_err;
         }
@@ -591,9 +593,10 @@ cdd_c_error_t cdd_transform_safe_crt(cdd_cst_tree_t *tree,
           replaced_any = 1;
         }
 
-        rc = safe_crt_stmt_scratch_free(replaced_any ? stmt : NULL, new_node,
-                                        msc_node, else_node, &msc_bld,
-                                        &else_bld, &bld);
+        rc_free = CDD_C_FIRST_ERR(
+            rc_free, safe_crt_stmt_scratch_free(replaced_any ? stmt : NULL,
+                                                new_node, msc_node, else_node,
+                                                &msc_bld, &else_bld, &bld));
         new_node = NULL;
         msc_node = NULL;
         else_node = NULL;
@@ -609,7 +612,7 @@ cdd_c_error_t cdd_transform_safe_crt(cdd_cst_tree_t *tree,
   } while (replaced_any);
 
   current_tree = NULL;
-  return arena_free_all();
+  return cdd_c_keep_err(rc_free, arena_free_all());
 
 stmt_err:
   g_msc_ctx = NULL;
@@ -620,8 +623,9 @@ loop_err:
   C_CDD_FREE(res.nodes);
   current_tree = NULL;
   return cdd_c_keep_err(
-      rc, cdd_c_keep_err(safe_crt_stmt_scratch_free(NULL, new_node, msc_node,
-                                                    else_node, &msc_bld,
-                                                    &else_bld, &bld),
-                         arena_free_all()));
+      rc, cdd_c_keep_err(rc_free,
+                         cdd_c_keep_err(safe_crt_stmt_scratch_free(
+                                            NULL, new_node, msc_node, else_node,
+                                            &msc_bld, &else_bld, &bld),
+                                        arena_free_all())));
 }

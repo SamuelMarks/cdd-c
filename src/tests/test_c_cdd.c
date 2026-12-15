@@ -239,6 +239,10 @@ static FILE *mock_tmpfile_fuzzer(void) {
 #include "transformers/gnu_standardizer/test_gnu_standardizer_branches.h"
 #include "transformers/macros/test_macros.h"
 #include "transformers/msvc_port/test_msvc_port.h"
+#include "transformers/msvc_port/test_multicall.h"
+#include "transformers/msvc_port/test_vfork_lowering.h"
+#include "transformers/gnulib_template/test_gnulib_template.h"
+#include "transformers/testable/test_testable.h"
 #include "transformers/c_lowering/test_c_lowering.h"
 
 
@@ -378,8 +382,6 @@ TEST test_cdd_helpers(void) {
   ASSERT_EQ(CDD_C_ERROR_INVALID_ARGUMENT, write_to_file("foo.txt", NULL));
   ASSERT_NEQ(CDD_C_SUCCESS,
              write_to_file("/invalid/path/that/cannot/exist/ever.txt", "abc"));
-
-#include "cdd_test_helpers_export.h"
 
   /* Moved extern declarations for C89 compliance */
   {
@@ -1096,15 +1098,25 @@ static void test_teardown_cb(void *udata) {
     reset_mocks();
 }
 
+/** @brief Zero-based suite shard index selected via `--shard=<idx>/<mod>`. */
+static int g_cdd_test_shard_idx = 0;
+/** @brief Total suite shard modulus selected via `--shard=<idx>/<mod>`. */
+static int g_cdd_test_shard_mod = 1;
+/** @brief Monotonic suite sequence counter for shard partitioning. */
+static int g_cdd_test_suite_seq = 0;
+
 /**
  * @brief Macro RUN_SUITE_RESET.
  * @param[in] suite Macro argument suite.
  */
 #define RUN_SUITE_RESET(suite)                                                 \
   do {                                                                         \
-    reset_mocks();                                                             \
-    SET_TEARDOWN(test_teardown_cb, NULL);                                      \
-    RUN_SUITE(suite);                                                          \
+    if ((g_cdd_test_suite_seq++ % g_cdd_test_shard_mod) ==                     \
+        g_cdd_test_shard_idx) {                                                \
+      reset_mocks();                                                           \
+      SET_TEARDOWN(test_teardown_cb, NULL);                                    \
+      RUN_SUITE(suite);                                                        \
+    }                                                                          \
   } while (0)
 
 /** @brief External test suite `safe_crt_msvc_suite`. */
@@ -1121,6 +1133,26 @@ SUITE_EXTERN(platform_crypto_and_cst_suite);
  * @return Result status or value.
  */
 int main(int argc, char **argv) {
+  {
+    int ai, wi = 1;
+    for (ai = 1; ai < argc; ai++) {
+      if (strncmp(argv[ai], "--shard=", 8) == 0) {
+        const char *sp = argv[ai] + 8;
+        const char *sl = strchr(sp, '/');
+        if (sl != NULL) {
+          int si = atoi(sp);
+          int sm = atoi(sl + 1);
+          if (sm > 0 && si >= 0 && si < sm) {
+            g_cdd_test_shard_idx = si;
+            g_cdd_test_shard_mod = sm;
+          }
+        }
+      } else {
+        argv[wi++] = argv[ai];
+      }
+    }
+    argc = wi;
+  }
   if (cdd_suppress_gui_popups() != CDD_C_SUCCESS)
     return EXIT_FAILURE;
   if (c_cdd_crt_init_runtime() != CDD_C_SUCCESS)
@@ -1418,6 +1450,10 @@ int main(int argc, char **argv) {
   RUN_SUITE_RESET(crt_bridge_header_suite);
   RUN_SUITE_RESET(platform_crypto_and_cst_suite);
   RUN_SUITE_RESET(routes_percolation_cov_suite);
+  RUN_SUITE_RESET(transformer_gnulib_template_suite);
+  RUN_SUITE_RESET(transformer_multicall_suite);
+  RUN_SUITE_RESET(transformer_testable_suite);
+  RUN_SUITE_RESET(transformer_vfork_lowering_suite);
   reset_mocks();
   cdd_test_tmpfile_cleanup();
 

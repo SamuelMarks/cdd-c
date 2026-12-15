@@ -114,8 +114,7 @@ cdd_c_error_t init_list_free(struct InitList *list) {
       if (list->items[i].designator)
         C_CDD_FREE(list->items[i].designator);
       if (list->items[i].value) {
-        rc = (cdd_c_error_t)((int)rc |
-                             (int)init_value_free(list->items[i].value));
+        rc = CDD_C_FIRST_ERR(rc, init_value_free(list->items[i].value));
         C_CDD_FREE(list->items[i].value);
       }
     }
@@ -138,7 +137,7 @@ static cdd_c_error_t init_value_free(struct InitValue *val) {
   if (val->kind == INIT_KIND_SCALAR) {
     C_CDD_FREE(val->data.scalar);
   } else {
-    rc = (cdd_c_error_t)((int)rc | (int)init_list_free(val->data.compound));
+    rc = CDD_C_FIRST_ERR(rc, init_list_free(val->data.compound));
     C_CDD_FREE(val->data.compound);
   }
   return rc;
@@ -402,8 +401,7 @@ cdd_c_error_t parse_initializer(const struct TokenList *tokens,
       rc = parse_initializer(tokens, i, end_idx, nested_list, &sub_consumed);
       if (rc != CDD_C_SUCCESS) {
         C_CDD_FREE(val_obj);
-        rc_free =
-            (cdd_c_error_t)((int)rc_free | (int)init_list_free(nested_list));
+        rc_free = CDD_C_FIRST_ERR(rc_free, init_list_free(nested_list));
         C_CDD_FREE(nested_list);
         if (desig_str)
           C_CDD_FREE(desig_str);
@@ -434,7 +432,7 @@ cdd_c_error_t parse_initializer(const struct TokenList *tokens,
     if ((rc = init_list_add(out, desig_str, val_obj)) != 0) {
       if (desig_str)
         C_CDD_FREE(desig_str);
-      rc_free = (cdd_c_error_t)((int)rc_free | (int)init_value_free(val_obj));
+      rc_free = CDD_C_FIRST_ERR(rc_free, init_value_free(val_obj));
       C_CDD_FREE(val_obj);
       goto error;
     }

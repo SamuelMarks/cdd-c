@@ -358,16 +358,22 @@ static cdd_c_error_t c2s_load_container_extensions(const JSON_Object *o,
         CDD_STRCPY(f->cli_bin_name, sizeof(f->cli_bin_name), s_ext);
       } else if (strcmp(key, "x-cdd-cli-long-about") == 0) {
         f->is_cli_command = 1;
+        C_CDD_FREE(f->cli_long_about);
+        f->cli_long_about = NULL;
         rc = c_cdd_strdup(s_ext, &f->cli_long_about);
         if (rc != CDD_C_SUCCESS)
           return rc;
       } else if (strcmp(key, "x-cdd-cli-before-help") == 0) {
         f->is_cli_command = 1;
+        C_CDD_FREE(f->cli_before_help);
+        f->cli_before_help = NULL;
         rc = c_cdd_strdup(s_ext, &f->cli_before_help);
         if (rc != CDD_C_SUCCESS)
           return rc;
       } else if (strcmp(key, "x-cdd-cli-after-help") == 0) {
         f->is_cli_command = 1;
+        C_CDD_FREE(f->cli_after_help);
+        f->cli_after_help = NULL;
         rc = c_cdd_strdup(s_ext, &f->cli_after_help);
         if (rc != CDD_C_SUCCESS)
           return rc;
@@ -868,6 +874,8 @@ static cdd_c_error_t c2s_load_field_extensions(const JSON_Object *prop,
         CDD_STRCPY(field->cli_short_aliases, sizeof(field->cli_short_aliases),
                    f_ext);
       } else if (strcmp(key, "x-cdd-cli-long-help") == 0) {
+        C_CDD_FREE(field->cli_long_help);
+        field->cli_long_help = NULL;
         rc = c_cdd_strdup(f_ext, &field->cli_long_help);
         if (rc != CDD_C_SUCCESS)
           return rc;

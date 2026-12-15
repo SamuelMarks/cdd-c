@@ -492,7 +492,7 @@ cdd_c_error_t cdd_tramp_visitor(cdd_cst_node_t *node, void *user_data) {
   return CDD_C_SUCCESS;
 }
 
-/**
+/*
  * @brief CST node visitor for validating inline assembly statements.
  *
  * @param[in] node CST node to inspect.
@@ -687,7 +687,8 @@ cdd_c_error_t gnu_is_msvc_target(const cdd_transform_config_t *config,
   *out_is_msvc = 0;
   if (!config || config->target_profile == CDD_TARGET_PROFILE_WATCOM ||
       config->target_profile == CDD_TARGET_PROFILE_ISO_C89 ||
-      config->target_profile == CDD_TARGET_PROFILE_ISO_C99)
+      config->target_profile == CDD_TARGET_PROFILE_ISO_C99 ||
+      config->target_profile == CDD_TARGET_PROFILE_ISO_C11)
     return CDD_C_SUCCESS;
   if (config->target_profile == CDD_TARGET_PROFILE_MSVC_LEGACY ||
       config->target_profile == CDD_TARGET_PROFILE_MSVC_MODERN ||

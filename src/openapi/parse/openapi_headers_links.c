@@ -19,7 +19,8 @@ static cdd_c_error_t oa_hdr_schema_ref_free(struct OpenAPI_SchemaRef *sr) {
 }
 
 /**
- * @brief Parses header object from the given input.
+ * @brief Internal implementation of header object parsing without partial
+ * output cleanup.
  *
  * @param[in] hdr_obj The source header JSON object.
  * @param[out] out_hdr Output OpenAPI_Header structure.
@@ -27,7 +28,7 @@ static cdd_c_error_t oa_hdr_schema_ref_free(struct OpenAPI_SchemaRef *sr) {
  * @param[in] resolve_refs Non-zero to resolve component references.
  * @return CDD_C_SUCCESS on success, error code on failure.
  */
-C_CDD_EXPORT cdd_c_error_t parse_header_object(const JSON_Object *hdr_obj,
+static cdd_c_error_t parse_header_object_inner(const JSON_Object *hdr_obj,
                                                struct OpenAPI_Header *out_hdr,
                                                const struct OpenAPI_Spec *spec,
                                                int resolve_refs) {
@@ -333,6 +334,27 @@ cleanup: {
 }
 
 /**
+ * @brief Parses header object from the given input.
+ *
+ * @param[in] hdr_obj The source header JSON object.
+ * @param[out] out_hdr Output OpenAPI_Header structure.
+ * @param[in] spec The parent OpenAPI specification.
+ * @param[in] resolve_refs Non-zero to resolve component references.
+ * @return CDD_C_SUCCESS on success, error code on failure.
+ */
+C_CDD_EXPORT cdd_c_error_t parse_header_object(const JSON_Object *hdr_obj,
+                                               struct OpenAPI_Header *out_hdr,
+                                               const struct OpenAPI_Spec *spec,
+                                               int resolve_refs) {
+  cdd_c_error_t rc =
+      parse_header_object_inner(hdr_obj, out_hdr, spec, resolve_refs);
+  if (rc != CDD_C_SUCCESS) {
+    return cdd_c_keep_err(rc, free_header(out_hdr));
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
  * @brief Parses link parameters from the given input.
  *
  * @param[in] params_obj The source link parameters JSON object.
@@ -343,7 +365,7 @@ cleanup: {
 C_CDD_EXPORT cdd_c_error_t parse_link_parameters(
     const JSON_Object *params_obj, struct OpenAPI_LinkParam **out_params,
     size_t *out_count) {
-  size_t count = 0, i;
+  size_t count = 0, i, j;
   cdd_c_error_t rc;
   if (!out_params || !out_count)
     return CDD_C_SUCCESS;
@@ -369,23 +391,37 @@ C_CDD_EXPORT cdd_c_error_t parse_link_parameters(
     JSON_Value *val = NULL;
     rc = cdd_json_object_get_name(params_obj, i, &name);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
     rc = cdd_json_object_get_value_at(params_obj, i, &val);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
     rc = c_cdd_strdup(name, &(*out_params)[i].name);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
     rc = parse_any_value(val, &(*out_params)[i].value);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
   }
 
   return CDD_C_SUCCESS;
+
+cleanup: {
+  cdd_c_error_t clean_rc = CDD_C_SUCCESS;
+  for (j = 0; j < count; ++j) {
+    C_CDD_FREE((*out_params)[j].name);
+    clean_rc =
+        CDD_C_FIRST_ERR(clean_rc, free_any_value(&(*out_params)[j].value));
+  }
+  C_CDD_FREE(*out_params);
+  *out_params = NULL;
+  *out_count = 0;
+  return cdd_c_keep_err(rc, clean_rc);
+}
 }
 
 /**
- * @brief Parses link object from the given input.
+ * @brief Internal implementation of link object parsing without partial output
+ * cleanup.
  *
  * @param[in] link_obj The source link JSON object.
  * @param[out] out_link Output OpenAPI_Link structure.
@@ -393,7 +429,7 @@ C_CDD_EXPORT cdd_c_error_t parse_link_parameters(
  * @param[in] resolve_refs Non-zero to resolve component references.
  * @return CDD_C_SUCCESS on success, error code on failure.
  */
-C_CDD_EXPORT cdd_c_error_t parse_link_object(const JSON_Object *link_obj,
+static cdd_c_error_t parse_link_object_inner(const JSON_Object *link_obj,
                                              struct OpenAPI_Link *out_link,
                                              const struct OpenAPI_Spec *spec,
                                              int resolve_refs) {
@@ -496,6 +532,27 @@ C_CDD_EXPORT cdd_c_error_t parse_link_object(const JSON_Object *link_obj,
 }
 
 /**
+ * @brief Parses link object from the given input.
+ *
+ * @param[in] link_obj The source link JSON object.
+ * @param[out] out_link Output OpenAPI_Link structure.
+ * @param[in] spec The parent OpenAPI specification.
+ * @param[in] resolve_refs Non-zero to resolve component references.
+ * @return CDD_C_SUCCESS on success, error code on failure.
+ */
+C_CDD_EXPORT cdd_c_error_t parse_link_object(const JSON_Object *link_obj,
+                                             struct OpenAPI_Link *out_link,
+                                             const struct OpenAPI_Spec *spec,
+                                             int resolve_refs) {
+  cdd_c_error_t rc =
+      parse_link_object_inner(link_obj, out_link, spec, resolve_refs);
+  if (rc != CDD_C_SUCCESS) {
+    return cdd_c_keep_err(rc, free_link(out_link));
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
  * @brief Parses links object from the given input.
  *
  * @param[in] links The source links map JSON object.
@@ -540,24 +597,36 @@ C_CDD_EXPORT cdd_c_error_t parse_links_object(const JSON_Object *links,
     struct OpenAPI_Link *curr = &(*out_links)[i];
     rc = cdd_json_object_get_name(links, i, &name);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
     rc = cdd_json_object_get_value_at(links, i, &val_at);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
     rc = oa_json_val_opt_object(val_at, &link_obj);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
     rc = c_cdd_strdup(name, &curr->name);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
     if (link_obj) {
       rc = parse_link_object(link_obj, curr, spec, resolve_refs);
       if (rc != CDD_C_SUCCESS)
-        return rc;
+        goto cleanup;
     }
   }
 
   return CDD_C_SUCCESS;
+
+cleanup: {
+  size_t j;
+  cdd_c_error_t clean_rc = CDD_C_SUCCESS;
+  for (j = 0; j < count; ++j) {
+    clean_rc = CDD_C_FIRST_ERR(clean_rc, free_link(&(*out_links)[j]));
+  }
+  C_CDD_FREE(*out_links);
+  *out_links = NULL;
+  *out_count = 0;
+  return cdd_c_keep_err(rc, clean_rc);
+}
 }
 
 /**
@@ -603,41 +672,29 @@ C_CDD_EXPORT cdd_c_error_t parse_headers_object(
     JSON_Object *h_obj = NULL;
     struct OpenAPI_Header *curr = &(*out_headers)[valid];
     rc = cdd_json_object_get_name(headers, i, &name);
-    if (rc != CDD_C_SUCCESS) {
-      *out_count = valid;
-      return rc;
-    }
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup;
     rc = cdd_json_object_get_value_at(headers, i, &val_at);
-    if (rc != CDD_C_SUCCESS) {
-      *out_count = valid;
-      return rc;
-    }
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup;
     rc = oa_json_val_opt_object(val_at, &h_obj);
-    if (rc != CDD_C_SUCCESS) {
-      *out_count = valid;
-      return rc;
-    }
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup;
     if (ignore_content_type) {
       int is_ct = 0;
       rc = header_name_is_content_type(name, &is_ct);
-      if (rc != CDD_C_SUCCESS) {
-        *out_count = valid;
-        return rc;
-      }
+      if (rc != CDD_C_SUCCESS)
+        goto cleanup;
       if (is_ct)
         continue;
     }
     rc = c_cdd_strdup(name, &curr->name);
-    if (rc != CDD_C_SUCCESS) {
-      *out_count = valid;
-      return rc;
-    }
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup;
     if (h_obj) {
       rc = parse_header_object(h_obj, curr, spec, resolve_refs);
-      if (rc != CDD_C_SUCCESS) {
-        *out_count = valid + 1;
-        return rc;
-      }
+      if (rc != CDD_C_SUCCESS)
+        goto cleanup;
     }
     valid++;
   }
@@ -656,10 +713,23 @@ C_CDD_EXPORT cdd_c_error_t parse_headers_object(
   }
   *out_count = valid;
   return CDD_C_SUCCESS;
+
+cleanup: {
+  size_t j;
+  cdd_c_error_t clean_rc = CDD_C_SUCCESS;
+  for (j = 0; j < count; ++j) {
+    clean_rc = CDD_C_FIRST_ERR(clean_rc, free_header(&(*out_headers)[j]));
+  }
+  C_CDD_FREE(*out_headers);
+  *out_headers = NULL;
+  *out_count = 0;
+  return cdd_c_keep_err(rc, clean_rc);
+}
 }
 
 /**
- * @brief Parses an OpenAPI Encoding object.
+ * @brief Internal implementation of OpenAPI Encoding object parsing without
+ * partial output cleanup.
  *
  * @param[in] enc_obj JSON object representing the Encoding.
  * @param[out] out Destination encoding structure.
@@ -667,9 +737,10 @@ C_CDD_EXPORT cdd_c_error_t parse_headers_object(
  * @param[in] resolve_refs Non-zero to resolve `$ref` against components.
  * @return CDD_C_SUCCESS on success, or error code on failure.
  */
-C_CDD_EXPORT cdd_c_error_t
-parse_encoding_object(const JSON_Object *enc_obj, struct OpenAPI_Encoding *out,
-                      const struct OpenAPI_Spec *spec, int resolve_refs) {
+static cdd_c_error_t
+parse_encoding_object_inner(const JSON_Object *enc_obj,
+                            struct OpenAPI_Encoding *out,
+                            const struct OpenAPI_Spec *spec, int resolve_refs) {
   const char *content_type = NULL;
   const char *style_str = NULL;
   int explode_present = 0;
@@ -785,6 +856,26 @@ parse_encoding_object(const JSON_Object *enc_obj, struct OpenAPI_Encoding *out,
 }
 
 /**
+ * @brief Parses an OpenAPI Encoding object.
+ *
+ * @param[in] enc_obj JSON object representing the Encoding.
+ * @param[out] out Destination encoding structure.
+ * @param[in] spec Parent OpenAPI specification context.
+ * @param[in] resolve_refs Non-zero to resolve `$ref` against components.
+ * @return CDD_C_SUCCESS on success, or error code on failure.
+ */
+C_CDD_EXPORT cdd_c_error_t
+parse_encoding_object(const JSON_Object *enc_obj, struct OpenAPI_Encoding *out,
+                      const struct OpenAPI_Spec *spec, int resolve_refs) {
+  cdd_c_error_t rc =
+      parse_encoding_object_inner(enc_obj, out, spec, resolve_refs);
+  if (rc != CDD_C_SUCCESS) {
+    return cdd_c_keep_err(rc, free_encoding(out));
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
  * @brief Parses an `encoding` map of Encoding objects.
  *
  * @param[in] enc_obj JSON object mapping property names to Encoding objects.
@@ -824,32 +915,22 @@ C_CDD_EXPORT cdd_c_error_t parse_encoding_map(const JSON_Object *enc_obj,
     JSON_Object *enc_def = NULL;
     struct OpenAPI_Encoding *curr = &(*out)[valid];
     rc = cdd_json_object_get_name(enc_obj, i, &name);
-    if (rc != CDD_C_SUCCESS) {
-      *out_count = valid;
-      return rc;
-    }
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup;
     rc = cdd_json_object_get_value_at(enc_obj, i, &val_at);
-    if (rc != CDD_C_SUCCESS) {
-      *out_count = valid;
-      return rc;
-    }
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup;
     rc = oa_json_val_opt_object(val_at, &enc_def);
-    if (rc != CDD_C_SUCCESS) {
-      *out_count = valid;
-      return rc;
-    }
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup;
     if (!enc_def)
       continue;
     rc = c_cdd_strdup(name, &curr->name);
-    if (rc != CDD_C_SUCCESS) {
-      *out_count = valid;
-      return rc;
-    }
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup;
     rc = parse_encoding_object(enc_def, curr, spec, resolve_refs);
-    if (rc != CDD_C_SUCCESS) {
-      *out_count = valid + 1;
-      return rc;
-    }
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup;
     valid++;
   }
 
@@ -861,6 +942,18 @@ C_CDD_EXPORT cdd_c_error_t parse_encoding_map(const JSON_Object *enc_obj,
   }
   *out_count = valid;
   return CDD_C_SUCCESS;
+
+cleanup: {
+  size_t j;
+  cdd_c_error_t clean_rc = CDD_C_SUCCESS;
+  for (j = 0; j < count; ++j) {
+    clean_rc = CDD_C_FIRST_ERR(clean_rc, free_encoding(&(*out)[j]));
+  }
+  C_CDD_FREE(*out);
+  *out = NULL;
+  *out_count = 0;
+  return cdd_c_keep_err(rc, clean_rc);
+}
 }
 
 /**
@@ -901,17 +994,13 @@ C_CDD_EXPORT cdd_c_error_t parse_encoding_array(const JSON_Array *enc_arr,
     JSON_Object *enc_def = NULL;
     struct OpenAPI_Encoding *curr = &(*out)[valid];
     rc = oa_json_array_opt_object(enc_arr, i, &enc_def);
-    if (rc != CDD_C_SUCCESS) {
-      *out_count = valid;
-      return rc;
-    }
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup;
     if (!enc_def)
       continue;
     rc = parse_encoding_object(enc_def, curr, spec, resolve_refs);
-    if (rc != CDD_C_SUCCESS) {
-      *out_count = valid + 1;
-      return rc;
-    }
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup;
     valid++;
   }
 
@@ -923,4 +1012,16 @@ C_CDD_EXPORT cdd_c_error_t parse_encoding_array(const JSON_Array *enc_arr,
   }
   *out_count = valid;
   return CDD_C_SUCCESS;
+
+cleanup: {
+  size_t j;
+  cdd_c_error_t clean_rc = CDD_C_SUCCESS;
+  for (j = 0; j < count; ++j) {
+    clean_rc = CDD_C_FIRST_ERR(clean_rc, free_encoding(&(*out)[j]));
+  }
+  C_CDD_FREE(*out);
+  *out = NULL;
+  *out_count = 0;
+  return cdd_c_keep_err(rc, clean_rc);
+}
 }

@@ -210,7 +210,7 @@ C_CDD_EXPORT cdd_c_error_t cdd_transform_percolate_errors(
         C_CDD_FREE(res.nodes);
         return cdd_c_keep_err(rc, cdd_c_keep_err(rc_free, rc_f));
       }
-      rc_free = (cdd_c_error_t)((int)rc_free | (int)cdd_cst_builder_free(&bld));
+      rc_free = CDD_C_FIRST_ERR(rc_free, cdd_cst_builder_free(&bld));
       C_CDD_FREE(temp->children);
       C_CDD_FREE(temp);
     }
@@ -268,7 +268,7 @@ C_CDD_EXPORT cdd_c_error_t cdd_transform_percolate_errors(
       rparen_idx = rparen_idx - ret_type_end + temp->num_children;
       modified_funcs[num_modified - 1] =
           func->children[func_name_idx].val.token;
-      rc_free = (cdd_c_error_t)((int)rc_free | (int)cdd_cst_builder_free(&bld));
+      rc_free = CDD_C_FIRST_ERR(rc_free, cdd_cst_builder_free(&bld));
       C_CDD_FREE(temp->children);
       C_CDD_FREE(temp);
     }
@@ -424,8 +424,7 @@ C_CDD_EXPORT cdd_c_error_t cdd_transform_percolate_errors(
               C_CDD_FREE(res.nodes);
               return cdd_c_keep_err(rc, cdd_c_keep_err(rc_free, rc_f));
             }
-            rc_free =
-                (cdd_c_error_t)((int)rc_free | (int)cdd_cst_builder_free(&bld));
+            rc_free = CDD_C_FIRST_ERR(rc_free, cdd_cst_builder_free(&bld));
             allocs_seen++;
           }
 
@@ -610,10 +609,9 @@ C_CDD_EXPORT cdd_c_error_t cdd_transform_percolate_errors(
             func = body_parent;
           }
 
-          rc_free = (cdd_c_error_t)((int)rc_free |
-                                    (int)cdd_cst_builder_free(&bld_decl));
-          rc_free = (cdd_c_error_t)((int)rc_free |
-                                    (int)cdd_cst_builder_free(&bld_cleanup));
+          rc_free = CDD_C_FIRST_ERR(rc_free, cdd_cst_builder_free(&bld_decl));
+          rc_free =
+              CDD_C_FIRST_ERR(rc_free, cdd_cst_builder_free(&bld_cleanup));
           C_CDD_FREE(decl_node->children);
           C_CDD_FREE(decl_node);
           C_CDD_FREE(cleanup_node->children);

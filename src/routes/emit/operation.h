@@ -162,7 +162,9 @@ extern C_CDD_EXPORT cdd_c_error_t find_doc_param(const struct DocMetadata *doc,
  * @return CDD_C_SUCCESS.
  */
 extern C_CDD_EXPORT cdd_c_error_t
-free_openapi_server_variables_op(struct OpenAPI_Server *srv);
+openapi_server_variables_op_free(struct OpenAPI_Server *srv);
+/** @brief Compatibility alias for `openapi_server_variables_op_free`. */
+#define free_openapi_server_variables_op openapi_server_variables_op_free
 
 /**
  * @brief Copies server variable definitions from DocServer to OpenAPI_Server.

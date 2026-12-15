@@ -5,6 +5,7 @@
 /* clang-format off */
 #include "../../include/ffi/cdd_ffi_ir.h"
 #include "../../include/cdd_c_error.h"
+#include "c_cdd/json_dom.h"
 #include "../../include/c_cdd/memory.h"
 #include "../../include/c_cdd/safe_crt.h"
 #include "../../src/cdd_api.h"
@@ -35,16 +36,16 @@ cdd_ffi_emit_ir_json(cdd_ffi_ir_t *ir,
 
   rc = cdd_ffi_ir_to_json(ir, &json_str);
   if (rc != CDD_C_SUCCESS) {
-    return rc;
+    goto cleanup;
   }
 
   CDD_SNPRINTF(path, sizeof(path), "%s/ir_dump.json", config->output_dir);
 
   rc = fs_write_to_file(path, json_str);
   if (rc != CDD_C_SUCCESS) {
-    C_CDD_FREE(json_str);
-    return rc;
+    goto cleanup;
   }
-  C_CDD_FREE(json_str);
-  return CDD_C_SUCCESS;
+
+cleanup:;
+  return cdd_c_keep_err(rc, cdd_json_free_serialized_string(json_str));
 }

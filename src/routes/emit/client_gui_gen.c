@@ -190,7 +190,8 @@ cdd_c_error_t openapi_client_gui_write_streams(FILE *fp_h, FILE *fp_c,
       fp_c, "    rc = cdd_c_parse_oauth2_token(res.body, out_token);\n");
   p_c |= FPRINTF_HOOK(fp_c, "    free(res.body);\n");
   p_c |= FPRINTF_HOOK(fp_c, "  }\n");
-  p_c |= FPRINTF_HOOK(fp_c, "  return rc;\n");
+  p_c |=
+      FPRINTF_HOOK(fp_c, "  http_headers_free(&req.headers);\n  return rc;\n");
   p_c |= FPRINTF_HOOK(fp_c, "}\n");
   if (p_c < 0) {
     return CDD_C_ERROR_IO;

@@ -1,13 +1,3 @@
-#include "cdd_test_helpers_export.h"
-CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
-CDD_TEST_HELPERS_EXPORT char *cdd_test_mut_str(const char *str);
-#ifndef C_CDD_STR_LIT
-/**
- * @brief Macro C_CDD_STR_LIT.
- * @param[in] s Macro argument s.
- */
-#define C_CDD_STR_LIT(s) cdd_test_mut_str(s)
-#endif
 /* extern C_CDD_EXPORT int g_fail_io_after; (moved to global) */
 /* extern C_CDD_EXPORT int g_io_calls; (moved to global) */
 /**
@@ -21,9 +11,11 @@ CDD_TEST_HELPERS_EXPORT char *cdd_test_mut_str(const char *str);
  * @author Samuel Marks
  */
 
-/* clang-format off */#include "c_cdd/safe_crt_msvc.h"
+/* clang-format off */
+#include "c_cdd/safe_crt_msvc.h"
 
 #include "c_cdd_export.h"
+#include "cdd_test_helpers_export.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,6 +26,16 @@ CDD_TEST_HELPERS_EXPORT char *cdd_test_mut_str(const char *str);
 #include "c_cdd_stdbool.h"
 #include "classes/emit/enum.h"
 /* clang-format on */
+
+CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
+CDD_TEST_HELPERS_EXPORT char *cdd_test_mut_str(const char *str);
+#ifndef C_CDD_STR_LIT
+/**
+ * @brief Macro C_CDD_STR_LIT.
+ * @param[in] s Macro argument s.
+ */
+#define C_CDD_STR_LIT(s) cdd_test_mut_str(s)
+#endif
 
 /* Moved extern declarations for C89 compliance */
 /** @brief Test definition g_io_calls. */

@@ -532,7 +532,19 @@ TEST test_main_to_openapi_cli_options(void) {
  */
 TEST test_bin_cdd_executable(void) {
   /* Run the actual executable to cover bin_cdd.c's main() */
-  int rc = system("./bin/cdd-c --help > /dev/null 2>&1");
+  const char *env_bin = getenv("CDD_C_BIN");
+  const char *bin_path =
+      (env_bin != NULL && env_bin[0] != '\0') ? env_bin : "./bin/cdd-c";
+  char cmd[1024];
+  int rc;
+#if defined(_MSC_VER)
+  sprintf_s(cmd, sizeof(cmd), "\"%s\" --help > NUL 2>&1", bin_path);
+#elif defined(_WIN32)
+  CDD_SNPRINTF(cmd, sizeof(cmd), "\"%s\" --help > NUL 2>&1", bin_path);
+#else
+  CDD_SNPRINTF(cmd, sizeof(cmd), "\"%s\" --help > /dev/null 2>&1", bin_path);
+#endif
+  rc = system(cmd);
   ASSERT_NEQ(-1, rc);
   g_fail_io_after = -1;
   PASS();

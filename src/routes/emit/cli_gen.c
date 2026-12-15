@@ -512,7 +512,8 @@ cdd_c_error_t openapi_cli_generate(const struct OpenAPI_Spec *spec,
               "{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"%%s\\\"}]}}\\n\", "
               "out_result ? out_result : \"Error executing tool\");\n");
   fprintf(fp, "          }\n");
-  fprintf(fp, "          if (out_result) free(out_result);\n");
+  fprintf(fp, "          if (out_result) "
+              "cdd_json_free_serialized_string(out_result);\n");
   fprintf(fp, "          fflush(stdout);\n");
   fprintf(fp,
           "        } else if (strcmp(method, \"resources/list\") == 0) {\n");

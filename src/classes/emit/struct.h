@@ -265,6 +265,20 @@ struct CodegenStructConfig {
 extern C_CDD_EXPORT cdd_c_error_t struct_fields_init(struct StructFields *sf);
 
 /**
+ * @brief Free heap-allocated contents of a single StructField entry in-place.
+ *
+ * @param[in,out] f Pointer to the StructField whose heap members are freed.
+ * @return CDD_C_SUCCESS.
+ */
+extern C_CDD_EXPORT cdd_c_error_t
+struct_field_contents_free(struct StructField *f);
+
+/**
+ * @brief Backward-compatible alias for struct_field_contents_free.
+ */
+#define struct_field_free_contents struct_field_contents_free
+
+/**
  * @brief Free memory within a StructFields container.
  *
  * @param[in] sf Pointer to container.

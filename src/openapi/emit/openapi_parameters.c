@@ -768,6 +768,7 @@ C_CDD_EXPORT cdd_c_error_t write_link_object(JSON_Object *l_obj,
     JSON_Value *params_val = NULL;
     JSON_Object *params_obj = NULL;
     size_t i;
+    cdd_c_error_t clean_rc = CDD_C_SUCCESS;
     rc = oa_emit_new_object(&params_val, &params_obj);
     if (rc != CDD_C_SUCCESS)
       return rc;
@@ -776,18 +777,21 @@ C_CDD_EXPORT cdd_c_error_t write_link_object(JSON_Object *l_obj,
       JSON_Value *val = NULL;
       rc = any_to_json_value(&param->value, &val);
       if (rc != CDD_C_SUCCESS) {
-        return cdd_c_keep_err(rc, cdd_json_value_free(params_val));
+        return cdd_c_keep_err(
+            rc, cdd_c_keep_err(clean_rc, cdd_json_value_free(params_val)));
       }
       if (val && param->name) {
         rc = cdd_json_object_set_value_safe(params_obj, param->name, val);
         if (rc != CDD_C_SUCCESS) {
-          return cdd_c_keep_err(rc, cdd_json_value_free(params_val));
+          return cdd_c_keep_err(
+              rc, cdd_c_keep_err(clean_rc, cdd_json_value_free(params_val)));
         }
       } else if (val) {
-        rc = cdd_json_value_free(val);
+        clean_rc = CDD_C_FIRST_ERR(clean_rc, cdd_json_value_free(val));
       }
     }
-    rc = cdd_json_object_set_value_safe(l_obj, "parameters", params_val);
+    rc = cdd_c_keep_err(clean_rc, cdd_json_object_set_value_safe(
+                                      l_obj, "parameters", params_val));
     if (rc != CDD_C_SUCCESS)
       return rc;
   }

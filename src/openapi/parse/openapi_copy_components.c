@@ -9,14 +9,16 @@
 /* clang-format on */
 
 /**
- * @brief Creates a deep copy of parameter fields.
+ * @brief Internal helper to deep-copy parameter fields without partial output
+ * cleanup.
  *
  * @param[out] dst Destination OpenAPI_Parameter structure.
  * @param[in] src Source OpenAPI_Parameter structure.
  * @return CDD_C_SUCCESS on success, error code on failure.
  */
-cdd_c_error_t copy_parameter_fields(struct OpenAPI_Parameter *dst,
-                                    const struct OpenAPI_Parameter *src) {
+static cdd_c_error_t
+copy_parameter_fields_inner(struct OpenAPI_Parameter *dst,
+                            const struct OpenAPI_Parameter *src) {
   cdd_c_error_t rc;
   if (!dst || !src)
     return CDD_C_SUCCESS;
@@ -104,14 +106,32 @@ cdd_c_error_t copy_parameter_fields(struct OpenAPI_Parameter *dst,
 }
 
 /**
- * @brief Creates a deep copy of header fields.
+ * @brief Creates a deep copy of parameter fields.
+ *
+ * @param[out] dst Destination OpenAPI_Parameter structure.
+ * @param[in] src Source OpenAPI_Parameter structure.
+ * @return CDD_C_SUCCESS on success, error code on failure.
+ */
+cdd_c_error_t copy_parameter_fields(struct OpenAPI_Parameter *dst,
+                                    const struct OpenAPI_Parameter *src) {
+  cdd_c_error_t rc = copy_parameter_fields_inner(dst, src);
+  if (rc != CDD_C_SUCCESS) {
+    return cdd_c_keep_err(rc, free_parameter(dst));
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Internal helper to deep-copy header fields without partial output
+ * cleanup.
  *
  * @param[out] dst Destination OpenAPI_Header structure.
  * @param[in] src Source OpenAPI_Header structure.
  * @return CDD_C_SUCCESS on success, error code on failure.
  */
-cdd_c_error_t copy_header_fields(struct OpenAPI_Header *dst,
-                                 const struct OpenAPI_Header *src) {
+static cdd_c_error_t
+copy_header_fields_inner(struct OpenAPI_Header *dst,
+                         const struct OpenAPI_Header *src) {
   cdd_c_error_t rc;
   if (!dst || !src)
     return CDD_C_SUCCESS;
@@ -190,14 +210,32 @@ cdd_c_error_t copy_header_fields(struct OpenAPI_Header *dst,
 }
 
 /**
- * @brief Creates a deep copy of encoding fields.
+ * @brief Creates a deep copy of header fields.
+ *
+ * @param[out] dst Destination OpenAPI_Header structure.
+ * @param[in] src Source OpenAPI_Header structure.
+ * @return CDD_C_SUCCESS on success, error code on failure.
+ */
+cdd_c_error_t copy_header_fields(struct OpenAPI_Header *dst,
+                                 const struct OpenAPI_Header *src) {
+  cdd_c_error_t rc = copy_header_fields_inner(dst, src);
+  if (rc != CDD_C_SUCCESS) {
+    return cdd_c_keep_err(rc, free_header(dst));
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Internal helper to deep-copy encoding fields without partial output
+ * cleanup.
  *
  * @param[out] dst Destination OpenAPI_Encoding structure.
  * @param[in] src Source OpenAPI_Encoding structure.
  * @return CDD_C_SUCCESS on success, error code on failure.
  */
-cdd_c_error_t copy_encoding_fields(struct OpenAPI_Encoding *dst,
-                                   const struct OpenAPI_Encoding *src) {
+static cdd_c_error_t
+copy_encoding_fields_inner(struct OpenAPI_Encoding *dst,
+                           const struct OpenAPI_Encoding *src) {
   size_t i;
   cdd_c_error_t rc;
   if (!dst || !src)
@@ -276,14 +314,32 @@ cdd_c_error_t copy_encoding_fields(struct OpenAPI_Encoding *dst,
 }
 
 /**
- * @brief Creates a deep copy of media type fields.
+ * @brief Creates a deep copy of encoding fields.
+ *
+ * @param[out] dst Destination OpenAPI_Encoding structure.
+ * @param[in] src Source OpenAPI_Encoding structure.
+ * @return CDD_C_SUCCESS on success, error code on failure.
+ */
+cdd_c_error_t copy_encoding_fields(struct OpenAPI_Encoding *dst,
+                                   const struct OpenAPI_Encoding *src) {
+  cdd_c_error_t rc = copy_encoding_fields_inner(dst, src);
+  if (rc != CDD_C_SUCCESS) {
+    return cdd_c_keep_err(rc, free_encoding(dst));
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Internal helper to deep-copy media type fields without partial output
+ * cleanup.
  *
  * @param[out] dst Destination OpenAPI_MediaType structure.
  * @param[in] src Source OpenAPI_MediaType structure.
  * @return CDD_C_SUCCESS on success, error code on failure.
  */
-cdd_c_error_t copy_media_type_fields(struct OpenAPI_MediaType *dst,
-                                     const struct OpenAPI_MediaType *src) {
+static cdd_c_error_t
+copy_media_type_fields_inner(struct OpenAPI_MediaType *dst,
+                             const struct OpenAPI_MediaType *src) {
   size_t i;
   cdd_c_error_t rc;
   if (!dst || !src)
@@ -370,6 +426,22 @@ cdd_c_error_t copy_media_type_fields(struct OpenAPI_MediaType *dst,
 }
 
 /**
+ * @brief Creates a deep copy of media type fields.
+ *
+ * @param[out] dst Destination OpenAPI_MediaType structure.
+ * @param[in] src Source OpenAPI_MediaType structure.
+ * @return CDD_C_SUCCESS on success, error code on failure.
+ */
+cdd_c_error_t copy_media_type_fields(struct OpenAPI_MediaType *dst,
+                                     const struct OpenAPI_MediaType *src) {
+  cdd_c_error_t rc = copy_media_type_fields_inner(dst, src);
+  if (rc != CDD_C_SUCCESS) {
+    return cdd_c_keep_err(rc, free_media_type(dst));
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
  * @brief Creates a deep copy of media type array.
  *
  * @param[out] dst Output array of OpenAPI_MediaType structures.
@@ -383,6 +455,7 @@ cdd_c_error_t copy_media_type_array(struct OpenAPI_MediaType **dst,
                                     const struct OpenAPI_MediaType *src,
                                     size_t src_count) {
   size_t i;
+  cdd_c_error_t rc;
   if (!dst || !dst_count)
     return CDD_C_SUCCESS;
   *dst = NULL;
@@ -395,22 +468,36 @@ cdd_c_error_t copy_media_type_array(struct OpenAPI_MediaType **dst,
     return CDD_C_ERROR_MEMORY;
   *dst_count = src_count;
   for (i = 0; i < src_count; ++i) {
-    cdd_c_error_t rc = copy_media_type_fields(&(*dst)[i], &src[i]);
+    rc = copy_media_type_fields(&(*dst)[i], &src[i]);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
   }
   return CDD_C_SUCCESS;
+
+cleanup: {
+  size_t j;
+  cdd_c_error_t clean_rc = CDD_C_SUCCESS;
+  for (j = 0; j < src_count; ++j) {
+    clean_rc = CDD_C_FIRST_ERR(clean_rc, free_media_type(&(*dst)[j]));
+  }
+  C_CDD_FREE(*dst);
+  *dst = NULL;
+  *dst_count = 0;
+  return cdd_c_keep_err(rc, clean_rc);
+}
 }
 
 /**
- * @brief Creates a deep copy of response fields.
+ * @brief Internal helper to deep-copy response fields without partial output
+ * cleanup.
  *
  * @param[out] dst Destination OpenAPI_Response structure.
  * @param[in] src Source OpenAPI_Response structure.
  * @return CDD_C_SUCCESS on success, error code on failure.
  */
-cdd_c_error_t copy_response_fields(struct OpenAPI_Response *dst,
-                                   const struct OpenAPI_Response *src) {
+static cdd_c_error_t
+copy_response_fields_inner(struct OpenAPI_Response *dst,
+                           const struct OpenAPI_Response *src) {
   size_t i;
   cdd_c_error_t rc;
   if (!dst || !src)
@@ -504,4 +591,20 @@ cdd_c_error_t copy_response_fields(struct OpenAPI_Response *dst,
     }
   }
   return copy_schema_ref(&dst->schema, &src->schema);
+}
+
+/**
+ * @brief Creates a deep copy of response fields.
+ *
+ * @param[out] dst Destination OpenAPI_Response structure.
+ * @param[in] src Source OpenAPI_Response structure.
+ * @return CDD_C_SUCCESS on success, error code on failure.
+ */
+cdd_c_error_t copy_response_fields(struct OpenAPI_Response *dst,
+                                   const struct OpenAPI_Response *src) {
+  cdd_c_error_t rc = copy_response_fields_inner(dst, src);
+  if (rc != CDD_C_SUCCESS) {
+    return cdd_c_keep_err(rc, free_response(dst));
+  }
+  return CDD_C_SUCCESS;
 }

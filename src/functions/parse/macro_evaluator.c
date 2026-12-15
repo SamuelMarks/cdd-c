@@ -984,6 +984,10 @@ static cdd_c_error_t parse_unary(parser_t *p, cdd_macro_eval_result_t *out) {
     rc = parse_unary(p, &r);
     if (rc != CDD_C_SUCCESS)
       return rc;
+    if (r.type == MACRO_EVAL_TYPE_STRING) {
+      return cdd_c_keep_err(CDD_C_ERROR_INVALID_ARGUMENT,
+                            cdd_macro_eval_result_free(&r));
+    }
     if (r.type == MACRO_EVAL_TYPE_INT)
       r.int_val = -r.int_val;
     else
@@ -1017,6 +1021,10 @@ static cdd_c_error_t parse_unary(parser_t *p, cdd_macro_eval_result_t *out) {
     rc = parse_unary(p, &r);
     if (rc != CDD_C_SUCCESS)
       return rc;
+    if (r.type == MACRO_EVAL_TYPE_STRING) {
+      return cdd_c_keep_err(CDD_C_ERROR_INVALID_ARGUMENT,
+                            cdd_macro_eval_result_free(&r));
+    }
     if (r.type == MACRO_EVAL_TYPE_INT)
       r.int_val = !r.int_val;
     else

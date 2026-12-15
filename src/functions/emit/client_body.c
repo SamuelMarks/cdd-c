@@ -926,6 +926,13 @@ cdd_c_error_t codegen_client_write_body(FILE *fp,
   /* --- 10. Cleanup --- */
   CHECK_IO(fprintf(fp, "cleanup:\n"));
 
+  for (i = 0; i < op->n_parameters; ++i) {
+    if (op->parameters[i].in == OA_PARAM_IN_PATH && op->parameters[i].name) {
+      CHECK_IO(fprintf(fp, "  if (path_%s) free(path_%s);\n",
+                       op->parameters[i].name, op->parameters[i].name));
+    }
+  }
+
   if (op->req_body.content_type && req_is_json &&
       (op->req_body.ref_name || req_body_has_inline)) {
     CHECK_IO(fprintf(fp, "  if (req_json) free(req_json);\n"));

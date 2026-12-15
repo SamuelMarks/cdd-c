@@ -21,36 +21,39 @@ cdd_c_error_t free_schema_ref_content(struct OpenAPI_SchemaRef *ref) {
 
   if (ref->all_of) {
     size_t i;
-    for (i = 0; i < ref->n_all_of; ++i)
-      rc = free_schema_ref_content(&ref->all_of[i]);
+    for (i = 0; i < ref->n_all_of; ++i) {
+      rc = CDD_C_FIRST_ERR(rc, free_schema_ref_content(&ref->all_of[i]));
+    }
     C_CDD_FREE(ref->all_of);
   }
   if (ref->any_of) {
     size_t i;
-    for (i = 0; i < ref->n_any_of; ++i)
-      rc = free_schema_ref_content(&ref->any_of[i]);
+    for (i = 0; i < ref->n_any_of; ++i) {
+      rc = CDD_C_FIRST_ERR(rc, free_schema_ref_content(&ref->any_of[i]));
+    }
     C_CDD_FREE(ref->any_of);
   }
   if (ref->one_of) {
     size_t i;
-    for (i = 0; i < ref->n_one_of; ++i)
-      rc = free_schema_ref_content(&ref->one_of[i]);
+    for (i = 0; i < ref->n_one_of; ++i) {
+      rc = CDD_C_FIRST_ERR(rc, free_schema_ref_content(&ref->one_of[i]));
+    }
     C_CDD_FREE(ref->one_of);
   }
   if (ref->not_schema) {
-    rc = free_schema_ref_content(ref->not_schema);
+    rc = CDD_C_FIRST_ERR(rc, free_schema_ref_content(ref->not_schema));
     C_CDD_FREE(ref->not_schema);
   }
   if (ref->if_schema) {
-    rc = free_schema_ref_content(ref->if_schema);
+    rc = CDD_C_FIRST_ERR(rc, free_schema_ref_content(ref->if_schema));
     C_CDD_FREE(ref->if_schema);
   }
   if (ref->then_schema) {
-    rc = free_schema_ref_content(ref->then_schema);
+    rc = CDD_C_FIRST_ERR(rc, free_schema_ref_content(ref->then_schema));
     C_CDD_FREE(ref->then_schema);
   }
   if (ref->else_schema) {
-    rc = free_schema_ref_content(ref->else_schema);
+    rc = CDD_C_FIRST_ERR(rc, free_schema_ref_content(ref->else_schema));
     C_CDD_FREE(ref->else_schema);
   }
   if (ref->ref_name)
@@ -59,8 +62,10 @@ cdd_c_error_t free_schema_ref_content(struct OpenAPI_SchemaRef *ref) {
     C_CDD_FREE(ref->ref);
   if (ref->inline_type)
     C_CDD_FREE(ref->inline_type);
-  if (ref->type_union)
-    rc = free_string_array(ref->type_union, ref->n_type_union);
+  if (ref->type_union) {
+    rc = CDD_C_FIRST_ERR(rc,
+                         free_string_array(ref->type_union, ref->n_type_union));
+  }
   if (ref->format)
     C_CDD_FREE(ref->format);
   if (ref->content_type)
@@ -70,13 +75,15 @@ cdd_c_error_t free_schema_ref_content(struct OpenAPI_SchemaRef *ref) {
   if (ref->content_encoding)
     C_CDD_FREE(ref->content_encoding);
   if (ref->content_schema) {
-    rc = free_schema_ref_content(ref->content_schema);
+    rc = CDD_C_FIRST_ERR(rc, free_schema_ref_content(ref->content_schema));
     C_CDD_FREE(ref->content_schema);
   }
   if (ref->items_format)
     C_CDD_FREE(ref->items_format);
-  if (ref->items_type_union)
-    rc = free_string_array(ref->items_type_union, ref->n_items_type_union);
+  if (ref->items_type_union) {
+    rc = CDD_C_FIRST_ERR(
+        rc, free_string_array(ref->items_type_union, ref->n_items_type_union));
+  }
   if (ref->items_ref)
     C_CDD_FREE(ref->items_ref);
   if (ref->items_content_media_type)
@@ -84,29 +91,35 @@ cdd_c_error_t free_schema_ref_content(struct OpenAPI_SchemaRef *ref) {
   if (ref->items_content_encoding)
     C_CDD_FREE(ref->items_content_encoding);
   if (ref->items_content_schema) {
-    rc = free_schema_ref_content(ref->items_content_schema);
+    rc =
+        CDD_C_FIRST_ERR(rc, free_schema_ref_content(ref->items_content_schema));
     C_CDD_FREE(ref->items_content_schema);
   }
   if (ref->summary)
     C_CDD_FREE(ref->summary);
   if (ref->description)
     C_CDD_FREE(ref->description);
-  if (ref->const_value_set)
-    rc = free_any_value(&ref->const_value);
+  if (ref->const_value_set) {
+    rc = CDD_C_FIRST_ERR(rc, free_any_value(&ref->const_value));
+  }
   if (ref->examples) {
     size_t i;
-    for (i = 0; i < ref->n_examples; ++i)
-      rc = free_any_value(&ref->examples[i]);
+    for (i = 0; i < ref->n_examples; ++i) {
+      rc = CDD_C_FIRST_ERR(rc, free_any_value(&ref->examples[i]));
+    }
     C_CDD_FREE(ref->examples);
   }
-  if (ref->example_set)
-    rc = free_any_value(&ref->example);
-  if (ref->default_value_set)
-    rc = free_any_value(&ref->default_value);
+  if (ref->example_set) {
+    rc = CDD_C_FIRST_ERR(rc, free_any_value(&ref->example));
+  }
+  if (ref->default_value_set) {
+    rc = CDD_C_FIRST_ERR(rc, free_any_value(&ref->default_value));
+  }
   if (ref->enum_values) {
     size_t i;
-    for (i = 0; i < ref->n_enum_values; ++i)
-      rc = free_any_value(&ref->enum_values[i]);
+    for (i = 0; i < ref->n_enum_values; ++i) {
+      rc = CDD_C_FIRST_ERR(rc, free_any_value(&ref->enum_values[i]));
+    }
     C_CDD_FREE(ref->enum_values);
   }
   if (ref->schema_extra_json)
@@ -143,26 +156,31 @@ cdd_c_error_t free_schema_ref_content(struct OpenAPI_SchemaRef *ref) {
     C_CDD_FREE(ref->xml.extensions_json);
   if (ref->items_enum_values) {
     size_t i;
-    for (i = 0; i < ref->n_items_enum_values; ++i)
-      rc = free_any_value(&ref->items_enum_values[i]);
+    for (i = 0; i < ref->n_items_enum_values; ++i) {
+      rc = CDD_C_FIRST_ERR(rc, free_any_value(&ref->items_enum_values[i]));
+    }
     C_CDD_FREE(ref->items_enum_values);
   }
   if (ref->pattern)
     C_CDD_FREE(ref->pattern);
   if (ref->items_pattern)
     C_CDD_FREE(ref->items_pattern);
-  if (ref->items_example_set)
-    rc = free_any_value(&ref->items_example);
+  if (ref->items_example_set) {
+    rc = CDD_C_FIRST_ERR(rc, free_any_value(&ref->items_example));
+  }
   if (ref->items_examples) {
     size_t i;
-    for (i = 0; i < ref->n_items_examples; ++i)
-      rc = free_any_value(&ref->items_examples[i]);
+    for (i = 0; i < ref->n_items_examples; ++i) {
+      rc = CDD_C_FIRST_ERR(rc, free_any_value(&ref->items_examples[i]));
+    }
     C_CDD_FREE(ref->items_examples);
   }
-  if (ref->items_const_value_set)
-    rc = free_any_value(&ref->items_const_value);
-  if (ref->items_default_value_set)
-    rc = free_any_value(&ref->items_default_value);
+  if (ref->items_const_value_set) {
+    rc = CDD_C_FIRST_ERR(rc, free_any_value(&ref->items_const_value));
+  }
+  if (ref->items_default_value_set) {
+    rc = CDD_C_FIRST_ERR(rc, free_any_value(&ref->items_default_value));
+  }
   if (ref->items_extra_json)
     C_CDD_FREE(ref->items_extra_json);
   if (ref->collection_format)
@@ -202,7 +220,7 @@ cdd_c_error_t free_encoding(struct OpenAPI_Encoding *enc) {
     C_CDD_FREE(enc->extensions_json);
   if (enc->headers) {
     for (i = 0; i < enc->n_headers; ++i) {
-      rc = free_header(&enc->headers[i]);
+      rc = CDD_C_FIRST_ERR(rc, free_header(&enc->headers[i]));
     }
     C_CDD_FREE(enc->headers);
     enc->headers = NULL;
@@ -210,7 +228,7 @@ cdd_c_error_t free_encoding(struct OpenAPI_Encoding *enc) {
   }
   if (enc->encoding) {
     for (i = 0; i < enc->n_encoding; ++i) {
-      rc = free_encoding(&enc->encoding[i]);
+      rc = CDD_C_FIRST_ERR(rc, free_encoding(&enc->encoding[i]));
     }
     C_CDD_FREE(enc->encoding);
     enc->encoding = NULL;
@@ -218,14 +236,14 @@ cdd_c_error_t free_encoding(struct OpenAPI_Encoding *enc) {
   }
   if (enc->prefix_encoding) {
     for (i = 0; i < enc->n_prefix_encoding; ++i) {
-      rc = free_encoding(&enc->prefix_encoding[i]);
+      rc = CDD_C_FIRST_ERR(rc, free_encoding(&enc->prefix_encoding[i]));
     }
     C_CDD_FREE(enc->prefix_encoding);
     enc->prefix_encoding = NULL;
     enc->n_prefix_encoding = 0;
   }
   if (enc->item_encoding) {
-    rc = free_encoding(enc->item_encoding);
+    rc = CDD_C_FIRST_ERR(rc, free_encoding(enc->item_encoding));
     C_CDD_FREE(enc->item_encoding);
     enc->item_encoding = NULL;
     enc->item_encoding_set = 0;
@@ -251,20 +269,22 @@ cdd_c_error_t free_media_type(struct OpenAPI_MediaType *mt) {
     C_CDD_FREE(mt->ref);
   if (mt->extensions_json)
     C_CDD_FREE(mt->extensions_json);
-  rc = free_schema_ref_content(&mt->schema);
-  rc = free_schema_ref_content(&mt->item_schema);
-  if (mt->example_set)
-    rc = free_any_value(&mt->example);
+  rc = CDD_C_FIRST_ERR(rc, free_schema_ref_content(&mt->schema));
+  rc = CDD_C_FIRST_ERR(rc, free_schema_ref_content(&mt->item_schema));
+  if (mt->example_set) {
+    rc = CDD_C_FIRST_ERR(rc, free_any_value(&mt->example));
+  }
   if (mt->examples) {
-    for (e = 0; e < mt->n_examples; ++e)
-      rc = free_example(&mt->examples[e]);
+    for (e = 0; e < mt->n_examples; ++e) {
+      rc = CDD_C_FIRST_ERR(rc, free_example(&mt->examples[e]));
+    }
     C_CDD_FREE(mt->examples);
     mt->examples = NULL;
     mt->n_examples = 0;
   }
   if (mt->encoding) {
     for (e = 0; e < mt->n_encoding; ++e) {
-      rc = free_encoding(&mt->encoding[e]);
+      rc = CDD_C_FIRST_ERR(rc, free_encoding(&mt->encoding[e]));
     }
     C_CDD_FREE(mt->encoding);
     mt->encoding = NULL;
@@ -272,14 +292,14 @@ cdd_c_error_t free_media_type(struct OpenAPI_MediaType *mt) {
   }
   if (mt->prefix_encoding) {
     for (e = 0; e < mt->n_prefix_encoding; ++e) {
-      rc = free_encoding(&mt->prefix_encoding[e]);
+      rc = CDD_C_FIRST_ERR(rc, free_encoding(&mt->prefix_encoding[e]));
     }
     C_CDD_FREE(mt->prefix_encoding);
     mt->prefix_encoding = NULL;
     mt->n_prefix_encoding = 0;
   }
   if (mt->item_encoding) {
-    rc = free_encoding(mt->item_encoding);
+    rc = CDD_C_FIRST_ERR(rc, free_encoding(mt->item_encoding));
     C_CDD_FREE(mt->item_encoding);
     mt->item_encoding = NULL;
     mt->item_encoding_set = 0;
@@ -309,13 +329,14 @@ cdd_c_error_t free_parameter(struct OpenAPI_Parameter *param) {
   if (param->content_media_types) {
     size_t i;
     for (i = 0; i < param->n_content_media_types; ++i) {
-      rc = free_media_type(&param->content_media_types[i]);
+      rc = CDD_C_FIRST_ERR(rc, free_media_type(&param->content_media_types[i]));
     }
     C_CDD_FREE(param->content_media_types);
     param->content_media_types = NULL;
     param->n_content_media_types = 0;
   }
-  rc = free_schema_ref_content(&param->schema);
+  rc = CDD_C_FIRST_ERR(rc, free_schema_ref_content(&param->schema));
+  C_CDD_FREE(param->summary);
   if (param->description)
     C_CDD_FREE(param->description);
   if (param->extensions_json)
@@ -326,12 +347,13 @@ cdd_c_error_t free_parameter(struct OpenAPI_Parameter *param) {
     C_CDD_FREE(param->collection_format);
   if (param->ref)
     C_CDD_FREE(param->ref);
-  if (param->example_set)
-    rc = free_any_value(&param->example);
+  if (param->example_set) {
+    rc = CDD_C_FIRST_ERR(rc, free_any_value(&param->example));
+  }
   if (param->examples) {
     size_t i;
     for (i = 0; i < param->n_examples; ++i) {
-      rc = free_example(&param->examples[i]);
+      rc = CDD_C_FIRST_ERR(rc, free_example(&param->examples[i]));
     }
     C_CDD_FREE(param->examples);
     param->examples = NULL;
@@ -366,25 +388,26 @@ cdd_c_error_t free_header(struct OpenAPI_Header *hdr) {
   if (hdr->content_media_types) {
     size_t i;
     for (i = 0; i < hdr->n_content_media_types; ++i) {
-      rc = free_media_type(&hdr->content_media_types[i]);
+      rc = CDD_C_FIRST_ERR(rc, free_media_type(&hdr->content_media_types[i]));
     }
     C_CDD_FREE(hdr->content_media_types);
     hdr->content_media_types = NULL;
     hdr->n_content_media_types = 0;
   }
-  rc = free_schema_ref_content(&hdr->schema);
+  rc = CDD_C_FIRST_ERR(rc, free_schema_ref_content(&hdr->schema));
   if (hdr->type)
     C_CDD_FREE(hdr->type);
   if (hdr->items_type)
     C_CDD_FREE(hdr->items_type);
   if (hdr->collection_format)
     C_CDD_FREE(hdr->collection_format);
-  if (hdr->example_set)
-    rc = free_any_value(&hdr->example);
+  if (hdr->example_set) {
+    rc = CDD_C_FIRST_ERR(rc, free_any_value(&hdr->example));
+  }
   if (hdr->examples) {
     size_t i;
     for (i = 0; i < hdr->n_examples; ++i) {
-      rc = free_example(&hdr->examples[i]);
+      rc = CDD_C_FIRST_ERR(rc, free_example(&hdr->examples[i]));
     }
     C_CDD_FREE(hdr->examples);
     hdr->examples = NULL;
@@ -419,7 +442,7 @@ cdd_c_error_t free_response(struct OpenAPI_Response *resp) {
     C_CDD_FREE(resp->content_ref);
   if (resp->content_media_types) {
     for (i = 0; i < resp->n_content_media_types; ++i) {
-      rc = free_media_type(&resp->content_media_types[i]);
+      rc = CDD_C_FIRST_ERR(rc, free_media_type(&resp->content_media_types[i]));
     }
     C_CDD_FREE(resp->content_media_types);
     resp->content_media_types = NULL;
@@ -429,7 +452,7 @@ cdd_c_error_t free_response(struct OpenAPI_Response *resp) {
     C_CDD_FREE(resp->ref);
   if (resp->headers) {
     for (i = 0; i < resp->n_headers; ++i) {
-      rc = free_header(&resp->headers[i]);
+      rc = CDD_C_FIRST_ERR(rc, free_header(&resp->headers[i]));
     }
     C_CDD_FREE(resp->headers);
     resp->headers = NULL;
@@ -437,23 +460,24 @@ cdd_c_error_t free_response(struct OpenAPI_Response *resp) {
   }
   if (resp->links) {
     for (i = 0; i < resp->n_links; ++i) {
-      rc = free_link(&resp->links[i]);
+      rc = CDD_C_FIRST_ERR(rc, free_link(&resp->links[i]));
     }
     C_CDD_FREE(resp->links);
     resp->links = NULL;
     resp->n_links = 0;
   }
-  if (resp->example_set)
-    rc = free_any_value(&resp->example);
+  if (resp->example_set) {
+    rc = CDD_C_FIRST_ERR(rc, free_any_value(&resp->example));
+  }
   if (resp->examples) {
     for (i = 0; i < resp->n_examples; ++i) {
-      rc = free_example(&resp->examples[i]);
+      rc = CDD_C_FIRST_ERR(rc, free_example(&resp->examples[i]));
     }
     C_CDD_FREE(resp->examples);
     resp->examples = NULL;
     resp->n_examples = 0;
   }
-  rc = free_schema_ref_content(&resp->schema);
+  rc = CDD_C_FIRST_ERR(rc, free_schema_ref_content(&resp->schema));
   memset(resp, 0, sizeof(*resp));
   return rc;
 }
@@ -479,24 +503,25 @@ cdd_c_error_t free_request_body(struct OpenAPI_RequestBody *rb) {
   if (rb->content_media_types) {
     size_t i;
     for (i = 0; i < rb->n_content_media_types; ++i) {
-      rc = free_media_type(&rb->content_media_types[i]);
+      rc = CDD_C_FIRST_ERR(rc, free_media_type(&rb->content_media_types[i]));
     }
     C_CDD_FREE(rb->content_media_types);
     rb->content_media_types = NULL;
     rb->n_content_media_types = 0;
   }
-  if (rb->example_set)
-    rc = free_any_value(&rb->example);
+  if (rb->example_set) {
+    rc = CDD_C_FIRST_ERR(rc, free_any_value(&rb->example));
+  }
   if (rb->examples) {
     size_t i;
     for (i = 0; i < rb->n_examples; ++i) {
-      rc = free_example(&rb->examples[i]);
+      rc = CDD_C_FIRST_ERR(rc, free_example(&rb->examples[i]));
     }
     C_CDD_FREE(rb->examples);
     rb->examples = NULL;
     rb->n_examples = 0;
   }
-  rc = free_schema_ref_content(&rb->schema);
+  rc = CDD_C_FIRST_ERR(rc, free_schema_ref_content(&rb->schema));
   memset(rb, 0, sizeof(*rb));
   return rc;
 }
@@ -550,14 +575,15 @@ cdd_c_error_t free_link(struct OpenAPI_Link *link) {
     for (i = 0; i < link->n_parameters; ++i) {
       if (link->parameters[i].name)
         C_CDD_FREE(link->parameters[i].name);
-      rc = free_any_value(&link->parameters[i].value);
+      rc = CDD_C_FIRST_ERR(rc, free_any_value(&link->parameters[i].value));
     }
     C_CDD_FREE(link->parameters);
   }
-  if (link->request_body_set)
-    rc = free_any_value(&link->request_body);
+  if (link->request_body_set) {
+    rc = CDD_C_FIRST_ERR(rc, free_any_value(&link->request_body));
+  }
   if (link->server_set && link->server) {
-    rc = openapi_free_servers_array(link->server, 1);
+    rc = CDD_C_FIRST_ERR(rc, openapi_free_servers_array(link->server, 1));
     link->server = NULL;
     link->server_set = 0;
   }
@@ -603,7 +629,8 @@ free_security_requirement_set(struct OpenAPI_SecurityRequirementSet *set) {
     return CDD_C_SUCCESS;
   if (set->requirements) {
     for (i = 0; i < set->n_requirements; ++i) {
-      rc = free_security_requirement(&set->requirements[i]);
+      rc =
+          CDD_C_FIRST_ERR(rc, free_security_requirement(&set->requirements[i]));
     }
     C_CDD_FREE(set->requirements);
   }
@@ -637,10 +664,12 @@ cdd_c_error_t free_example(struct OpenAPI_Example *ex) {
     C_CDD_FREE(ex->serialized_value);
   if (ex->external_value)
     C_CDD_FREE(ex->external_value);
-  if (ex->data_value_set)
-    rc = free_any_value(&ex->data_value);
-  if (ex->value_set)
-    rc = free_any_value(&ex->value);
+  if (ex->data_value_set) {
+    rc = CDD_C_FIRST_ERR(rc, free_any_value(&ex->data_value));
+  }
+  if (ex->value_set) {
+    rc = CDD_C_FIRST_ERR(rc, free_any_value(&ex->value));
+  }
   memset(ex, 0, sizeof(*ex));
   return rc;
 }

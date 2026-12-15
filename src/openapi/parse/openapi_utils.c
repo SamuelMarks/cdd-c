@@ -726,8 +726,7 @@ cdd_c_error_t parse_any_value(const JSON_Value *val, struct OpenAPI_Any *out) {
   out->type = OA_ANY_JSON;
   rc = c_cdd_strdup(json_str, &out->json);
   if (rc != CDD_C_SUCCESS) {
-    cdd_c_error_t rc_f = oa_json_serialized_free(json_str);
-    return (cdd_c_error_t)((int)rc | (int)rc_f);
+    return cdd_c_keep_err(rc, oa_json_serialized_free(json_str));
   }
   return oa_json_serialized_free(json_str);
 }
@@ -806,7 +805,7 @@ cdd_c_error_t parse_any_array(const JSON_Array *arr, struct OpenAPI_Any **out,
 cleanup: {
   size_t j;
   for (j = 0; j < i; ++j) {
-    rc = (cdd_c_error_t)((int)rc | (int)oa_any_item_free(&(*out)[j]));
+    rc = CDD_C_FIRST_ERR(rc, oa_any_item_free(&(*out)[j]));
   }
   C_CDD_FREE(*out);
   *out = NULL;
@@ -901,17 +900,16 @@ cdd_c_error_t clone_json_value(const JSON_Value *val, JSON_Value **_out_val) {
   {
     extern C_CDD_EXPORT int g_cdd_fail_clone_json_parse;
     if (g_cdd_fail_clone_json_parse && --g_cdd_fail_clone_json_parse == 0) {
-      cdd_c_error_t rc_f = oa_json_serialized_free(serialized);
       *_out_val = NULL;
-      return (cdd_c_error_t)((int)CDD_C_ERROR_MEMORY | (int)rc_f);
+      return cdd_c_keep_err(CDD_C_ERROR_MEMORY,
+                            oa_json_serialized_free(serialized));
     }
   }
 #endif
   rc = cdd_json_parse_string(serialized, &copy);
   if (rc != CDD_C_SUCCESS) {
-    cdd_c_error_t rc_f = oa_json_serialized_free(serialized);
     *_out_val = NULL;
-    return (cdd_c_error_t)((int)rc | (int)rc_f);
+    return cdd_c_keep_err(rc, oa_json_serialized_free(serialized));
   }
   *_out_val = copy;
   return oa_json_serialized_free(serialized);
@@ -981,10 +979,9 @@ cdd_c_error_t collect_schema_extras(const JSON_Object *obj,
     {
       extern C_CDD_EXPORT volatile int g_cdd_fail_json_set_value;
       if (g_cdd_fail_json_set_value && --g_cdd_fail_json_set_value == 0) {
-        cdd_c_error_t rc_f = cdd_json_value_free(copy);
-        rc_f =
-            (cdd_c_error_t)((int)rc_f | (int)cdd_json_value_free(extras_val));
-        return (cdd_c_error_t)((int)CDD_C_ERROR_MEMORY | (int)rc_f);
+        cdd_c_error_t rc_f = cdd_c_keep_err(cdd_json_value_free(copy),
+                                            cdd_json_value_free(extras_val));
+        return cdd_c_keep_err(CDD_C_ERROR_MEMORY, rc_f);
       }
     }
 #endif
@@ -1004,8 +1001,8 @@ cdd_c_error_t collect_schema_extras(const JSON_Object *obj,
   {
     extern C_CDD_EXPORT int g_cdd_fail_extras_serialize;
     if (g_cdd_fail_extras_serialize && --g_cdd_fail_extras_serialize == 0) {
-      cdd_c_error_t rc_f = cdd_json_value_free(extras_val);
-      return (cdd_c_error_t)((int)CDD_C_ERROR_MEMORY | (int)rc_f);
+      return cdd_c_keep_err(CDD_C_ERROR_MEMORY,
+                            cdd_json_value_free(extras_val));
     }
   }
 #endif
@@ -1014,20 +1011,14 @@ cdd_c_error_t collect_schema_extras(const JSON_Object *obj,
     goto cleanup;
   rc = c_cdd_strdup(serialized, out_json);
   if (rc != CDD_C_SUCCESS) {
-    cdd_c_error_t rc_s = oa_json_serialized_free(serialized);
-    cdd_c_error_t rc_f = cdd_json_value_free(extras_val);
-    return (cdd_c_error_t)((int)rc | (int)rc_s | (int)rc_f);
+    return cdd_c_keep_err(rc,
+                          cdd_c_keep_err(oa_json_serialized_free(serialized),
+                                         cdd_json_value_free(extras_val)));
   }
-  {
-    cdd_c_error_t rc_s = oa_json_serialized_free(serialized);
-    cdd_c_error_t rc_f = cdd_json_value_free(extras_val);
-    return (cdd_c_error_t)((int)rc_s | (int)rc_f);
-  }
+  return cdd_c_keep_err(oa_json_serialized_free(serialized),
+                        cdd_json_value_free(extras_val));
 
-cleanup: {
-  cdd_c_error_t rc_f = cdd_json_value_free(extras_val);
-  return (cdd_c_error_t)((int)rc | (int)rc_f);
-}
+cleanup: { return cdd_c_keep_err(rc, cdd_json_value_free(extras_val)); }
 }
 
 /*
@@ -1089,10 +1080,9 @@ cdd_c_error_t collect_extensions(const JSON_Object *obj, char **out_json) {
     {
       extern C_CDD_EXPORT volatile int g_cdd_fail_json_set_value;
       if (g_cdd_fail_json_set_value && --g_cdd_fail_json_set_value == 0) {
-        cdd_c_error_t rc_f = cdd_json_value_free(copy);
-        rc_f =
-            (cdd_c_error_t)((int)rc_f | (int)cdd_json_value_free(extras_val));
-        return (cdd_c_error_t)((int)CDD_C_ERROR_MEMORY | (int)rc_f);
+        cdd_c_error_t rc_f = cdd_c_keep_err(cdd_json_value_free(copy),
+                                            cdd_json_value_free(extras_val));
+        return cdd_c_keep_err(CDD_C_ERROR_MEMORY, rc_f);
       }
     }
 #endif
@@ -1113,8 +1103,8 @@ cdd_c_error_t collect_extensions(const JSON_Object *obj, char **out_json) {
     extern C_CDD_EXPORT int g_cdd_fail_extensions_serialize;
     if (g_cdd_fail_extensions_serialize &&
         --g_cdd_fail_extensions_serialize == 0) {
-      cdd_c_error_t rc_f = cdd_json_value_free(extras_val);
-      return (cdd_c_error_t)((int)CDD_C_ERROR_MEMORY | (int)rc_f);
+      return cdd_c_keep_err(CDD_C_ERROR_MEMORY,
+                            cdd_json_value_free(extras_val));
     }
   }
 #endif
@@ -1123,20 +1113,14 @@ cdd_c_error_t collect_extensions(const JSON_Object *obj, char **out_json) {
     goto cleanup;
   rc = c_cdd_strdup(serialized, out_json);
   if (rc != CDD_C_SUCCESS) {
-    cdd_c_error_t rc_s = oa_json_serialized_free(serialized);
-    cdd_c_error_t rc_f = cdd_json_value_free(extras_val);
-    return (cdd_c_error_t)((int)rc | (int)rc_s | (int)rc_f);
+    return cdd_c_keep_err(rc,
+                          cdd_c_keep_err(oa_json_serialized_free(serialized),
+                                         cdd_json_value_free(extras_val)));
   }
-  {
-    cdd_c_error_t rc_s = oa_json_serialized_free(serialized);
-    cdd_c_error_t rc_f = cdd_json_value_free(extras_val);
-    return (cdd_c_error_t)((int)rc_s | (int)rc_f);
-  }
+  return cdd_c_keep_err(oa_json_serialized_free(serialized),
+                        cdd_json_value_free(extras_val));
 
-cleanup: {
-  cdd_c_error_t rc_f = cdd_json_value_free(extras_val);
-  return (cdd_c_error_t)((int)rc | (int)rc_f);
-}
+cleanup: { return cdd_c_keep_err(rc, cdd_json_value_free(extras_val)); }
 }
 
 /*

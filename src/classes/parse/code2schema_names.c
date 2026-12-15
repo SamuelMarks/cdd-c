@@ -396,9 +396,13 @@ register_inline_schema_c2s(JSON_Object *root, const char *schema_name,
     return rc_c2s;
 
   rc_c2s = cdd_json_object_has_value(root, name, &has_val);
+  if (rc_c2s != CDD_C_SUCCESS) {
+    C_CDD_FREE(name);
+    return rc_c2s;
+  }
   if (has_val) {
     *out_name = name;
-    return rc_c2s;
+    return CDD_C_SUCCESS;
   }
   {
     JSON_Value *copy = NULL;

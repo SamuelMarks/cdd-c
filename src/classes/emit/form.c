@@ -275,10 +275,12 @@ write_struct_to_form_urlencoded_func(FILE *fp, const char *struct_name,
       cdd_c_error_t rc_ref = get_type_from_ref(f->ref, &tn);
       if (rc_ref != CDD_C_SUCCESS)
         return rc_ref;
-      fprintf(fp, "  {\n    const char *val = NULL;\n");
       fprintf(fp,
-              "    if (%s_to_str(obj->%s, &val) == CDD_C_SUCCESS && val) "
-              "{\n",
+              "  {\n    char *val = NULL;\n"
+              "    cdd_c_error_t _rc = %s_to_str(obj->%s, &val);\n"
+              "    if (_rc != CDD_C_SUCCESS) { free(val); free(res); return "
+              "_rc; }\n"
+              "    if (val) {\n",
               tn, f->name);
       fprintf(fp, "      size_t slen = strlen(val) + %lu + 2;\n",
               (unsigned long)strlen(kn));
@@ -286,8 +288,8 @@ write_struct_to_form_urlencoded_func(FILE *fp, const char *struct_name,
       fprintf(fp, "        char *tmp;\n");
       fprintf(fp, "        capacity = (length + slen + 1) * 2;\n");
       fprintf(fp, "        tmp = (char *)realloc(res, capacity);\n");
-      fprintf(fp,
-              "        if (!tmp) { free(res); return CDD_C_ERROR_MEMORY; }\n");
+      fprintf(fp, "        if (!tmp) { free(val); free(res); return "
+                  "CDD_C_ERROR_MEMORY; }\n");
       fprintf(fp, "        res = tmp;\n");
       fprintf(fp, "      }\n");
       fprintf(fp, "      if (!is_first) { res[length++] = '&'; res[length] = "
@@ -298,7 +300,7 @@ write_struct_to_form_urlencoded_func(FILE *fp, const char *struct_name,
               kn, (unsigned long)strlen(kn) + 1);
       fprintf(fp, "      str"
                   "cpy(res + length, val); length += strlen(val);\n");
-      fprintf(fp, "      is_first = 0;\n    }\n  }\n");
+      fprintf(fp, "      is_first = 0;\n    }\n    free(val);\n  }\n");
     } else if (strcmp(f->type, "object") == 0) {
       const char *tn = NULL;
       cdd_c_error_t rc_ref = get_type_from_ref(f->ref, &tn);
@@ -465,10 +467,11 @@ write_struct_from_form_urlencoded_func(FILE *fp, const char *struct_name,
       if (rc_ref != CDD_C_SUCCESS)
         return rc_ref;
       fprintf(fp,
+              "        if (ret->%s) { %s_cleanup(ret->%s); ret->%s = NULL; }\n"
               "        { cdd_c_error_t _rc = %s_from_form_urlencoded(val, "
               "&ret->%s); if (_rc != CDD_C_SUCCESS) { free(key); free(val); "
               "%s_cleanup(ret); return _rc; } }\n",
-              tn, f->name, struct_name);
+              f->name, tn, f->name, f->name, tn, f->name, struct_name);
     }
     fprintf(fp, "      }\n");
   }

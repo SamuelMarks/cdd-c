@@ -309,7 +309,7 @@ cleanup: {
     C_CDD_FREE(*out_server_src);
     *out_server_src = NULL;
   }
-  return cdd_c_keep_err(rc, (cdd_c_error_t)((int)f1 | (int)f2));
+  return cdd_c_keep_err(rc, cdd_c_keep_err(f1, f2));
 }
 }
 

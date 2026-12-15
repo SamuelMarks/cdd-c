@@ -1,5 +1,3 @@
-#include "cdd_test_helpers_export.h"
-CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
 /**
  * @file test_code2schema.h
  * @brief Unit tests for code to schema conversion.
@@ -12,6 +10,7 @@ CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
 extern "C" {
 #endif /* __cplusplus */
 
+/* clang-format off */
 #if defined(_MSC_VER) && _MSC_VER < 1600
 typedef signed __int8 int8_t;
 typedef unsigned __int8 uint8_t;
@@ -40,17 +39,18 @@ typedef unsigned __int64 uint64_t;
 #include "msvc/stdint.h"
 #endif /* _MSC_VER */
 #endif
-/* clang-format off */
 #include "classes/emit/schema.h"
 #include "c_cdd_export.h"
+#include "cdd_test_helpers_export.h"
 #include <string.h>
 #include <greatest.h>
 #include "functions/parse/fs.h"
 #include "classes/parse/code2schema.h"
 #include "functions/emit/codegen.h"
 #include <cdd_test_helpers/cdd_helpers.h>
-
 /* clang-format on */
+
+CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
 
 /* Moved extern declarations for C89 compliance */
 extern C_CDD_EXPORT int g_cdd_strdup_fail;

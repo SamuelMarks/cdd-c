@@ -571,6 +571,13 @@ def main():
 
         test_cov = None
         if os.name != "nt" and is_tool("gcovr"):
+            gcovr_extra = []
+            try:
+                help_res = subprocess.run(["gcovr", "--help"], capture_output=True, text=True)
+                if "--gcov-suspicious-hits-threshold" in (help_res.stdout + help_res.stderr):
+                    gcovr_extra = ["--gcov-suspicious-hits-threshold", "0"]
+            except Exception:
+                pass
             build_dirs = ["build_gcc", "build_cov", "build"]
             for bdir in build_dirs:
                 if not os.path.exists(bdir):
@@ -634,6 +641,7 @@ def main():
                     ]
                     if candidate != "gcov":
                         cmd.extend(["--gcov-executable", candidate])
+                    cmd.extend(gcovr_extra)
 
                     res = subprocess.run(
                         cmd,

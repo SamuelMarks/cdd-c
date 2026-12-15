@@ -414,6 +414,7 @@ cdd_c_error_t cdd_cst_insert_node_after(cdd_cst_node_t *target_node,
 cdd_c_error_t cdd_cst_detach_node(cdd_cst_tree_t *tree, cdd_cst_node_t *node) {
   size_t idx;
   cdd_c_error_t rc;
+  cdd_c_error_t rc_free = CDD_C_SUCCESS;
   cdd_cst_node_t *parent;
   cdd_token_t *first_tok = NULL, *last_tok = NULL;
 
@@ -428,14 +429,20 @@ cdd_c_error_t cdd_cst_detach_node(cdd_cst_tree_t *tree, cdd_cst_node_t *node) {
   rc = find_first_token_mutate(node, &first_tok);
   if (rc != CDD_C_SUCCESS && rc != CDD_C_ERROR_NOT_FOUND)
     return rc;
-  if (first_tok && first_tok->leading_trivia) {
-    first_tok->leading_trivia = NULL;
-  }
 
   rc = find_last_token_mutate(node, &last_tok);
   if (rc != CDD_C_SUCCESS && rc != CDD_C_ERROR_NOT_FOUND)
     return rc;
+
+  if (first_tok && first_tok->leading_trivia) {
+    rc_free = CDD_C_FIRST_ERR(
+        rc_free, trivia_list_mutate_free(first_tok->leading_trivia));
+    first_tok->leading_trivia = NULL;
+  }
+
   if (last_tok && last_tok->trailing_trivia) {
+    rc_free = CDD_C_FIRST_ERR(
+        rc_free, trivia_list_mutate_free(last_tok->trailing_trivia));
     last_tok->trailing_trivia = NULL;
   }
 
@@ -447,7 +454,7 @@ cdd_c_error_t cdd_cst_detach_node(cdd_cst_tree_t *tree, cdd_cst_node_t *node) {
 
   node->parent = NULL;
 
-  return CDD_C_SUCCESS;
+  return rc_free;
 }
 
 /*
@@ -505,21 +512,18 @@ cdd_c_error_t cdd_cst_clone_tree(cdd_cst_tree_t *tree, cdd_cst_node_t *root,
         rc = clone_trivia_list_mutate(orig_tok->trailing_trivia,
                                       &new_tok->trailing_trivia);
         if (rc != CDD_C_SUCCESS) {
-          rc_free =
-              (cdd_c_error_t)((int)rc_free | (int)trivia_list_mutate_free(
-                                                 new_tok->leading_trivia));
+          rc_free = CDD_C_FIRST_ERR(
+              rc_free, trivia_list_mutate_free(new_tok->leading_trivia));
           C_CDD_FREE(new_tok);
           goto err;
         }
 
         rc = track_synthesized_token_mutate(tree, new_tok);
         if (rc != CDD_C_SUCCESS) {
-          rc_free =
-              (cdd_c_error_t)((int)rc_free | (int)trivia_list_mutate_free(
-                                                 new_tok->leading_trivia));
-          rc_free =
-              (cdd_c_error_t)((int)rc_free | (int)trivia_list_mutate_free(
-                                                 new_tok->trailing_trivia));
+          rc_free = CDD_C_FIRST_ERR(
+              rc_free, trivia_list_mutate_free(new_tok->leading_trivia));
+          rc_free = CDD_C_FIRST_ERR(
+              rc_free, trivia_list_mutate_free(new_tok->trailing_trivia));
           C_CDD_FREE(new_tok);
           goto err;
         }

@@ -22,7 +22,6 @@ extern "C" {
 #include "functions/parse/fs.h"
 #include "functions/parse/preprocessor.h"
 #include "functions/parse/tokenizer.h"
-/* clang-format on */
 
 #if defined(_WIN32) || defined(__WIN32__) || defined(__WINDOWS__)
 #define TEST_PP_SEP '\\'
@@ -741,6 +740,7 @@ TEST test_pp_eval_all_branches(void) {
 #include "parse/test_preprocessor_internals_branches.h"
 #include "parse/test_preprocessor_internals_coverage.h"
 #include "parse/test_preprocessor_internals_directives.h"
+/* clang-format on */
 
 /**
  * @brief Executes the preprocessor_internals_suite test suite.

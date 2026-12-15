@@ -111,6 +111,64 @@ cdd_c_error_t struct_fields_init(struct StructFields *sf) {
   return CDD_C_SUCCESS;
 }
 
+/**
+ * @brief Releases all heap-allocated members of a single StructField in-place.
+ *
+ * @param[in,out] f Pointer to the StructField whose heap members are freed.
+ * @return CDD_C_SUCCESS.
+ */
+cdd_c_error_t struct_field_contents_free(struct StructField *f) {
+  cdd_c_error_t rc = CDD_C_SUCCESS;
+  if (f->schema_extra_json) {
+    C_CDD_FREE(f->schema_extra_json);
+    f->schema_extra_json = NULL;
+  }
+  if (f->items_extra_json) {
+    C_CDD_FREE(f->items_extra_json);
+    f->items_extra_json = NULL;
+  }
+  if (f->type_union) {
+    rc = CDD_C_FIRST_ERR(rc, string_array_free(f->type_union, f->n_type_union));
+    f->type_union = NULL;
+    f->n_type_union = 0;
+  }
+  if (f->items_type_union) {
+    rc = CDD_C_FIRST_ERR(
+        rc, string_array_free(f->items_type_union, f->n_items_type_union));
+    f->items_type_union = NULL;
+    f->n_items_type_union = 0;
+  }
+  if (f->serde_aliases) {
+    rc = CDD_C_FIRST_ERR(
+        rc, string_array_free(f->serde_aliases, f->n_serde_aliases));
+    f->serde_aliases = NULL;
+    f->n_serde_aliases = 0;
+  }
+  if (f->cli_long_help) {
+    C_CDD_FREE(f->cli_long_help);
+    f->cli_long_help = NULL;
+  }
+  if (f->cli_conflicts_with) {
+    rc = CDD_C_FIRST_ERR(
+        rc, string_array_free(f->cli_conflicts_with, f->n_cli_conflicts_with));
+    f->cli_conflicts_with = NULL;
+    f->n_cli_conflicts_with = 0;
+  }
+  if (f->cli_requires) {
+    rc = CDD_C_FIRST_ERR(rc,
+                         string_array_free(f->cli_requires, f->n_cli_requires));
+    f->cli_requires = NULL;
+    f->n_cli_requires = 0;
+  }
+  if (f->cli_required_unless) {
+    rc = CDD_C_FIRST_ERR(rc, string_array_free(f->cli_required_unless,
+                                               f->n_cli_required_unless));
+    f->cli_required_unless = NULL;
+    f->n_cli_required_unless = 0;
+  }
+  return rc;
+}
+
 /*
  * @brief Releases all memory owned by a StructFields container.
  *
@@ -122,54 +180,7 @@ cdd_c_error_t struct_fields_free(struct StructFields *sf) {
   if (sf && sf->fields) {
     size_t i;
     for (i = 0; i < sf->size; ++i) {
-      if (sf->fields[i].schema_extra_json) {
-        C_CDD_FREE(sf->fields[i].schema_extra_json);
-        sf->fields[i].schema_extra_json = NULL;
-      }
-      if (sf->fields[i].items_extra_json) {
-        C_CDD_FREE(sf->fields[i].items_extra_json);
-        sf->fields[i].items_extra_json = NULL;
-      }
-      if (sf->fields[i].type_union) {
-        rc = string_array_free(sf->fields[i].type_union,
-                               sf->fields[i].n_type_union);
-        sf->fields[i].type_union = NULL;
-        sf->fields[i].n_type_union = 0;
-      }
-      if (sf->fields[i].items_type_union) {
-        rc = string_array_free(sf->fields[i].items_type_union,
-                               sf->fields[i].n_items_type_union);
-        sf->fields[i].items_type_union = NULL;
-        sf->fields[i].n_items_type_union = 0;
-      }
-      if (sf->fields[i].serde_aliases) {
-        rc = string_array_free(sf->fields[i].serde_aliases,
-                               sf->fields[i].n_serde_aliases);
-        sf->fields[i].serde_aliases = NULL;
-        sf->fields[i].n_serde_aliases = 0;
-      }
-      if (sf->fields[i].cli_long_help) {
-        C_CDD_FREE(sf->fields[i].cli_long_help);
-        sf->fields[i].cli_long_help = NULL;
-      }
-      if (sf->fields[i].cli_conflicts_with) {
-        rc = string_array_free(sf->fields[i].cli_conflicts_with,
-                               sf->fields[i].n_cli_conflicts_with);
-        sf->fields[i].cli_conflicts_with = NULL;
-        sf->fields[i].n_cli_conflicts_with = 0;
-      }
-      if (sf->fields[i].cli_requires) {
-        rc = string_array_free(sf->fields[i].cli_requires,
-                               sf->fields[i].n_cli_requires);
-        sf->fields[i].cli_requires = NULL;
-        sf->fields[i].n_cli_requires = 0;
-      }
-      if (sf->fields[i].cli_required_unless) {
-        rc = string_array_free(sf->fields[i].cli_required_unless,
-                               sf->fields[i].n_cli_required_unless);
-        sf->fields[i].cli_required_unless = NULL;
-        sf->fields[i].n_cli_required_unless = 0;
-      }
+      rc = CDD_C_FIRST_ERR(rc, struct_field_contents_free(&sf->fields[i]));
     }
     C_CDD_FREE(sf->fields);
     sf->fields = NULL;
@@ -192,7 +203,8 @@ cdd_c_error_t struct_fields_free(struct StructFields *sf) {
       sf->cli_after_help = NULL;
     }
     if (sf->cli_aliases) {
-      rc = string_array_free(sf->cli_aliases, sf->n_cli_aliases);
+      rc = CDD_C_FIRST_ERR(
+          rc, string_array_free(sf->cli_aliases, sf->n_cli_aliases));
       sf->cli_aliases = NULL;
       sf->n_cli_aliases = 0;
     }
@@ -205,12 +217,14 @@ cdd_c_error_t struct_fields_free(struct StructFields *sf) {
       for (i = 0; i < sf->n_union_variants; ++i) {
         struct UnionVariantMeta *meta = &sf->union_variants[i];
         if (meta->required_props) {
-          rc = string_array_free(meta->required_props, meta->n_required_props);
+          rc = CDD_C_FIRST_ERR(rc, string_array_free(meta->required_props,
+                                                     meta->n_required_props));
           meta->required_props = NULL;
           meta->n_required_props = 0;
         }
         if (meta->property_names) {
-          rc = string_array_free(meta->property_names, meta->n_property_names);
+          rc = CDD_C_FIRST_ERR(rc, string_array_free(meta->property_names,
+                                                     meta->n_property_names));
           meta->property_names = NULL;
           meta->n_property_names = 0;
         }
@@ -223,7 +237,7 @@ cdd_c_error_t struct_fields_free(struct StructFields *sf) {
       sf->union_variants = NULL;
       sf->n_union_variants = 0;
     }
-    rc = enum_members_free(&sf->enum_members);
+    rc = CDD_C_FIRST_ERR(rc, enum_members_free(&sf->enum_members));
     sf->is_enum = 0;
     sf->is_union = 0;
     sf->union_is_anyof = 0;

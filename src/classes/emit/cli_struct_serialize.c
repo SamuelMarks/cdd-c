@@ -65,6 +65,7 @@ write_struct_to_cli_argv_func(FILE *fp, const char *struct_name,
       "  char **_argv = NULL;\n"
       "  char _nbuf[64];\n"
       "  size_t _k = 0;\n"
+      "  cdd_c_error_t _rc = CDD_C_ERROR_MEMORY;\n"
       "  _nbuf[0] = '\\0';\n"
       "  if (!obj || !out_argc || !out_argv)\n"
       "    return CDD_C_ERROR_INVALID_ARGUMENT;\n",
@@ -78,8 +79,8 @@ write_struct_to_cli_argv_func(FILE *fp, const char *struct_name,
                    "    return CDD_C_ERROR_MEMORY;\n"
                    "  _argv[_argc] = strdup(\"%s\");\n"
                    "  if (!_argv[_argc]) {\n"
-                   "    free(_argv);\n"
-                   "    return CDD_C_ERROR_MEMORY;\n"
+                   "    _rc = CDD_C_ERROR_MEMORY;\n"
+                   "    goto cleanup;\n"
                    "  }\n"
                    "  _argc++;\n",
                    esc_prog));
@@ -106,13 +107,9 @@ write_struct_to_cli_argv_func(FILE *fp, const char *struct_name,
           "  if (obj->%s) {\n"
           "    int _sub_argc = 0;\n"
           "    char **_sub_argv = NULL;\n"
-          "    cdd_c_error_t _rc = %s_to_cli_argv(obj->%s, &_sub_argc, "
-          "&_sub_argv);\n"
-          "    if (_rc != CDD_C_SUCCESS) {\n"
-          "      while (_argc > 0) free(_argv[--_argc]);\n"
-          "      free(_argv);\n"
-          "      return _rc;\n"
-          "    }\n",
+          "    _rc = %s_to_cli_argv(obj->%s, &_sub_argc, &_sub_argv);\n"
+          "    if (_rc != CDD_C_SUCCESS)\n"
+          "      goto cleanup;\n",
           f->name, ref_t, f->name));
       CHECK_IO(FPRINTF_HOOK(fp,
                             "    if (_sub_argv) {\n"
@@ -129,9 +126,8 @@ write_struct_to_cli_argv_func(FILE *fp, const char *struct_name,
           "          if (!_tmp) {\n"
           "            for (; _si < _sub_argc; ++_si) free(_sub_argv[_si]);\n"
           "            free(_sub_argv);\n"
-          "            while (_argc > 0) free(_argv[--_argc]);\n"
-          "            free(_argv);\n"
-          "            return CDD_C_ERROR_MEMORY;\n"
+          "            _rc = CDD_C_ERROR_MEMORY;\n"
+          "            goto cleanup;\n"
           "          }\n"
           "          _argv = _tmp;\n"
           "        }\n"
@@ -164,140 +160,230 @@ write_struct_to_cli_argv_func(FILE *fp, const char *struct_name,
     }
 
     if (act == CDD_CLI_ACTION_SET_TRUE) {
-      CHECK_IO(FPRINTF_HOOK(fp,
-                            "  if (obj->%s) {\n"
-                            "    if (_argc + 2 >= _cap) {\n"
-                            "      _cap *= 2;\n"
-                            "      _argv = (char **)realloc(_argv, "
-                            "(size_t)_cap * sizeof(char *));\n"
-                            "    }\n"
-                            "    _argv[_argc++] = strdup(\"%s\");\n"
-                            "  }\n",
-                            f->name, flag_tok));
+      CHECK_IO(FPRINTF_HOOK(
+          fp,
+          "  if (obj->%s) {\n"
+          "    if (_argc + 2 >= _cap) {\n"
+          "      char **_tmp;\n"
+          "      _cap *= 2;\n"
+          "      _tmp = (char **)realloc(_argv, (size_t)_cap * sizeof(char "
+          "*));\n"
+          "      if (!_tmp) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"
+          "      _argv = _tmp;\n"
+          "    }\n"
+          "    _argv[_argc] = strdup(\"%s\");\n"
+          "    if (!_argv[_argc]) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"
+          "    _argc++;\n"
+          "  }\n",
+          f->name, flag_tok));
     } else if (act == CDD_CLI_ACTION_SET_FALSE) {
-      CHECK_IO(FPRINTF_HOOK(fp,
-                            "  if (!obj->%s) {\n"
-                            "    if (_argc + 2 >= _cap) {\n"
-                            "      _cap *= 2;\n"
-                            "      _argv = (char **)realloc(_argv, "
-                            "(size_t)_cap * sizeof(char *));\n"
-                            "    }\n"
-                            "    _argv[_argc++] = strdup(\"%s\");\n"
-                            "  }\n",
-                            f->name, flag_tok));
+      CHECK_IO(FPRINTF_HOOK(
+          fp,
+          "  if (!obj->%s) {\n"
+          "    if (_argc + 2 >= _cap) {\n"
+          "      char **_tmp;\n"
+          "      _cap *= 2;\n"
+          "      _tmp = (char **)realloc(_argv, (size_t)_cap * sizeof(char "
+          "*));\n"
+          "      if (!_tmp) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"
+          "      _argv = _tmp;\n"
+          "    }\n"
+          "    _argv[_argc] = strdup(\"%s\");\n"
+          "    if (!_argv[_argc]) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"
+          "    _argc++;\n"
+          "  }\n",
+          f->name, flag_tok));
     } else if (act == CDD_CLI_ACTION_COUNT) {
-      CHECK_IO(FPRINTF_HOOK(fp,
-                            "  for (_k = 0; (int)_k < obj->%s; ++_k) {\n"
-                            "    if (_argc + 2 >= _cap) {\n"
-                            "      _cap *= 2;\n"
-                            "      _argv = (char **)realloc(_argv, "
-                            "(size_t)_cap * sizeof(char *));\n"
-                            "    }\n"
-                            "    _argv[_argc++] = strdup(\"%s\");\n"
-                            "  }\n",
-                            f->name, flag_tok));
+      CHECK_IO(FPRINTF_HOOK(
+          fp,
+          "  for (_k = 0; (int)_k < obj->%s; ++_k) {\n"
+          "    if (_argc + 2 >= _cap) {\n"
+          "      char **_tmp;\n"
+          "      _cap *= 2;\n"
+          "      _tmp = (char **)realloc(_argv, (size_t)_cap * sizeof(char "
+          "*));\n"
+          "      if (!_tmp) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"
+          "      _argv = _tmp;\n"
+          "    }\n"
+          "    _argv[_argc] = strdup(\"%s\");\n"
+          "    if (!_argv[_argc]) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"
+          "    _argc++;\n"
+          "  }\n",
+          f->name, flag_tok));
     } else if (strcmp(f->type, "string") == 0) {
       if (f->fixed_array_len > 0) {
-        CHECK_IO(FPRINTF_HOOK(fp,
-                              "  if (obj->%s[0] != '\\0') {\n"
-                              "    if (_argc + 3 >= _cap) {\n"
-                              "      _cap *= 2;\n"
-                              "      _argv = (char **)realloc(_argv, "
-                              "(size_t)_cap * sizeof(char *));\n"
-                              "    }\n"
-                              "    _argv[_argc++] = strdup(\"%s\");\n"
-                              "    _argv[_argc++] = strdup(obj->%s);\n"
-                              "  }\n",
-                              f->name, flag_tok, f->name));
+        CHECK_IO(FPRINTF_HOOK(
+            fp,
+            "  if (obj->%s[0] != '\\0') {\n"
+            "    if (_argc + 3 >= _cap) {\n"
+            "      char **_tmp;\n"
+            "      _cap *= 2;\n"
+            "      _tmp = (char **)realloc(_argv, (size_t)_cap * sizeof(char "
+            "*));\n"
+            "      if (!_tmp) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"
+            "      _argv = _tmp;\n"
+            "    }\n%s",
+            f->name, "    _argv[_argc] = strdup(\""));
+        CHECK_IO(FPRINTF_HOOK(
+            fp,
+            "%s\");\n"
+            "    if (!_argv[_argc]) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; "
+            "}\n"
+            "    _argc++;\n"
+            "    _argv[_argc] = strdup(obj->%s);\n"
+            "    if (!_argv[_argc]) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; "
+            "}\n"
+            "    _argc++;\n"
+            "  }\n",
+            flag_tok, f->name));
       } else {
-        CHECK_IO(FPRINTF_HOOK(fp,
-                              "  if (obj->%s) {\n"
-                              "    if (_argc + 3 >= _cap) {\n"
-                              "      _cap *= 2;\n"
-                              "      _argv = (char **)realloc(_argv, "
-                              "(size_t)_cap * sizeof(char *));\n"
-                              "    }\n"
-                              "    _argv[_argc++] = strdup(\"%s\");\n"
-                              "    _argv[_argc++] = strdup(obj->%s);\n"
-                              "  }\n",
-                              f->name, flag_tok, f->name));
+        CHECK_IO(FPRINTF_HOOK(
+            fp,
+            "  if (obj->%s) {\n"
+            "    if (_argc + 3 >= _cap) {\n"
+            "      char **_tmp;\n"
+            "      _cap *= 2;\n"
+            "      _tmp = (char **)realloc(_argv, (size_t)_cap * sizeof(char "
+            "*));\n"
+            "      if (!_tmp) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"
+            "      _argv = _tmp;\n"
+            "    }\n"
+            "    _argv[_argc] = strdup(\"%s\");\n"
+            "    if (!_argv[_argc]) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; "
+            "}\n"
+            "    _argc++;\n"
+            "    _argv[_argc] = strdup(obj->%s);\n"
+            "    if (!_argv[_argc]) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; "
+            "}\n"
+            "    _argc++;\n"
+            "  }\n",
+            f->name, flag_tok, f->name));
       }
     } else if (strcmp(f->type, "integer") == 0) {
-      CHECK_IO(FPRINTF_HOOK(fp,
-                            "  {\n"
-                            "    if (_argc + 3 >= _cap) {\n"
-                            "      _cap *= 2;\n"
-                            "      _argv = (char **)realloc(_argv, "
-                            "(size_t)_cap * sizeof(char *));\n"
-                            "    }\n"
-                            "    sprintf(_nbuf, \"%%d\", obj->%s);\n"
-                            "    _argv[_argc++] = strdup(\"%s\");\n"
-                            "    _argv[_argc++] = strdup(_nbuf);\n"
-                            "  }\n",
-                            f->name, flag_tok));
+      CHECK_IO(FPRINTF_HOOK(
+          fp,
+          "  {\n"
+          "    if (_argc + 3 >= _cap) {\n"
+          "      char **_tmp;\n"
+          "      _cap *= 2;\n"
+          "      _tmp = (char **)realloc(_argv, (size_t)_cap * sizeof(char "
+          "*));\n"
+          "      if (!_tmp) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"
+          "      _argv = _tmp;\n"
+          "    }\n"
+          "    sprintf(_nbuf, \"%%d\", obj->%s);\n"
+          "    _argv[_argc] = strdup(\"%s\");\n"
+          "    if (!_argv[_argc]) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"
+          "    _argc++;\n"
+          "    _argv[_argc] = strdup(_nbuf);\n"
+          "    if (!_argv[_argc]) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"
+          "    _argc++;\n"
+          "  }\n",
+          f->name, flag_tok));
     } else if (strcmp(f->type, "number") == 0) {
-      CHECK_IO(FPRINTF_HOOK(fp,
-                            "  {\n"
-                            "    if (_argc + 3 >= _cap) {\n"
-                            "      _cap *= 2;\n"
-                            "      _argv = (char **)realloc(_argv, "
-                            "(size_t)_cap * sizeof(char *));\n"
-                            "    }\n"
-                            "    sprintf(_nbuf, \"%%g\", obj->%s);\n"
-                            "    _argv[_argc++] = strdup(\"%s\");\n"
-                            "    _argv[_argc++] = strdup(_nbuf);\n"
-                            "  }\n",
-                            f->name, flag_tok));
+      CHECK_IO(FPRINTF_HOOK(
+          fp,
+          "  {\n"
+          "    if (_argc + 3 >= _cap) {\n"
+          "      char **_tmp;\n"
+          "      _cap *= 2;\n"
+          "      _tmp = (char **)realloc(_argv, (size_t)_cap * sizeof(char "
+          "*));\n"
+          "      if (!_tmp) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"
+          "      _argv = _tmp;\n"
+          "    }\n"
+          "    sprintf(_nbuf, \"%%g\", obj->%s);\n"
+          "    _argv[_argc] = strdup(\"%s\");\n"
+          "    if (!_argv[_argc]) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"
+          "    _argc++;\n"
+          "    _argv[_argc] = strdup(_nbuf);\n"
+          "    if (!_argv[_argc]) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"
+          "    _argc++;\n"
+          "  }\n",
+          f->name, flag_tok));
     } else if (strcmp(f->type, "enum") == 0) {
       const char *ref_t = NULL;
       rc = get_type_from_ref(f->ref, &ref_t);
       if (rc != CDD_C_SUCCESS)
         return rc;
-      CHECK_IO(
-          FPRINTF_HOOK(fp,
-                       "  if (obj->%s != 0) {\n"
-                       "    char *_estr = NULL;\n"
-                       "    if (%s_to_str(obj->%s, &_estr) == 0 && _estr) {\n"
-                       "      if (_argc + 3 >= _cap) {\n"
-                       "        _cap *= 2;\n"
-                       "        _argv = (char **)realloc(_argv, (size_t)_cap * "
-                       "sizeof(char *));\n"
-                       "      }\n"
-                       "      _argv[_argc++] = strdup(\"%s\");\n"
-                       "      _argv[_argc++] = _estr;\n"
-                       "    }\n"
-                       "  }\n",
-                       f->name, ref_t, f->name, flag_tok));
+      CHECK_IO(FPRINTF_HOOK(
+          fp,
+          "  if (obj->%s != 0) {\n"
+          "    char *_estr = NULL;\n"
+          "    _rc = (cdd_c_error_t)%s_to_str(obj->%s, &_estr);\n"
+          "    if (_rc != CDD_C_SUCCESS) { free(_estr); goto cleanup; }\n"
+          "    if (_estr) {\n"
+          "      if (_argc + 3 >= _cap) {\n%s",
+          f->name, ref_t, f->name,
+          "        char **_tmp;\n"
+          "        _cap *= 2;\n"
+          "        _tmp = (char **)realloc(_argv, (size_t)_cap * sizeof(char "
+          "*));\n"
+          "        if (!_tmp) { free(_estr); _rc = CDD_C_ERROR_MEMORY; goto "
+          "cleanup; }\n"
+          "        _argv = _tmp;\n"
+          "      }\n"));
+      CHECK_IO(FPRINTF_HOOK(
+          fp,
+          "      _argv[_argc] = strdup(\"%s\");\n"
+          "      if (!_argv[_argc]) { free(_estr); _rc = CDD_C_ERROR_MEMORY; "
+          "goto cleanup; }\n"
+          "      _argc++;\n"
+          "      _argv[_argc++] = _estr;\n"
+          "    }\n"
+          "  }\n",
+          flag_tok));
     } else if (strcmp(f->type, "array") == 0 && strcmp(f->ref, "string") == 0) {
       if (f->fixed_array_len > 0) {
-        CHECK_IO(FPRINTF_HOOK(fp,
-                              "  for (_k = 0; _k < %lu; ++_k) {\n"
-                              "    if (!obj->%s[_k])\n"
-                              "      continue;\n"
-                              "    if (_argc + 3 >= _cap) {\n"
-                              "      _cap *= 2;\n"
-                              "      _argv = (char **)realloc(_argv, "
-                              "(size_t)_cap * sizeof(char *));\n"
-                              "    }\n"
-                              "    _argv[_argc++] = strdup(\"%s\");\n"
-                              "    _argv[_argc++] = strdup(obj->%s[_k]);\n"
-                              "  }\n",
-                              (unsigned long)f->fixed_array_len, f->name,
-                              flag_tok, f->name));
+        CHECK_IO(FPRINTF_HOOK(
+            fp,
+            "  for (_k = 0; _k < %lu; ++_k) {\n"
+            "    if (!obj->%s[_k])\n"
+            "      continue;\n%s"
+            "    _argv[_argc] = strdup(\"%s\");\n"
+            "    if (!_argv[_argc]) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; "
+            "}\n"
+            "    _argc++;\n"
+            "    _argv[_argc] = strdup(obj->%s[_k]);\n"
+            "    if (!_argv[_argc]) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; "
+            "}\n"
+            "    _argc++;\n"
+            "  }\n",
+            (unsigned long)f->fixed_array_len, f->name,
+            "    if (_argc + 3 >= _cap) {\n"
+            "      char **_tmp;\n"
+            "      _cap *= 2;\n"
+            "      _tmp = (char **)realloc(_argv, (size_t)_cap * sizeof(char "
+            "*));\n"
+            "      if (!_tmp) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"
+            "      _argv = _tmp;\n"
+            "    }\n",
+            flag_tok, f->name));
       } else {
-        CHECK_IO(FPRINTF_HOOK(fp,
-                              "  for (_k = 0; _k < obj->n_%s; ++_k) {\n"
-                              "    if (!obj->%s[_k])\n"
-                              "      continue;\n"
-                              "    if (_argc + 3 >= _cap) {\n"
-                              "      _cap *= 2;\n"
-                              "      _argv = (char **)realloc(_argv, "
-                              "(size_t)_cap * sizeof(char *));\n"
-                              "    }\n"
-                              "    _argv[_argc++] = strdup(\"%s\");\n"
-                              "    _argv[_argc++] = strdup(obj->%s[_k]);\n"
-                              "  }\n",
-                              f->name, f->name, flag_tok, f->name));
+        CHECK_IO(FPRINTF_HOOK(
+            fp,
+            "  for (_k = 0; _k < obj->n_%s; ++_k) {\n"
+            "    if (!obj->%s[_k])\n"
+            "      continue;\n%s"
+            "    _argv[_argc] = strdup(\"%s\");\n"
+            "    if (!_argv[_argc]) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; "
+            "}\n"
+            "    _argc++;\n"
+            "    _argv[_argc] = strdup(obj->%s[_k]);\n"
+            "    if (!_argv[_argc]) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; "
+            "}\n"
+            "    _argc++;\n"
+            "  }\n",
+            f->name, f->name,
+            "    if (_argc + 3 >= _cap) {\n"
+            "      char **_tmp;\n"
+            "      _cap *= 2;\n"
+            "      _tmp = (char **)realloc(_argv, (size_t)_cap * sizeof(char "
+            "*));\n"
+            "      if (!_tmp) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"
+            "      _argv = _tmp;\n"
+            "    }\n",
+            flag_tok, f->name));
       }
     }
   }
@@ -309,75 +395,114 @@ write_struct_to_cli_argv_func(FILE *fp, const char *struct_name,
         !f->cli_positional)
       continue;
     if (f->cli_last) {
-      CHECK_IO(FPRINTF_HOOK(fp, "  if (_argc + 2 >= _cap) {\n"
-                                "    _cap *= 2;\n"
-                                "    _argv = (char **)realloc(_argv, "
-                                "(size_t)_cap * sizeof(char *));\n"
-                                "  }\n"
-                                "  _argv[_argc++] = strdup(\"--\");\n"));
+      CHECK_IO(FPRINTF_HOOK(
+          fp, "  if (_argc + 2 >= _cap) {\n"
+              "    char **_tmp;\n"
+              "    _cap *= 2;\n"
+              "    _tmp = (char **)realloc(_argv, (size_t)_cap * sizeof(char "
+              "*));\n"
+              "    if (!_tmp) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"
+              "    _argv = _tmp;\n"
+              "  }\n"
+              "  _argv[_argc] = strdup(\"--\");\n"
+              "  if (!_argv[_argc]) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; "
+              "}\n"
+              "  _argc++;\n"));
     }
     if (strcmp(f->type, "string") == 0) {
       if (f->fixed_array_len > 0) {
-        CHECK_IO(FPRINTF_HOOK(fp,
-                              "  if (obj->%s[0] != '\\0') {\n"
-                              "    if (_argc + 2 >= _cap) {\n"
-                              "      _cap *= 2;\n"
-                              "      _argv = (char **)realloc(_argv, "
-                              "(size_t)_cap * sizeof(char *));\n"
-                              "    }\n"
-                              "    _argv[_argc++] = strdup(obj->%s);\n"
-                              "  }\n",
-                              f->name, f->name));
+        CHECK_IO(FPRINTF_HOOK(
+            fp,
+            "  if (obj->%s[0] != '\\0') {\n"
+            "    if (_argc + 2 >= _cap) {\n"
+            "      char **_tmp;\n"
+            "      _cap *= 2;\n"
+            "      _tmp = (char **)realloc(_argv, (size_t)_cap * sizeof(char "
+            "*));\n"
+            "      if (!_tmp) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"
+            "      _argv = _tmp;\n"
+            "    }\n"
+            "    _argv[_argc] = strdup(obj->%s);\n"
+            "    if (!_argv[_argc]) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; "
+            "}\n"
+            "    _argc++;\n"
+            "  }\n",
+            f->name, f->name));
       } else {
-        CHECK_IO(FPRINTF_HOOK(fp,
-                              "  if (obj->%s) {\n"
-                              "    if (_argc + 2 >= _cap) {\n"
-                              "      _cap *= 2;\n"
-                              "      _argv = (char **)realloc(_argv, "
-                              "(size_t)_cap * sizeof(char *));\n"
-                              "    }\n"
-                              "    _argv[_argc++] = strdup(obj->%s);\n"
-                              "  }\n",
-                              f->name, f->name));
+        CHECK_IO(FPRINTF_HOOK(
+            fp,
+            "  if (obj->%s) {\n"
+            "    if (_argc + 2 >= _cap) {\n"
+            "      char **_tmp;\n"
+            "      _cap *= 2;\n"
+            "      _tmp = (char **)realloc(_argv, (size_t)_cap * sizeof(char "
+            "*));\n"
+            "      if (!_tmp) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"
+            "      _argv = _tmp;\n"
+            "    }\n"
+            "    _argv[_argc] = strdup(obj->%s);\n"
+            "    if (!_argv[_argc]) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; "
+            "}\n"
+            "    _argc++;\n"
+            "  }\n",
+            f->name, f->name));
       }
     } else if (strcmp(f->type, "integer") == 0) {
-      CHECK_IO(FPRINTF_HOOK(fp,
-                            "  if (_argc + 2 >= _cap) {\n"
-                            "    _cap *= 2;\n"
-                            "    _argv = (char **)realloc(_argv, (size_t)_cap "
-                            "* sizeof(char *));\n"
-                            "  }\n"
-                            "  sprintf(_nbuf, \"%%d\", obj->%s);\n"
-                            "  _argv[_argc++] = strdup(_nbuf);\n",
-                            f->name));
+      CHECK_IO(FPRINTF_HOOK(
+          fp,
+          "  if (_argc + 2 >= _cap) {\n"
+          "    char **_tmp;\n"
+          "    _cap *= 2;\n"
+          "    _tmp = (char **)realloc(_argv, (size_t)_cap * sizeof(char *));\n"
+          "    if (!_tmp) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"
+          "    _argv = _tmp;\n"
+          "  }\n"
+          "  sprintf(_nbuf, \"%%d\", obj->%s);\n"
+          "  _argv[_argc] = strdup(_nbuf);\n"
+          "  if (!_argv[_argc]) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"
+          "  _argc++;\n",
+          f->name));
     } else {
       if (f->fixed_array_len > 0) {
-        CHECK_IO(FPRINTF_HOOK(fp,
-                              "  for (_k = 0; _k < %lu; ++_k) {\n"
-                              "    if (!obj->%s[_k])\n"
-                              "      continue;\n"
-                              "    if (_argc + 2 >= _cap) {\n"
-                              "      _cap *= 2;\n"
-                              "      _argv = (char **)realloc(_argv, "
-                              "(size_t)_cap * sizeof(char *));\n"
-                              "    }\n"
-                              "    _argv[_argc++] = strdup(obj->%s[_k]);\n"
-                              "  }\n",
-                              (unsigned long)f->fixed_array_len, f->name,
-                              f->name));
+        CHECK_IO(FPRINTF_HOOK(
+            fp,
+            "  for (_k = 0; _k < %lu; ++_k) {\n"
+            "    if (!obj->%s[_k])\n"
+            "      continue;\n"
+            "    if (_argc + 2 >= _cap) {\n"
+            "      char **_tmp;\n"
+            "      _cap *= 2;\n"
+            "      _tmp = (char **)realloc(_argv, (size_t)_cap * sizeof(char "
+            "*));\n"
+            "      if (!_tmp) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"
+            "      _argv = _tmp;\n"
+            "    }\n"
+            "    _argv[_argc] = strdup(obj->%s[_k]);\n"
+            "    if (!_argv[_argc]) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; "
+            "}\n"
+            "    _argc++;\n"
+            "  }\n",
+            (unsigned long)f->fixed_array_len, f->name, f->name));
       } else {
-        CHECK_IO(FPRINTF_HOOK(fp,
-                              "  for (_k = 0; _k < obj->n_%s; ++_k) {\n"
-                              "    if (!obj->%s[_k])\n"
-                              "      continue;\n"
-                              "    if (_argc + 2 >= _cap) {\n"
-                              "      _cap *= 2;\n"
-                              "      _argv = (char **)realloc(_argv, "
-                              "(size_t)_cap * sizeof(char *));\n"
-                              "    }\n"
-                              "    _argv[_argc++] = strdup(obj->%s[_k]);\n"
-                              "  }\n",
-                              f->name, f->name, f->name));
+        CHECK_IO(FPRINTF_HOOK(
+            fp,
+            "  for (_k = 0; _k < obj->n_%s; ++_k) {\n"
+            "    if (!obj->%s[_k])\n"
+            "      continue;\n"
+            "    if (_argc + 2 >= _cap) {\n"
+            "      char **_tmp;\n"
+            "      _cap *= 2;\n"
+            "      _tmp = (char **)realloc(_argv, (size_t)_cap * sizeof(char "
+            "*));\n"
+            "      if (!_tmp) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"
+            "      _argv = _tmp;\n"
+            "    }\n"
+            "    _argv[_argc] = strdup(obj->%s[_k]);\n"
+            "    if (!_argv[_argc]) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; "
+            "}\n"
+            "    _argc++;\n"
+            "  }\n",
+            f->name, f->name, f->name));
       }
     }
   }
@@ -425,34 +550,47 @@ write_struct_to_cli_argv_func(FILE *fp, const char *struct_name,
           fp,
           "      case %s_%s:\n"
           "        if (_argc + 2 >= _cap) {\n"
+          "          char **_tmp;\n"
           "          _cap *= 2;\n"
-          "          _argv = (char **)realloc(_argv, (size_t)_cap * "
+          "          _tmp = (char **)realloc(_argv, (size_t)_cap * "
           "sizeof(char *));\n"
+          "          if (!_tmp) { _rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"
+          "          _argv = _tmp;\n"
           "        }\n"
-          "        _argv[_argc++] = strdup(\"%s\");\n"
+          "        _argv[_argc] = strdup(\"%s\");\n"
+          "        if (!_argv[_argc]) { _rc = CDD_C_ERROR_MEMORY; goto "
+          "cleanup; }\n"
+          "        _argc++;\n"
           "        if (obj->%s->data.%s) {\n"
           "          int _sub_argc = 0;\n"
           "          char **_sub_argv = NULL;\n",
           union_t, vf->name, sub_name, f->name, vf->name));
       CHECK_IO(FPRINTF_HOOK(
           fp,
-          "          if (%s_to_cli_argv(obj->%s->data.%s, &_sub_argc, "
-          "&_sub_argv) == CDD_C_SUCCESS && _sub_argv) {\n"
+          "          _rc = %s_to_cli_argv(obj->%s->data.%s, &_sub_argc, "
+          "&_sub_argv);\n"
+          "          if (_rc != CDD_C_SUCCESS) goto cleanup;\n"
+          "          if (_sub_argv) {\n%s%s",
+          var_ref_t, f->name, vf->name,
           "            int _si;\n"
           "            free(_sub_argv[0]);\n"
           "            for (_si = 1; _si < _sub_argc; ++_si) {\n"
           "              if (_argc + 2 >= _cap) {\n"
+          "                char **_tmp;\n"
           "                _cap *= 2;\n"
-          "                _argv = (char **)realloc(_argv, (size_t)_cap * "
-          "sizeof(char *));\n"
+          "                _tmp = (char **)realloc(_argv, (size_t)_cap * "
+          "sizeof(char *));\n",
+          "                if (!_tmp) { for (; _si < _sub_argc; ++_si) "
+          "free(_sub_argv[_si]); free(_sub_argv); _rc = CDD_C_ERROR_MEMORY; "
+          "goto cleanup; }\n"
+          "                _argv = _tmp;\n"
           "              }\n"
           "              _argv[_argc++] = _sub_argv[_si];\n"
           "            }\n"
           "            free(_sub_argv);\n"
           "          }\n"
           "        }\n"
-          "        break;\n",
-          var_ref_t, f->name, vf->name));
+          "        break;\n"));
     }
     CHECK_IO(FPRINTF_HOOK(fp, "      default: break;\n    }\n  }\n"));
   }
@@ -463,6 +601,11 @@ write_struct_to_cli_argv_func(FILE *fp, const char *struct_name,
                             "  *out_argc = _argc;\n"
                             "  *out_argv = _argv;\n"
                             "  return CDD_C_SUCCESS;\n"
+                            "cleanup:\n"
+                            "  while (_argc > 0)\n"
+                            "    free(_argv[--_argc]);\n"
+                            "  free(_argv);\n"
+                            "  return _rc;\n"
                             "}\n\n"));
 
   if (config && config->guard_macro) {

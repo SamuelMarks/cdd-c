@@ -742,7 +742,7 @@ TEST test_cdd_cst_detach_node_success(void) {
   cdd_cst_node_t *child2 = NULL;
   cdd_cst_node_t *child3 = NULL;
   cdd_token_t tok1 = {0}, tok2 = {0};
-  cdd_trivia_t triv1 = {0}, triv2 = {0};
+  cdd_trivia_t *triv1 = NULL, *triv2 = NULL;
 
   tree = (cdd_cst_tree_t *)calloc(1, sizeof(cdd_cst_tree_t));
   g_cdd_last_alloc_err = cdd_cst_alloc_node(CDD_CST_TRANSLATION_UNIT, &parent);
@@ -750,9 +750,11 @@ TEST test_cdd_cst_detach_node_success(void) {
   g_cdd_last_alloc_err = cdd_cst_alloc_node(CDD_CST_STATEMENT, &child2);
   g_cdd_last_alloc_err = cdd_cst_alloc_node(CDD_CST_STATEMENT, &child3);
 
-  /* Add trivia to tokens so we hit 275 and 280 */
-  tok1.leading_trivia = &triv1;
-  tok2.trailing_trivia = &triv2;
+  /* Add heap trivia to tokens so cdd_cst_detach_node frees them cleanly */
+  triv1 = (cdd_trivia_t *)C_CDD_CALLOC(1, sizeof(cdd_trivia_t));
+  triv2 = (cdd_trivia_t *)C_CDD_CALLOC(1, sizeof(cdd_trivia_t));
+  tok1.leading_trivia = triv1;
+  tok2.trailing_trivia = triv2;
 
   g_cdd_last_alloc_err = cdd_cst_append_child_token(child2, &tok1);
   g_cdd_last_alloc_err = cdd_cst_append_child_token(child2, &tok2);

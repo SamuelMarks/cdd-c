@@ -75,8 +75,10 @@
  * evaluation.
  */
 struct cdd_pp_sym_t {
-  char name[96]; /**< Macro symbol identifier */
-  long val;      /**< Integer value for `#if` expressions */
+  char name[96];           /**< Macro symbol identifier */
+  long val;                /**< Integer value for `#if` expressions */
+  int is_defined;          /**< 1 if active `#define`, 0 if inactive arch */
+  int is_arch_conditional; /**< 1 if defined under arch/OS/compiler `#if` */
 };
 
 /**
@@ -86,6 +88,7 @@ struct cdd_pp_frame_t {
   int parent_active; /**< 1 if enclosing branch was active */
   int cur_active;    /**< 1 if current branch is active */
   int matched_any;   /**< 1 if any branch at this level evaluated true */
+  int is_arch_cond;  /**< 1 if conditioned on target arch/OS/compiler */
 };
 
 /**
@@ -101,14 +104,16 @@ struct cdd_pp_state_t {
  * @brief Indexed `#define` entry for selective non-portable macro expansion.
  */
 struct cdd_ext_macro_def_t {
-  char name[96];        /**< Macro identifier */
-  int is_func;          /**< 1 if function-like `M(...)` */
-  int is_variadic;      /**< 1 if variadic `...` */
-  int is_cast_prefix;   /**< 1 if body is `(Param)` cast */
-  int has_gnu_ext;      /**< 1 if direct/transitive ext */
-  size_t def_tok_idx;   /**< First active TU token index */
-  size_t undef_tok_idx; /**< Exclusive `#undef` token (`0` if active) */
-  size_t num_params;    /**< Named parameter count */
+  char name[96];           /**< Macro identifier */
+  int is_func;             /**< 1 if function-like `M(...)` */
+  int is_variadic;         /**< 1 if variadic `...` */
+  int is_cast_prefix;      /**< 1 if body is `(Param)` cast */
+  int has_gnu_ext;         /**< 1 if direct/transitive ext */
+  int direct_has_gnu_ext;  /**< 1 if body directly contains GNU extension */
+  int is_arch_conditional; /**< 1 if arch/OS/compiler-conditional provenance */
+  size_t def_tok_idx;      /**< First active TU token index */
+  size_t undef_tok_idx;    /**< Exclusive `#undef` token (`0` if active) */
+  size_t num_params;       /**< Named parameter count */
   char params[CDD_MAX_MACRO_PARAMS][48]; /**< Parameter names */
   char body[1024];                       /**< Spliced expansion body */
 };
@@ -119,11 +124,112 @@ struct cdd_ext_macro_def_t {
 struct cdd_ext_macro_table_t {
   struct cdd_ext_macro_def_t defs[CDD_MAX_EXT_MACROS]; /**< Macro entries */
   size_t count;                                        /**< Active entries */
-  char visited[CDD_MAX_MACRO_HEADERS][260];            /**< Visited paths */
-  size_t num_visited;                                  /**< Visited count */
-  struct cdd_pp_sym_t syms[CDD_MAX_PP_SYMS];           /**< Defined symbols */
-  size_t num_syms;                                     /**< Symbol count */
+  char **visited_slots; /**< Open-addressed canonical-path hash set */
+  size_t visited_cap;   /**< Allocated slot capacity (power of two) */
+  size_t num_visited;   /**< Visited canonical header count */
+  struct cdd_pp_sym_t syms[CDD_MAX_PP_SYMS]; /**< Defined symbols */
+  size_t num_syms;                           /**< Symbol count */
 };
+
+/**
+ * @brief Frees heap-allocated visited canonical-path slots and `tbl` itself.
+ *
+ * @param[in,out] tbl Macro table to release.
+ * @return CDD_C_SUCCESS.
+ */
+static NO_DISCARD cdd_c_error_t
+macro_free_table(struct cdd_ext_macro_table_t *tbl) {
+  size_t i;
+  for (i = 0; i < tbl->visited_cap; i++) {
+    C_CDD_FREE(tbl->visited_slots[i]);
+  }
+  C_CDD_FREE(tbl->visited_slots);
+  C_CDD_FREE(tbl);
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Queries or inserts `canon_path` in `tbl->visited_slots` using FNV-1a
+ * open addressing.
+ *
+ * @param[in,out] tbl Macro table owning `visited_slots`.
+ * @param[in] canon_path Normalized filesystem path.
+ * @param[in] do_insert Non-zero to insert `canon_path` if absent.
+ * @param[out] out_seen Receives 1 if `canon_path` was already visited.
+ * @return CDD_C_SUCCESS or CDD_C_ERROR_MEMORY.
+ */
+static NO_DISCARD cdd_c_error_t macro_visited_lookup_or_add(
+    struct cdd_ext_macro_table_t *tbl, const char *canon_path, int do_insert,
+    int *out_seen) {
+  unsigned long h = 2166136261UL;
+  const unsigned char *p = (const unsigned char *)canon_path;
+  size_t mask;
+  size_t idx;
+#ifdef CDD_BUILD_TESTS
+  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+    return CDD_C_ERROR_UNKNOWN;
+#endif
+
+  *out_seen = 0;
+  while (*p != '\0') {
+    h ^= (unsigned long)(*p++);
+    h *= 16777619UL;
+  }
+  if (tbl->visited_cap > 0) {
+    mask = tbl->visited_cap - 1;
+    idx = (size_t)h & mask;
+    while (tbl->visited_slots[idx] != NULL) {
+      if (strcmp(tbl->visited_slots[idx], canon_path) == 0) {
+        *out_seen = 1;
+        return CDD_C_SUCCESS;
+      }
+      idx = (idx + 1) & mask;
+    }
+  }
+  if (!do_insert)
+    return CDD_C_SUCCESS;
+
+  if ((tbl->num_visited + 1) * 2 > tbl->visited_cap) {
+    size_t ncap = (tbl->visited_cap == 0) ? 32u : (tbl->visited_cap * 2u);
+    char **nslots = (char **)C_CDD_CALLOC(ncap, sizeof(char *));
+    size_t oi;
+    if (!nslots)
+      return CDD_C_ERROR_MEMORY;
+    for (oi = 0; oi < tbl->visited_cap; oi++) {
+      if (tbl->visited_slots[oi] != NULL) {
+        unsigned long oh = 2166136261UL;
+        const unsigned char *op = (const unsigned char *)tbl->visited_slots[oi];
+        size_t nidx;
+        while (*op != '\0') {
+          oh ^= (unsigned long)(*op++);
+          oh *= 16777619UL;
+        }
+        nidx = (size_t)oh & (ncap - 1);
+        while (nslots[nidx] != NULL)
+          nidx = (nidx + 1) & (ncap - 1);
+        nslots[nidx] = tbl->visited_slots[oi];
+      }
+    }
+    C_CDD_FREE(tbl->visited_slots);
+    tbl->visited_slots = nslots;
+    tbl->visited_cap = ncap;
+  }
+
+  {
+    size_t slen = strlen(canon_path);
+    char *copy_s = (char *)C_CDD_MALLOC(slen + 1);
+    if (!copy_s)
+      return CDD_C_ERROR_MEMORY;
+    memcpy(copy_s, canon_path, slen + 1);
+    mask = tbl->visited_cap - 1;
+    idx = (size_t)h & mask;
+    while (tbl->visited_slots[idx] != NULL)
+      idx = (idx + 1) & mask;
+    tbl->visited_slots[idx] = copy_s;
+    tbl->num_visited++;
+  }
+  return CDD_C_SUCCESS;
+}
 
 /**
  * @brief Expands all function calls matching `macro_name` into `snippet`
@@ -184,8 +290,8 @@ expand_macro_calls_named(cdd_cst_tree_t *tree, const char *macro_name,
           rc, cdd_c_keep_err(rc_free, cdd_c_keep_err(rc_f1, rc_f2)));
     }
 
-    rc_free = (cdd_c_error_t)((int)rc_free | (int)cdd_cst_node_free(call_node));
-    rc_free = (cdd_c_error_t)((int)rc_free | (int)cdd_cst_builder_free(&bld));
+    rc_free = CDD_C_FIRST_ERR(rc_free, cdd_cst_node_free(call_node));
+    rc_free = CDD_C_FIRST_ERR(rc_free, cdd_cst_builder_free(&bld));
   }
 
   C_CDD_FREE(calls.nodes);
@@ -606,23 +712,95 @@ macro_body_has_ext_ref(const struct cdd_ext_macro_def_t *def,
 }
 
 /**
- * @brief Records or updates an active `#define` symbol name and integer value
- * in `tbl->syms`.
+ * @brief Checks whether text `expr` references any target architecture, OS, or
+ * compiler predefined macro, or any symbol in `tbl->syms` already marked
+ * `is_arch_conditional`.
  *
- * @param[in,out] tbl Macro table owning `syms`.
- * @param[in] name Null-terminated macro identifier.
- * @param[in] body Null-terminated macro body string.
- * @return CDD_C_SUCCESS.
+ * @param[in] tbl Macro table owning `syms`.
+ * @param[in] expr Null-terminated preprocessor condition or macro body text.
+ * @param[out] out_is_arch Receives 1 if arch/OS/compiler-conditional, 0 else.
+ * @return CDD_C_SUCCESS or error code on fault injection.
  */
-static cdd_c_error_t macro_record_pp_sym(struct cdd_ext_macro_table_t *tbl,
-                                         const char *name, const char *body) {
-  size_t i;
-  long val = 1;
-  const char *p = body;
+static cdd_c_error_t
+macro_expr_is_arch_cond(const struct cdd_ext_macro_table_t *tbl,
+                        const char *expr, int *out_is_arch) {
+  static const char *const k_arch_pp[] = {
+      "__x86_64__", "__x86_64",    "__amd64__",   "__amd64",
+      "i386",       "__i386",      "__i386__",    "__aarch64__",
+      "__arm__",    "__thumb__",   "__powerpc__", "__powerpc64__",
+      "__ppc__",    "__riscv",     "__mips__",    "__sparc__",
+      "__s390x__",  "_M_X64",      "_M_AMD64",    "_M_IX86",
+      "_M_I86",     "_M_ARM",      "_M_ARM64",    "_WIN32",
+      "_WIN64",     "__linux__",   "__APPLE__",   "__FreeBSD__",
+      "__NetBSD__", "__OpenBSD__", "__GLIBC__",   "__GNUC__",
+      "__clang__",  "_MSC_VER",    "__WATCOMC__", "__EMSCRIPTEN__",
+      "__CYGWIN__", "__MINGW32__", "__MINGW64__"};
+  size_t r = 0;
 #ifdef CDD_BUILD_TESTS
   if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
     return CDD_C_ERROR_UNKNOWN;
 #endif
+  *out_is_arch = 0;
+  while (expr[r] != '\0') {
+    if (MACRO_IS_ALPHA(expr[r])) {
+      size_t s = r;
+      size_t len;
+      size_t k;
+      while (MACRO_IS_ALNUM(expr[r]))
+        r++;
+      len = r - s;
+      for (k = 0; k < sizeof(k_arch_pp) / sizeof(k_arch_pp[0]); k++) {
+        if (strlen(k_arch_pp[k]) == len &&
+            memcmp(expr + s, k_arch_pp[k], len) == 0) {
+          *out_is_arch = 1;
+          return CDD_C_SUCCESS;
+        }
+      }
+      for (k = 0; k < tbl->num_syms; k++) {
+        if (tbl->syms[k].is_arch_conditional &&
+            strlen(tbl->syms[k].name) == len &&
+            memcmp(expr + s, tbl->syms[k].name, len) == 0) {
+          *out_is_arch = 1;
+          return CDD_C_SUCCESS;
+        }
+      }
+      continue;
+    }
+    r++;
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Records or updates a `#define` symbol name, integer value, active
+ * definition state, and architecture-conditional provenance in `tbl->syms`.
+ *
+ * @param[in,out] tbl Macro table owning `syms`.
+ * @param[in] name Null-terminated macro identifier.
+ * @param[in] body Null-terminated macro body string.
+ * @param[in] is_defined Non-zero if directive is in an active `#if` branch.
+ * @param[in] in_arch_cond Non-zero if directive is inside an arch `#if` frame.
+ * @return CDD_C_SUCCESS or error code.
+ */
+static cdd_c_error_t macro_record_pp_sym(struct cdd_ext_macro_table_t *tbl,
+                                         const char *name, const char *body,
+                                         int is_defined, int in_arch_cond) {
+  size_t i;
+  long val = 1;
+  const char *p = body;
+  int body_arch = 0;
+  int eff_arch;
+  cdd_c_error_t rc;
+#ifdef CDD_BUILD_TESTS
+  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+    return CDD_C_ERROR_UNKNOWN;
+#endif
+  if (!in_arch_cond && body[0] != '\0') {
+    rc = macro_expr_is_arch_cond(tbl, body, &body_arch);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+  }
+  eff_arch = (in_arch_cond || body_arch) ? 1 : 0;
   while (*p == ' ' || *p == '\t' || *p == '(')
     p++;
   if (*p == '-' || *p == '+' || MACRO_IS_DIGIT(*p)) {
@@ -630,7 +808,12 @@ static cdd_c_error_t macro_record_pp_sym(struct cdd_ext_macro_table_t *tbl,
   }
   for (i = 0; i < tbl->num_syms; i++) {
     if (strcmp(tbl->syms[i].name, name) == 0) {
-      tbl->syms[i].val = val;
+      if (is_defined) {
+        tbl->syms[i].val = val;
+        tbl->syms[i].is_defined = 1;
+      }
+      if (eff_arch)
+        tbl->syms[i].is_arch_conditional = 1;
       return CDD_C_SUCCESS;
     }
   }
@@ -638,6 +821,8 @@ static cdd_c_error_t macro_record_pp_sym(struct cdd_ext_macro_table_t *tbl,
     CDD_SNPRINTF(tbl->syms[tbl->num_syms].name,
                  sizeof(tbl->syms[tbl->num_syms].name), "%s", name);
     tbl->syms[tbl->num_syms].val = val;
+    tbl->syms[tbl->num_syms].is_defined = is_defined ? 1 : 0;
+    tbl->syms[tbl->num_syms].is_arch_conditional = eff_arch;
     tbl->num_syms++;
   }
   return CDD_C_SUCCESS;
@@ -719,7 +904,7 @@ macro_lookup_pp_ident(const struct cdd_ext_macro_table_t *tbl,
   *out_val = 0;
 
   for (i = 0; i < tbl->num_syms; i++) {
-    if (strlen(tbl->syms[i].name) == len &&
+    if (tbl->syms[i].is_defined && strlen(tbl->syms[i].name) == len &&
         memcmp(tbl->syms[i].name, id, len) == 0) {
       *out_defined = 1;
       *out_val = tbl->syms[i].val;
@@ -772,6 +957,11 @@ macro_lookup_pp_ident(const struct cdd_ext_macro_table_t *tbl,
   if (bidx == 10) {
     *out_defined = 1;
     *out_val = 1;
+    return CDD_C_SUCCESS;
+  }
+  if (config->target_profile == CDD_TARGET_PROFILE_ISO_C11) {
+    *out_defined = 1;
+    *out_val = 201112L;
     return CDD_C_SUCCESS;
   }
   if (config->target_c99 ||
@@ -1062,17 +1252,21 @@ static cdd_c_error_t macro_pp_eval_prec(const char **io_p,
  *
  * @param[in,out] pp Conditional stack state.
  * @param[in] cond Evaluated branch condition (`1` or `0`).
+ * @param[in] is_arch Non-zero if directive condition tests target arch/OS/cc.
  * @return CDD_C_SUCCESS.
  */
-static cdd_c_error_t macro_push_pp_frame(struct cdd_pp_state_t *pp, int cond) {
+static cdd_c_error_t macro_push_pp_frame(struct cdd_pp_state_t *pp, int cond,
+                                         int is_arch) {
 #ifdef CDD_BUILD_TESTS
   if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
     return CDD_C_ERROR_UNKNOWN;
 #endif
   if (pp->depth < CDD_MAX_PP_DEPTH) {
+    int par_arch = (pp->depth > 0) ? pp->stack[pp->depth - 1].is_arch_cond : 0;
     pp->stack[pp->depth].parent_active = pp->active;
     pp->stack[pp->depth].cur_active = (pp->active && cond) ? 1 : 0;
     pp->stack[pp->depth].matched_any = cond ? 1 : 0;
+    pp->stack[pp->depth].is_arch_cond = (par_arch || is_arch) ? 1 : 0;
     pp->active = pp->stack[pp->depth].cur_active;
     pp->depth++;
   }
@@ -1115,7 +1309,11 @@ macro_pp_update_directive(const char *line, struct cdd_ext_macro_table_t *tbl,
     const char *id = p;
     size_t ilen;
     int is_def = 0;
+    int is_arch = 0;
     long dv = 0;
+    rc = macro_expr_is_arch_cond(tbl, p, &is_arch);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
     while (MACRO_IS_ALNUM(*p))
       p++;
     ilen = (size_t)(p - id);
@@ -1124,24 +1322,34 @@ macro_pp_update_directive(const char *line, struct cdd_ext_macro_table_t *tbl,
       if (rc != CDD_C_SUCCESS)
         return rc;
     }
-    return macro_push_pp_frame(pp, (kw_len == 6) ? (!is_def) : is_def);
+    return macro_push_pp_frame(pp, (kw_len == 6) ? (!is_def) : is_def, is_arch);
   }
 
   if (kw_len == 2 && memcmp(kw, "if", 2) == 0) {
     long v = 0;
     int cond = 0;
+    int is_arch = 0;
+    rc = macro_expr_is_arch_cond(tbl, p, &is_arch);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
     if (pp->active) {
       rc = macro_pp_eval_prec(&p, tbl, config, 1, &v);
       if (rc != CDD_C_SUCCESS)
         return rc;
       cond = (v != 0);
     }
-    return macro_push_pp_frame(pp, cond);
+    return macro_push_pp_frame(pp, cond, is_arch);
   }
 
   if (kw_len == 4 && memcmp(kw, "elif", 4) == 0) {
     if (pp->depth > 0) {
       struct cdd_pp_frame_t *fr = &pp->stack[pp->depth - 1];
+      int is_arch = 0;
+      rc = macro_expr_is_arch_cond(tbl, p, &is_arch);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      if (is_arch)
+        fr->is_arch_cond = 1;
       if (fr->matched_any || !fr->parent_active) {
         fr->cur_active = 0;
       } else {
@@ -1199,6 +1407,7 @@ macro_pp_update_directive(const char *line, struct cdd_ext_macro_table_t *tbl,
  * @param[in] raw Raw `#define` text.
  * @param[in] raw_len Length of `raw`.
  * @param[in] index_active Non-zero if directive lies in an active `#if` branch.
+ * @param[in] in_arch_cond Non-zero if directive lies in an arch `#if` frame.
  * @param[in] def_tok_idx Minimum TU token index at which this `#define` is in
  * scope (`0` for pre-included headers).
  * @param[in,out] tbl Extension macro table to populate.
@@ -1206,7 +1415,8 @@ macro_pp_update_directive(const char *line, struct cdd_ext_macro_table_t *tbl,
  */
 static cdd_c_error_t macro_parse_and_index_define(
     cdd_cst_tree_t *tree, cdd_token_t *tok, const uint8_t *raw, size_t raw_len,
-    int index_active, size_t def_tok_idx, struct cdd_ext_macro_table_t *tbl) {
+    int index_active, int in_arch_cond, size_t def_tok_idx,
+    struct cdd_ext_macro_table_t *tbl) {
   char line[1536];
   size_t p = 0;
   size_t name_s;
@@ -1369,21 +1579,26 @@ static cdd_c_error_t macro_parse_and_index_define(
     }
   }
 
-  /* Rewrite standalone 0-arg empty-asm barrier `#define M() [({] asm ...` in
-     transformed headers so MSVC / OpenWatcom never see GCC extended asm. */
-  if (tok && cand.is_func && cand.num_params == 0 && !cand.is_variadic &&
+  /* Rewrite standalone 0-arg or object-like empty-asm barrier
+     `#define M[()] [({] asm ... "" : : : "memory"` in transformed headers so
+     MSVC / OpenWatcom never see GCC extended asm. */
+  if (tok && (!cand.is_func || (cand.num_params == 0 && !cand.is_variadic)) &&
       (strstr(cand.body, "__asm") != NULL ||
        strstr(cand.body, "asm ") != NULL ||
        strstr(cand.body, "asm(") != NULL) &&
       strstr(cand.body, "\"\"") != NULL &&
-      strstr(cand.body, "\"memory\"") != NULL) {
+      strstr(cand.body, "\"memory\"") != NULL &&
+      (cand.is_func || strcmp(cand.name, "barrier") == 0 ||
+       strstr(cand.name, "BARRIER") != NULL ||
+       strstr(cand.name, "_barrier") != NULL)) {
     char bar_def[512];
     const char *pooled_b = NULL;
+    const char *parens = cand.is_func ? "()" : "";
     CDD_SNPRINTF(bar_def, sizeof(bar_def),
                  "#undef %s\n#if defined(_MSC_VER) && !defined(__clang__)\n"
-                 "#define %s() _ReadWriteBarrier()\n#else\n"
-                 "#define %s() ((void)0)\n#endif",
-                 cand.name, cand.name, cand.name);
+                 "#define %s%s _ReadWriteBarrier()\n#else\n"
+                 "#define %s%s ((void)0)\n#endif",
+                 cand.name, cand.name, parens, cand.name, parens);
     rc = cdd_pool_string_safe(tree, bar_def, &pooled_b);
     if (rc != CDD_C_SUCCESS)
       return rc;
@@ -1393,10 +1608,16 @@ static cdd_c_error_t macro_parse_and_index_define(
       return rc;
   }
 
-  if (!index_active)
+  if (!index_active) {
+    if (in_arch_cond) {
+      rc = macro_record_pp_sym(tbl, cand.name, cand.body, 0, 1);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+    }
     return CDD_C_SUCCESS;
+  }
 
-  rc = macro_record_pp_sym(tbl, cand.name, cand.body);
+  rc = macro_record_pp_sym(tbl, cand.name, cand.body, 1, in_arch_cond);
   if (rc != CDD_C_SUCCESS)
     return rc;
 
@@ -1404,9 +1625,20 @@ static cdd_c_error_t macro_parse_and_index_define(
   if (strncmp(cand.name, "CDD_BI_", 7) == 0)
     return CDD_C_SUCCESS;
 
+  {
+    size_t si;
+    for (si = 0; si < tbl->num_syms; si++) {
+      if (strcmp(tbl->syms[si].name, cand.name) == 0) {
+        cand.is_arch_conditional = tbl->syms[si].is_arch_conditional;
+        break;
+      }
+    }
+  }
+
   rc = macro_check_is_extension_body(&cand, &is_ext);
   if (rc != CDD_C_SUCCESS)
     return rc;
+  cand.direct_has_gnu_ext = is_ext;
   cand.has_gnu_ext = is_ext;
   if (!is_ext) {
     rc = macro_body_has_ext_ref(&cand, &has_ref);
@@ -1615,7 +1847,7 @@ macro_scan_included_headers(const char *src_text, const char *cur_dir,
   if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
     return CDD_C_ERROR_UNKNOWN;
 #endif
-  if (depth > 3) {
+  if (depth > 8) {
     return CDD_C_SUCCESS;
   }
 
@@ -1654,10 +1886,12 @@ macro_scan_included_headers(const char *src_text, const char *cur_dir,
         q++;
       if (depth > 0 && strncmp(q, "define", 6) == 0 &&
           (q[6] == ' ' || q[6] == '\t')) {
-        if (pp.active) {
+        int in_arch =
+            (pp.depth > 0 && pp.stack[pp.depth - 1].is_arch_cond) ? 1 : 0;
+        if (pp.active || in_arch) {
           rc = macro_parse_and_index_define(NULL, NULL, (const uint8_t *)p,
-                                            (size_t)(le - p), 1, inc_tok_idx,
-                                            tbl);
+                                            (size_t)(le - p), pp.active,
+                                            in_arch, inc_tok_idx, tbl);
           if (rc != CDD_C_SUCCESS)
             return rc;
         }
@@ -1685,21 +1919,26 @@ macro_scan_included_headers(const char *src_text, const char *cur_dir,
               const char *dir_p = (use_cur && di == 0)
                                       ? cur_dir
                                       : config->include_dirs[di - use_cur];
+              char *raw_full = NULL;
               char *full = NULL;
               char *hbuf = NULL;
               size_t hsz = 0;
-              size_t vi;
               int seen = 0;
-              rc = fs_path_join(dir_p, rel, &full);
+              rc = fs_path_join(dir_p, rel, &raw_full);
               if (rc != CDD_C_SUCCESS)
                 return rc;
-              for (vi = 0; vi < tbl->num_visited; vi++) {
-                if (strcmp(tbl->visited[vi], full) == 0) {
-                  seen = 1;
-                  break;
-                }
+              rc = fs_path_normalize(raw_full, &full);
+              if (rc != CDD_C_SUCCESS) {
+                C_CDD_FREE(raw_full);
+                return rc;
               }
-              if (!seen && tbl->num_visited < CDD_MAX_MACRO_HEADERS) {
+              C_CDD_FREE(raw_full);
+              rc = macro_visited_lookup_or_add(tbl, full, 0, &seen);
+              if (rc != CDD_C_SUCCESS) {
+                C_CDD_FREE(full);
+                return rc;
+              }
+              if (!seen) {
                 FILE *hf = NULL;
 #if defined(_MSC_VER)
                 if (fopen_s(&hf, full, "rb") != 0)
@@ -1721,8 +1960,13 @@ macro_scan_included_headers(const char *src_text, const char *cur_dir,
                     C_CDD_FREE(full);
                     return rc;
                   }
-                  CDD_SNPRINTF(tbl->visited[tbl->num_visited++],
-                               sizeof(tbl->visited[0]), "%s", full);
+                  rc = macro_visited_lookup_or_add(tbl, full, 1, &seen);
+                  if (rc != CDD_C_SUCCESS) {
+                    C_CDD_FREE(sub_dir);
+                    C_CDD_FREE(hbuf);
+                    C_CDD_FREE(full);
+                    return rc;
+                  }
                   rc = macro_scan_included_headers(hbuf, sub_dir, config,
                                                    depth + 1, inc_tok_idx, tbl);
                   if (rc != CDD_C_SUCCESS) {
@@ -2010,12 +2254,61 @@ macro_propagate_and_filter_ext(struct cdd_ext_macro_table_t *tbl) {
   if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
     return CDD_C_ERROR_UNKNOWN;
 #endif
+  /* Pass A: propagate `is_arch_conditional` transitively across `tbl->defs` */
   while (changed) {
     changed = 0;
     for (i = 0; i < tbl->count; i++) {
       const char *b;
       size_t r = 0;
-      if (tbl->defs[i].has_gnu_ext)
+      if (tbl->defs[i].is_arch_conditional)
+        continue;
+      b = tbl->defs[i].body;
+      while (b[r] != '\0') {
+        size_t is;
+        size_t j;
+        rc = macro_next_ident_start(b, &r);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        if (!MACRO_IS_ALPHA(b[r]))
+          continue;
+        is = r;
+        while (MACRO_IS_ALNUM(b[r]))
+          r++;
+        for (j = 0; j < tbl->count; j++) {
+          const struct cdd_ext_macro_def_t *sub = &tbl->defs[j];
+          size_t nl;
+          if (j == i || !sub->is_arch_conditional || sub->is_cast_prefix)
+            continue;
+          nl = strlen(sub->name);
+          if ((r - is) != nl || memcmp(b + is, sub->name, nl) != 0)
+            continue;
+          if (sub->is_func) {
+            const char *pp = b + r;
+            rc = macro_skip_ws(&pp);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+            if (*pp != '(')
+              continue;
+          }
+          tbl->defs[i].is_arch_conditional = 1;
+          changed = 1;
+          break;
+        }
+        if (tbl->defs[i].is_arch_conditional)
+          break;
+      }
+    }
+  }
+
+  /* Pass B: propagate `has_gnu_ext` transitively, EXCEPT never inline-expand an
+     outer `is_arch_conditional` macro that has `direct_has_gnu_ext == 0` */
+  changed = 1;
+  while (changed) {
+    changed = 0;
+    for (i = 0; i < tbl->count; i++) {
+      const char *b;
+      size_t r = 0;
+      if (tbl->defs[i].has_gnu_ext || tbl->defs[i].is_arch_conditional)
         continue;
       b = tbl->defs[i].body;
       while (b[r] != '\0') {
@@ -2767,8 +3060,7 @@ C_CDD_EXPORT cdd_c_error_t cdd_transform_macros(
           "#include <config.h>\n#include <autoconf.h>\n", NULL, config, 0, 0,
           tbl);
       if (rc != CDD_C_SUCCESS) {
-        C_CDD_FREE(tbl);
-        return rc;
+        return cdd_c_keep_err(rc, macro_free_table(tbl));
       }
     }
     if (tree->parent_preproc_ctx != NULL) {
@@ -2776,8 +3068,7 @@ C_CDD_EXPORT cdd_c_error_t cdd_transform_macros(
                                        tree->parent_preproc_dir, config, 1, 0,
                                        tbl);
       if (rc != CDD_C_SUCCESS) {
-        C_CDD_FREE(tbl);
-        return rc;
+        return cdd_c_keep_err(rc, macro_free_table(tbl));
       }
     }
 
@@ -2790,27 +3081,25 @@ C_CDD_EXPORT cdd_c_error_t cdd_transform_macros(
           rc = macro_splice_directive(tk->start, tk->length, inc_line,
                                       sizeof(inc_line));
           if (rc != CDD_C_SUCCESS) {
-            C_CDD_FREE(tbl);
-            return rc;
+            return cdd_c_keep_err(rc, macro_free_table(tbl));
           }
           rc = macro_scan_included_headers(inc_line, tree->source_dir, config,
                                            0, i, tbl);
           if (rc != CDD_C_SUCCESS) {
-            C_CDD_FREE(tbl);
-            return rc;
+            return cdd_c_keep_err(rc, macro_free_table(tbl));
           }
         }
         rc = macro_lower_include_next(tree, tk, config);
         if (rc != CDD_C_SUCCESS) {
-          C_CDD_FREE(tbl);
-          return rc;
+          return cdd_c_keep_err(rc, macro_free_table(tbl));
         }
       } else if (tk->kind == CDD_TOKEN_PREPROC_DEFINE) {
+        int in_arch =
+            (pp.depth > 0 && pp.stack[pp.depth - 1].is_arch_cond) ? 1 : 0;
         rc = macro_parse_and_index_define(tree, tk, tk->start, tk->length,
-                                          pp.active, i, tbl);
+                                          pp.active, in_arch, i, tbl);
         if (rc != CDD_C_SUCCESS) {
-          C_CDD_FREE(tbl);
-          return rc;
+          return cdd_c_keep_err(rc, macro_free_table(tbl));
         }
       } else if ((tk->kind >= CDD_TOKEN_PREPROC_IFDEF &&
                   tk->kind <= CDD_TOKEN_PREPROC_ENDIF) ||
@@ -2819,13 +3108,11 @@ C_CDD_EXPORT cdd_c_error_t cdd_transform_macros(
         rc =
             macro_splice_directive(tk->start, tk->length, dline, sizeof(dline));
         if (rc != CDD_C_SUCCESS) {
-          C_CDD_FREE(tbl);
-          return rc;
+          return cdd_c_keep_err(rc, macro_free_table(tbl));
         }
         rc = macro_pp_update_directive(dline, tbl, config, &pp, i);
         if (rc != CDD_C_SUCCESS) {
-          C_CDD_FREE(tbl);
-          return rc;
+          return cdd_c_keep_err(rc, macro_free_table(tbl));
         }
       }
     }
@@ -2833,21 +3120,17 @@ C_CDD_EXPORT cdd_c_error_t cdd_transform_macros(
     /* 2. Propagate `has_gnu_ext` transitively, resolve nested bodies, expand */
     rc = macro_propagate_and_filter_ext(tbl);
     if (rc != CDD_C_SUCCESS) {
-      C_CDD_FREE(tbl);
-      return rc;
+      return cdd_c_keep_err(rc, macro_free_table(tbl));
     }
     rc = macro_resolve_nested_table(tbl);
     if (rc != CDD_C_SUCCESS) {
-      C_CDD_FREE(tbl);
-      return rc;
+      return cdd_c_keep_err(rc, macro_free_table(tbl));
     }
     rc = macro_expand_indexed_sites(tree, tbl);
     if (rc != CDD_C_SUCCESS) {
-      C_CDD_FREE(tbl);
-      return rc;
+      return cdd_c_keep_err(rc, macro_free_table(tbl));
     }
-    C_CDD_FREE(tbl);
-    return CDD_C_SUCCESS;
+    return macro_free_table(tbl);
   }
 
   rc = expand_macro_calls_named(tree, "FOO", CDD_CST_EXPRESSION, "\"hello\"");

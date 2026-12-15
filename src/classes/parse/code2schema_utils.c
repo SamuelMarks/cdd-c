@@ -212,9 +212,8 @@ cdd_c_error_t copy_string_array_code2schema(char ***dst, size_t *dst_count,
       {
         cdd_c_error_t rc_c2s = c_cdd_strdup(src[i], &out[i]);
         if (rc_c2s != CDD_C_SUCCESS) {
-          return (cdd_c_error_t)((int)rc_c2s |
-                                 (int)free_string_array_code2schema(out,
-                                                                    src_count));
+          return cdd_c_keep_err(rc_c2s,
+                                free_string_array_code2schema(out, src_count));
         }
       }
     }

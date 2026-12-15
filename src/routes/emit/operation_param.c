@@ -246,6 +246,8 @@ cdd_c_error_t set_querystring_schema_from_type_map(
   if (type_map->ref_name) {
     param->schema_set = 1;
     param->schema.is_array = (type_map->kind == OA_TYPE_ARRAY);
+    C_CDD_FREE(param->schema.ref_name);
+    param->schema.ref_name = NULL;
     rc = c_cdd_strdup(type_map->ref_name, &param->schema.ref_name);
     if (rc != CDD_C_SUCCESS)
       return rc;
@@ -253,20 +255,31 @@ cdd_c_error_t set_querystring_schema_from_type_map(
   }
   if (type_map->kind == OA_TYPE_ARRAY) {
     param->is_array = 1;
+    C_CDD_FREE(param->type);
+    param->type = NULL;
     rc = c_cdd_strdup("array", &param->type);
     if (rc != CDD_C_SUCCESS)
       return rc;
     if (type_map->oa_type) {
+      C_CDD_FREE(param->items_type);
+      param->items_type = NULL;
       rc = c_cdd_strdup(type_map->oa_type, &param->items_type);
       if (rc != CDD_C_SUCCESS)
-        return rc;
+        goto cleanup;
     }
     return CDD_C_SUCCESS;
   }
+  C_CDD_FREE(param->type);
+  param->type = NULL;
   if (type_map->oa_type) {
     return c_cdd_strdup(type_map->oa_type, &param->type);
   }
   return c_cdd_strdup("string", &param->type);
+
+cleanup:
+  C_CDD_FREE(param->type);
+  param->type = NULL;
+  return rc;
 }
 
 /**
@@ -309,6 +322,7 @@ cdd_c_error_t apply_format_to_schema_ref(struct OpenAPI_SchemaRef *schema,
                                          int *out_applied) {
   const char *fmt;
   int is_prim = 0;
+  int alloc_inline_type = 0;
   cdd_c_error_t rc;
 
   if (out_applied)
@@ -331,31 +345,36 @@ cdd_c_error_t apply_format_to_schema_ref(struct OpenAPI_SchemaRef *schema,
       rc = c_cdd_strdup(map->oa_type, &schema->inline_type);
       if (rc != CDD_C_SUCCESS)
         return rc;
+      alloc_inline_type = 1;
     }
-    if (schema->items_format) {
-      C_CDD_FREE(schema->items_format);
-      schema->items_format = NULL;
-    }
+    C_CDD_FREE(schema->items_format);
+    schema->items_format = NULL;
     rc = c_cdd_strdup(fmt, &schema->items_format);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
   } else {
     if (!schema->inline_type) {
       rc = c_cdd_strdup(map->oa_type, &schema->inline_type);
       if (rc != CDD_C_SUCCESS)
         return rc;
+      alloc_inline_type = 1;
     }
-    if (schema->format) {
-      C_CDD_FREE(schema->format);
-      schema->format = NULL;
-    }
+    C_CDD_FREE(schema->format);
+    schema->format = NULL;
     rc = c_cdd_strdup(fmt, &schema->format);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
   }
   if (out_applied)
     *out_applied = 1;
   return CDD_C_SUCCESS;
+
+cleanup:
+  if (alloc_inline_type) {
+    C_CDD_FREE(schema->inline_type);
+    schema->inline_type = NULL;
+  }
+  return rc;
 }
 
 /* --- Type Analysis --- */

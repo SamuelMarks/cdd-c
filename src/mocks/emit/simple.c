@@ -13,24 +13,31 @@
 
 /**
  * @brief Releases memory owned by a Haz instance.
+ *
+ * @param[in,out] haz Pointer to Haz instance to free.
+ * @return `CDD_C_SUCCESS` on success, or `CDD_C_ERROR_INVALID_ARGUMENT`.
  */
 cdd_c_error_t Haz_cleanup(struct Haz *haz) {
   if (!haz)
     return CDD_C_ERROR_INVALID_ARGUMENT;
+  free(haz->bzr);
   free(haz);
   return CDD_C_SUCCESS;
 }
 
 /**
  * @brief Releases memory owned by a Foo instance.
+ *
+ * @param[in,out] foo Pointer to Foo instance to free.
+ * @return `CDD_C_SUCCESS` on success, or error code from nested cleanup.
  */
 cdd_c_error_t Foo_cleanup(struct Foo *foo) {
-  cdd_c_error_t rc;
-  if (foo == NULL)
+  struct Haz *haz;
+  if (foo == NULL) {
     return CDD_C_SUCCESS;
-  rc = Haz_cleanup(foo->haz);
-  if (rc != CDD_C_SUCCESS)
-    return rc;
+  }
+  haz = foo->haz;
+  free(foo->bar);
   free(foo);
-  return CDD_C_SUCCESS;
+  return Haz_cleanup(haz);
 }

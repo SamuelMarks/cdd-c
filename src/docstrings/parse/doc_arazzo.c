@@ -323,22 +323,28 @@ static cdd_c_error_t parse_arazzo_param_line(const char *line, const char *end,
  */
 static cdd_c_error_t ensure_current_step(struct DocMetadata *out,
                                          struct DocArazzoStep **out_step) {
+  struct DocArazzoStep *next_arr = NULL;
+  cdd_c_error_t rc = CDD_C_SUCCESS;
+
   if (out->n_arazzo_steps == 0) {
-    cdd_c_error_t rc;
-    struct DocArazzoStep *next_arr =
+    next_arr =
         (struct DocArazzoStep *)C_CDD_CALLOC(1, sizeof(struct DocArazzoStep));
     if (!next_arr) {
       return CDD_C_ERROR_MEMORY;
     }
-    out->arazzo_steps = next_arr;
-    rc = c_cdd_strdup("step_1", &out->arazzo_steps[0].step_id);
+    rc = c_cdd_strdup("step_1", &next_arr[0].step_id);
     if (rc != CDD_C_SUCCESS) {
-      return rc;
+      goto cleanup;
     }
+    out->arazzo_steps = next_arr;
     out->n_arazzo_steps = 1;
   }
   *out_step = &out->arazzo_steps[out->n_arazzo_steps - 1];
   return CDD_C_SUCCESS;
+
+cleanup:
+  C_CDD_FREE(next_arr);
+  return rc;
 }
 
 /**

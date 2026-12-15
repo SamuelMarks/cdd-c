@@ -95,6 +95,8 @@ cdd_c_error_t cmake_modifier_init(struct CMakeModifier *mod,
  */
 cdd_c_error_t cmake_modifier_add_compile_opt(struct CMakeModifier *mod,
                                              const char *opt) {
+  char **new_opts;
+  cdd_c_error_t rc_cm;
   if (!mod || !opt)
     return CDD_C_ERROR_INVALID_ARGUMENT;
 
@@ -102,26 +104,24 @@ cdd_c_error_t cmake_modifier_add_compile_opt(struct CMakeModifier *mod,
   {
     extern C_CDD_EXPORT int g_cdd_fail_alloc;
     if (g_cdd_fail_alloc && --g_cdd_fail_alloc == 0)
-      mod->compile_opts = NULL;
+      new_opts = NULL;
     else
-      mod->compile_opts = (char **)C_CDD_REALLOC(
+      new_opts = (char **)C_CDD_REALLOC(
           mod->compile_opts, (mod->compile_opts_n + 1) * sizeof(char *));
   }
 #else
-  mod->compile_opts = (char **)C_CDD_REALLOC(
-      mod->compile_opts, (mod->compile_opts_n + 1) * sizeof(char *));
+  new_opts = (char **)C_CDD_REALLOC(mod->compile_opts,
+                                    (mod->compile_opts_n + 1) * sizeof(char *));
 #endif
-  if (!mod->compile_opts) {
+  if (!new_opts) {
     C_CDD_LOG_DEBUG("ENOMEM: OOM\n");
     return CDD_C_ERROR_MEMORY;
   }
+  mod->compile_opts = new_opts;
 
-  {
-    cdd_c_error_t rc_cm =
-        my_strdup(opt, &mod->compile_opts[mod->compile_opts_n]);
-    if (rc_cm != CDD_C_SUCCESS)
-      return rc_cm;
-  }
+  rc_cm = my_strdup(opt, &mod->compile_opts[mod->compile_opts_n]);
+  if (rc_cm != CDD_C_SUCCESS)
+    return rc_cm;
 
   mod->compile_opts_n++;
   return CDD_C_SUCCESS;
@@ -136,6 +136,8 @@ cdd_c_error_t cmake_modifier_add_compile_opt(struct CMakeModifier *mod,
  */
 cdd_c_error_t cmake_modifier_add_link_lib(struct CMakeModifier *mod,
                                           const char *lib) {
+  char **new_libs;
+  cdd_c_error_t rc_cm;
   if (!mod || !lib)
     return CDD_C_ERROR_INVALID_ARGUMENT;
 
@@ -143,25 +145,24 @@ cdd_c_error_t cmake_modifier_add_link_lib(struct CMakeModifier *mod,
   {
     extern C_CDD_EXPORT int g_cdd_fail_alloc;
     if (g_cdd_fail_alloc && --g_cdd_fail_alloc == 0)
-      mod->link_libs = NULL;
+      new_libs = NULL;
     else
-      mod->link_libs = (char **)C_CDD_REALLOC(
-          mod->link_libs, (mod->link_libs_n + 1) * sizeof(char *));
+      new_libs = (char **)C_CDD_REALLOC(mod->link_libs, (mod->link_libs_n + 1) *
+                                                            sizeof(char *));
   }
 #else
-  mod->link_libs = (char **)C_CDD_REALLOC(
-      mod->link_libs, (mod->link_libs_n + 1) * sizeof(char *));
+  new_libs = (char **)C_CDD_REALLOC(mod->link_libs,
+                                    (mod->link_libs_n + 1) * sizeof(char *));
 #endif
-  if (!mod->link_libs) {
+  if (!new_libs) {
     C_CDD_LOG_DEBUG("ENOMEM: OOM\n");
     return CDD_C_ERROR_MEMORY;
   }
+  mod->link_libs = new_libs;
 
-  {
-    cdd_c_error_t rc_cm = my_strdup(lib, &mod->link_libs[mod->link_libs_n]);
-    if (rc_cm != CDD_C_SUCCESS)
-      return rc_cm;
-  }
+  rc_cm = my_strdup(lib, &mod->link_libs[mod->link_libs_n]);
+  if (rc_cm != CDD_C_SUCCESS)
+    return rc_cm;
 
   mod->link_libs_n++;
   return CDD_C_SUCCESS;

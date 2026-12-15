@@ -56,7 +56,6 @@ TEST test_src_mocks_simple_cleanup(void) {
   f1 = (struct Foo *)calloc(1, sizeof(*f1));
   ASSERT(f1 != NULL);
   ASSERT_EQ(CDD_C_ERROR_INVALID_ARGUMENT, Foo_cleanup(f1));
-  free(f1);
 
   f2 = (struct Foo *)calloc(1, sizeof(*f2));
   ASSERT(f2 != NULL);

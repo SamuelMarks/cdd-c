@@ -195,8 +195,7 @@ cdd_c_error_t parse_media_type_object(const JSON_Object *media_obj,
   cdd_c_error_t rc =
       parse_media_type_object_inner(media_obj, out, spec, resolve_refs);
   if (rc != CDD_C_SUCCESS) {
-    cdd_c_error_t rc_f = oa_media_type_item_free(out);
-    return (cdd_c_error_t)((int)rc | (int)rc_f);
+    return cdd_c_keep_err(rc, oa_media_type_item_free(out));
   }
   return CDD_C_SUCCESS;
 }
@@ -570,7 +569,7 @@ cdd_c_error_t parse_content_object(const JSON_Object *content,
 cleanup: {
   size_t j;
   for (j = 0; j < count; ++j) {
-    rc = (cdd_c_error_t)((int)rc | (int)oa_media_type_item_free(&(*out)[j]));
+    rc = CDD_C_FIRST_ERR(rc, oa_media_type_item_free(&(*out)[j]));
   }
   C_CDD_FREE(*out);
   *out = NULL;

@@ -1,5 +1,3 @@
-#include "cdd_test_helpers_export.h"
-CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
 /**
  * @file test_schema_codegen.h
  * @brief Unit tests for schema to code generation.
@@ -16,6 +14,7 @@ extern "C" {
 /* clang-format off */
 #include "classes/emit/schema.h"
 #include "c_cdd_export.h"
+#include "cdd_test_helpers_export.h"
 #include <greatest.h>
 #include "classes/emit/schema_codegen.h"
 #include "cdd_test_helpers/cdd_helpers.h"
@@ -24,6 +23,8 @@ extern "C" {
 #include "functions/parse/fs.h"
 
 /* clang-format on */
+
+CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
 
 /* Forward declare static functions from schema_codegen.c if we want unit-test
 

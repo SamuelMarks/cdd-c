@@ -10,7 +10,6 @@ extern "C" {
 #endif
 /* extern C_CDD_EXPORT int g_io_calls; (moved to global) */
 /* extern C_CDD_EXPORT int g_fail_io_after; (moved to global) */
-#include <c_cdd_export.h>
 /* extern C_CDD_EXPORT int g_cdd_strdup_fail; (moved to global) */
 
 /* clang-format off */

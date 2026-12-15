@@ -1,5 +1,3 @@
-#include "cdd_test_helpers_export.h"
-CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
 #ifndef TEST_UNIONS_H
 #define TEST_UNIONS_H
 
@@ -17,6 +15,7 @@ extern "C" {
 
 /* clang-format off */
 #include "c_cdd_export.h"
+#include "cdd_test_helpers_export.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,6 +25,8 @@ extern "C" {
 #include "cdd_test_helpers/cdd_helpers.h"
 #include "functions/emit/codegen.h"
 /* clang-format on */
+
+CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
 
 /* Moved extern declarations for C89 compliance */
 /** @brief Test definition g_io_calls. */

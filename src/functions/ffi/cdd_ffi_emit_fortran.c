@@ -2449,10 +2449,7 @@ NO_DISCARD cdd_c_error_t cdd_ffi_emit_fortran(
 
     cleanup_wrap_arg:
       C_CDD_FREE(arg_names);
-      {
-        cdd_c_error_t sf = fortran_scope_free(&arg_scope);
-        rc = (cdd_c_error_t)((int)rc | (int)sf);
-      }
+      rc = cdd_c_keep_err(rc, fortran_scope_free(&arg_scope));
       if (rc != CDD_C_SUCCESS)
         goto cleanup;
     }

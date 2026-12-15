@@ -1367,12 +1367,23 @@ static cdd_c_error_t extract_single_file_exports_impl(
                         name_tok->length) == 0) {
               /* Find CDD_CST_BASE_CLASS_LIST */
               size_t c_idx;
+              int found_base_list = 0;
               for (c_idx = 0; c_idx < s_node->num_children; c_idx++) {
                 if (s_node->children[c_idx].kind == CDD_CST_CHILD_NODE &&
                     s_node->children[c_idx].val.node->kind ==
                         CDD_CST_BASE_CLASS_LIST) {
                   cdd_cst_node_t *base_list = s_node->children[c_idx].val.node;
                   size_t b_idx;
+                  if (node->base_classes) {
+                    size_t prev_bi;
+                    for (prev_bi = 0; prev_bi < node->base_classes_count;
+                         prev_bi++) {
+                      C_CDD_FREE(node->base_classes[prev_bi].name);
+                      C_CDD_FREE(node->base_classes[prev_bi].access);
+                    }
+                    C_CDD_FREE(node->base_classes);
+                    node->base_classes = NULL;
+                  }
                   node->base_classes_count = 0;
                   for (b_idx = 0; b_idx < base_list->num_children; b_idx++) {
                     if (base_list->children[b_idx].kind == CDD_CST_CHILD_NODE) {
@@ -1416,19 +1427,19 @@ static cdd_c_error_t extract_single_file_exports_impl(
                       }
                     }
                   }
+                  found_base_list = 1;
                   break;
                 }
               }
+              if (found_base_list)
+                break;
             }
           }
         cleanup_base_tree:
           C_CDD_FREE(structs_base.nodes);
-          if (rc != CDD_C_SUCCESS) {
-            cdd_c_error_t f1 = cdd_cst_tree_free(tree_base);
-            cdd_c_error_t f2 = type_def_list_free(&types);
-            return cdd_c_keep_err(rc, cdd_c_keep_err(f1, f2));
-          }
-          rc = cdd_cst_tree_free(tree_base);
+          rc = cdd_c_keep_err(rc, cdd_cst_tree_free(tree_base));
+          if (rc != CDD_C_SUCCESS)
+            goto cleanup_types;
         }
       }
 
@@ -2097,8 +2108,8 @@ static NO_DISCARD cdd_c_error_t ffi_node_fields_free(cdd_ffi_ir_node_t *node) {
       C_CDD_FREE(node->fields[i].type.ref_name);
       C_CDD_FREE(node->fields[i].type.raw_spelling);
       if (node->fields[i].type.fn_return_type) {
-        rc = (cdd_c_error_t)((int)rc | (int)parsed_func_ptr_type_free(
-                                           &node->fields[i].type));
+        rc = CDD_C_FIRST_ERR(rc,
+                             parsed_func_ptr_type_free(&node->fields[i].type));
       }
     }
     C_CDD_FREE(node->fields);

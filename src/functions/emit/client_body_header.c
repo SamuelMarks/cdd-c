@@ -48,8 +48,8 @@ cdd_c_error_t write_header_param_logic(FILE *fp,
       CHECK_IO(fprintf(fp, "  /* Header Parameter: %s */\n", p->name));
       is_json = 0;
       if (p->content_type) {
-        rc_fn = (cdd_c_error_t)((int)rc_fn | (int)media_type_is_json(
-                                                 p->content_type, &is_json));
+        rc_fn = CDD_C_FIRST_ERR(rc_fn,
+                                media_type_is_json(p->content_type, &is_json));
       }
       if (p->content_type && is_json) {
         if (p->is_array) {

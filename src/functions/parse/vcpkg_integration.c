@@ -60,48 +60,42 @@ cdd_c_error_t vcpkg_builder_init(struct VcpkgManifestBuilder *builder,
                                  const char *project_name,
                                  const char *version_string,
                                  const char *description) {
+  cdd_c_error_t rc_vc;
   if (!builder || !project_name) {
     return CDD_C_ERROR_INVALID_ARGUMENT;
   }
-  builder->project_name = NULL;
-  builder->version_string = NULL;
-  builder->description = NULL;
-  builder->deps = NULL;
-  builder->deps_count = 0;
-  builder->deps_capacity = 0;
+  memset(builder, 0, sizeof(*builder));
 
-  {
-    cdd_c_error_t rc_vc = my_strdup(project_name, &builder->project_name);
-    if (rc_vc != CDD_C_SUCCESS) {
-      return (cdd_c_error_t)((int)rc_vc | (int)vcpkg_builder_free(builder));
-    }
+  rc_vc = my_strdup(project_name, &builder->project_name);
+  if (rc_vc != CDD_C_SUCCESS) {
+    goto cleanup;
   }
   if (version_string) {
-    cdd_c_error_t rc_vc = my_strdup(version_string, &builder->version_string);
+    rc_vc = my_strdup(version_string, &builder->version_string);
     if (rc_vc != CDD_C_SUCCESS) {
-      return (cdd_c_error_t)((int)rc_vc | (int)vcpkg_builder_free(builder));
+      goto cleanup;
     }
   } else {
-    cdd_c_error_t rc_vc = my_strdup("0.0.1", &builder->version_string);
+    rc_vc = my_strdup("0.0.1", &builder->version_string);
     if (rc_vc != CDD_C_SUCCESS) {
-      return (cdd_c_error_t)((int)rc_vc | (int)vcpkg_builder_free(builder));
+      goto cleanup;
     }
   }
   if (description) {
-    cdd_c_error_t rc_vc = my_strdup(description, &builder->description);
+    rc_vc = my_strdup(description, &builder->description);
     if (rc_vc != CDD_C_SUCCESS) {
-      return (cdd_c_error_t)((int)rc_vc | (int)vcpkg_builder_free(builder));
+      goto cleanup;
     }
   } else {
-    cdd_c_error_t rc_vc = my_strdup("", &builder->description);
+    rc_vc = my_strdup("", &builder->description);
     if (rc_vc != CDD_C_SUCCESS) {
-      return (cdd_c_error_t)((int)rc_vc | (int)vcpkg_builder_free(builder));
+      goto cleanup;
     }
   }
-  builder->deps = NULL;
-  builder->deps_count = 0;
-  builder->deps_capacity = 0;
   return CDD_C_SUCCESS;
+
+cleanup:;
+  return cdd_c_keep_err(rc_vc, vcpkg_builder_free(builder));
 }
 
 /*
@@ -115,20 +109,17 @@ cdd_c_error_t vcpkg_builder_free(struct VcpkgManifestBuilder *builder) {
   if (!builder)
     return CDD_C_SUCCESS;
 
-  if (builder->project_name)
-    C_CDD_FREE(builder->project_name);
-  if (builder->version_string)
-    C_CDD_FREE(builder->version_string);
-  if (builder->description)
-    C_CDD_FREE(builder->description);
+  C_CDD_FREE(builder->project_name);
+  C_CDD_FREE(builder->version_string);
+  C_CDD_FREE(builder->description);
 
   if (builder->deps) {
     for (i = 0; i < builder->deps_count; i++) {
-      if (builder->deps[i].name)
-        C_CDD_FREE(builder->deps[i].name);
+      C_CDD_FREE(builder->deps[i].name);
     }
     C_CDD_FREE(builder->deps);
   }
+  memset(builder, 0, sizeof(*builder));
   return CDD_C_SUCCESS;
 }
 
@@ -279,6 +270,7 @@ cdd_c_error_t vcpkg_builder_generate(const struct VcpkgManifestBuilder *builder,
                                      char **out_json) {
   JSON_Value *root_val = NULL;
   JSON_Object *root_obj = NULL;
+  JSON_Value *deps_val = NULL;
   char *ser = NULL;
   char *res = NULL;
   cdd_c_error_t rc;
@@ -287,70 +279,70 @@ cdd_c_error_t vcpkg_builder_generate(const struct VcpkgManifestBuilder *builder,
   if (!builder || !out_json)
     return CDD_C_ERROR_INVALID_ARGUMENT;
 
+  *out_json = NULL;
+
   rc = cdd_json_value_init_object(&root_val);
   if (rc != CDD_C_SUCCESS) {
     C_CDD_LOG_DEBUG("ENOMEM: OOM\n");
-    return rc;
+    goto cleanup;
   }
   rc = cdd_json_value_get_object(root_val, &root_obj);
   if (rc != CDD_C_SUCCESS) {
-    return cdd_c_keep_err(rc, cdd_json_value_free(root_val));
+    goto cleanup;
   }
 
   rc = cdd_json_object_set_string(root_obj, "name", builder->project_name);
   if (rc != CDD_C_SUCCESS) {
-    return cdd_c_keep_err(rc, cdd_json_value_free(root_val));
+    goto cleanup;
   }
   rc = cdd_json_object_set_string(root_obj, "version-string",
                                   builder->version_string);
   if (rc != CDD_C_SUCCESS) {
-    return cdd_c_keep_err(rc, cdd_json_value_free(root_val));
+    goto cleanup;
   }
   rc =
       cdd_json_object_set_string(root_obj, "description", builder->description);
   if (rc != CDD_C_SUCCESS) {
-    return cdd_c_keep_err(rc, cdd_json_value_free(root_val));
+    goto cleanup;
   }
 
   if (builder->deps_count > 0) {
-    JSON_Value *deps_val = NULL;
     JSON_Array *deps_arr = NULL;
     rc = cdd_json_value_init_array(&deps_val);
     if (rc != CDD_C_SUCCESS) {
-      return cdd_c_keep_err(rc, cdd_json_value_free(root_val));
+      goto cleanup;
     }
     rc = cdd_json_value_get_array(deps_val, &deps_arr);
     if (rc != CDD_C_SUCCESS) {
-      return cdd_c_keep_err(rc, cdd_c_keep_err(cdd_json_value_free(deps_val),
-                                               cdd_json_value_free(root_val)));
+      goto cleanup;
     }
     for (i = 0; i < builder->deps_count; i++) {
       rc = cdd_json_array_append_string(deps_arr, builder->deps[i].name);
       if (rc != CDD_C_SUCCESS) {
-        return cdd_c_keep_err(rc,
-                              cdd_c_keep_err(cdd_json_value_free(deps_val),
-                                             cdd_json_value_free(root_val)));
+        goto cleanup;
       }
     }
     rc = cdd_json_object_set_value(root_obj, "dependencies", deps_val);
     if (rc != CDD_C_SUCCESS) {
-      return cdd_c_keep_err(rc, cdd_c_keep_err(cdd_json_value_free(deps_val),
-                                               cdd_json_value_free(root_val)));
+      goto cleanup;
     }
+    deps_val = NULL;
   }
 
-  *out_json = NULL;
   rc = cdd_json_serialize_to_string_pretty(root_val, &ser);
   if (rc != CDD_C_SUCCESS) {
-    return cdd_c_keep_err(rc, cdd_json_value_free(root_val));
+    goto cleanup;
   }
-  rc = cdd_json_value_free(root_val);
   rc = my_strdup(ser, &res);
   if (rc != CDD_C_SUCCESS) {
-    return cdd_c_keep_err(rc, cdd_json_free_serialized_string(ser));
+    goto cleanup;
   }
   *out_json = res;
-  return cdd_json_free_serialized_string(ser);
+
+cleanup:;
+  rc = CDD_C_FIRST_ERR(rc, cdd_json_value_free(deps_val));
+  rc = CDD_C_FIRST_ERR(rc, cdd_json_value_free(root_val));
+  return cdd_c_keep_err(rc, cdd_json_free_serialized_string(ser));
 }
 
 #ifdef CDD_BUILD_TESTS

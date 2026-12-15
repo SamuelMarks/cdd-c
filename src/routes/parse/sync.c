@@ -541,7 +541,8 @@ static cdd_c_error_t apply_updates(const char *filename,
       fputs(result, f);
       fclose(f);
     } else {
-      rc = CDD_C_ERROR_IO;
+      C_CDD_FREE(result);
+      return cdd_c_keep_err(rc, CDD_C_ERROR_IO);
     }
     C_CDD_FREE(result);
   }

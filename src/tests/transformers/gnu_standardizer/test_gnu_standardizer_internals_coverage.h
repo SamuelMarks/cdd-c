@@ -2512,7 +2512,7 @@ TEST test_gnu_standardizer_expr_complete(void) {
   }
 
   /* 3. OOM sweeps & boundary token slices in gnu_standardizer_expr.c */
-  /* 3a. OOM on expr_emit_msvc_4201_once (L316) */
+  /* 3a. OOM on structural anonymous struct/union lowering */
   for (fi = 1; fi <= 8; fi++) {
     cdd_c_error_t rc_e;
     ASSERT_EQ(CDD_C_SUCCESS,

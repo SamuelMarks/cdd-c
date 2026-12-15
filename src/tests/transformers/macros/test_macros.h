@@ -1546,7 +1546,259 @@ TEST test_cdd_transform_macros_wave02_pp_args_and_attrs(void) {
     ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_macros(tree, &cfg));
     ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
     tree = NULL;
+
+    /* 9-hop `#include` chain (`depth > 8`) and `g_cdd_step_fail` on
+       `macro_visited_lookup_or_add` */
+    {
+      int hi;
+      const char *hop_dirs[1];
+      cdd_transform_config_t hcfg;
+      ASSERT_EQ(CDD_C_SUCCESS, makedirs("test_mac_hops"));
+      for (hi = 0; hi < 10; hi++) {
+        char hp[64];
+        char htxt[128];
+        CDD_SNPRINTF(hp, sizeof(hp), "test_mac_hops/hop_%d.h", hi);
+        if (hi < 9) {
+          CDD_SNPRINTF(htxt, sizeof(htxt), "#include \"hop_%d.h\"\n", hi + 1);
+        } else {
+          CDD_SNPRINTF(htxt, sizeof(htxt), "#define DEEP_HOP() ({ 1; })\n");
+        }
+        ASSERT_EQ(CDD_C_SUCCESS, write_to_file(hp, htxt));
+      }
+      hop_dirs[0] = "test_mac_hops";
+      memset(&hcfg, 0, sizeof(hcfg));
+      hcfg.include_dirs = hop_dirs;
+      hcfg.num_include_dirs = 1;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(
+                    az_span_create_from_str("#include \"hop_0.h\"\nint x;\n"),
+                    &tree));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_macros(tree, &hcfg));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+#ifdef CDD_BUILD_TESTS
+      for (hi = 1; hi <= 60; hi++) {
+        cdd_c_error_t hrc;
+        ASSERT_EQ(CDD_C_SUCCESS,
+                  cdd_cst_parse(
+                      az_span_create_from_str("#include \"hop_0.h\"\nint x;\n"),
+                      &tree));
+        g_cdd_step_fail = hi;
+        hrc = cdd_transform_macros(tree, &hcfg);
+        g_cdd_step_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (hrc == CDD_C_SUCCESS)
+          break;
+      }
+#endif
+      for (hi = 0; hi < 10; hi++) {
+        char hp[64];
+        CDD_SNPRINTF(hp, sizeof(hp), "test_mac_hops/hop_%d.h", hi);
+        remove(hp);
+      }
+#ifdef _WIN32
+      _rmdir("test_mac_hops");
+#else
+      rmdir("test_mac_hops");
+#endif
+    }
   }
+  PASS();
+}
+
+/**
+ * @brief Verifies target-architecture preprocessor provenance tracking (`5.8`)
+ * preventing inline expansion of outer `is_arch_conditional` macros (`INIT_G`,
+ * `SET_OFFSET_PTR_TO_GLOBALS`) while lowering header `barrier` definitions.
+ *
+ * @return Greatest test result.
+ */
+TEST test_cdd_transform_macros_ws3_arch_conditional_hygiene(void) {
+  cdd_cst_tree_t *tree = NULL;
+  cdd_transform_config_t cfg;
+  const char *inc_dirs[1];
+  char *out = NULL;
+  FILE *fp = NULL;
+  static const char k_bb_h1[] =
+      "#define barrier() __asm__ __volatile__(\"\":::\"memory\")\n"
+      "#define mem_barrier __asm__ __volatile__(\"\":::\"memory\")\n"
+      "#define MEM_BARRIER __asm__ __volatile__(\"\":::\"memory\")\n"
+      "#define not_a_bar __asm__ __volatile__(\"\":::\"memory\")\n";
+  static const char k_bb_h1b[] =
+      "#define ASSIGN_CONST_PTR(p, v) do { *(void **)(p) = (v); barrier(); } "
+      "while (0)\n"
+      "#define EARLY_WRAP_FN() do { SET_OFFSET_PTR_TO_GLOBALS(0); } while (0)\n"
+      "#define EARLY_WRAP_OBJ() do { ARCH_OBJ_BAR; } while (0)\n"
+      "#define EARLY_NO_PAR(x) (sizeof(SET_OFFSET_PTR_TO_GLOBALS) + "
+      "sizeof(ASSIGN_CONST_PTR) + (x))\n"
+      "#ifdef __riscv\n"
+      "#ifdef INNER_PLAIN_COND\n"
+      "#endif\n"
+      "#define RISCV_FLAG 1\n"
+      "#endif\n";
+  static const char k_bb_h2[] =
+      "#if defined(i386) || defined(__x86_64__)\n"
+      "#define ARCH_GLOBAL_PTR_OFF 128\n"
+      "#define SET_OFFSET_PTR_TO_GLOBALS(x) do { *(void **)&ptr_to_globals = "
+      "(void *)((char *)(x) + 128); barrier(); } while (0)\n"
+      "#elif defined(__aarch64__)\n"
+      "#define ARCH_GLOBAL_PTR_OFF 64\n"
+      "#define SET_OFFSET_PTR_TO_GLOBALS(x) ASSIGN_CONST_PTR(&ptr_to_globals, "
+      "x)\n"
+      "#else\n"
+      "#define ARCH_GLOBAL_PTR_OFF 0\n"
+      "#define SET_OFFSET_PTR_TO_GLOBALS(x) ASSIGN_CONST_PTR(&ptr_to_globals, "
+      "x)\n"
+      "#endif\n";
+  static const char k_bb_h3[] =
+      "#ifdef RISCV_FLAG\n"
+      "#define RISCV_WRAP(x) do { ASSIGN_CONST_PTR(&ptr_to_globals, x); } "
+      "while (0)\n"
+      "#else\n"
+      "#define RISCV_WRAP(x) do { ASSIGN_CONST_PTR(&ptr_to_globals, x); } "
+      "while (0)\n"
+      "#endif\n"
+      "#define USE_ARCH_OFF(p) do { *(char **)(p) += ARCH_GLOBAL_PTR_OFF; "
+      "barrier(); } while (0)\n";
+  static const char k_bb_h4[] =
+      "#if defined(_M_X64) || defined(__x86_64__)\n"
+      "#define ARCH_CAST_P(T) (T)\n"
+      "#define ARCH_OBJ_BAR barrier()\n"
+      "#endif\n"
+      "#define WRAP_ARCH_OBJ() do { ARCH_OBJ_BAR; } while (0)\n"
+      "#define REF_ARCH_NO_PAREN(v) (sizeof(SET_OFFSET_PTR_TO_GLOBALS) + "
+      "({ int _q = (v); _q; }))\n"
+      "#define INIT_G() do { SET_OFFSET_PTR_TO_GLOBALS(xzalloc(32)); } while "
+      "(0)\n";
+  static const char k_awk_c[] =
+      "#include \"libbb_ws3.h\"\n"
+      "#if 0\n"
+      "#elif defined(_M_X64)\n"
+      "#define TU_ARCH_WRAP(p) ASSIGN_CONST_PTR(p, 0)\n"
+      "#endif\n"
+      "void awk_main(void *ptr_to_globals) {\n"
+      "  int r_np;\n"
+      "  INIT_G();\n"
+      "  USE_ARCH_OFF(&ptr_to_globals);\n"
+      "  RISCV_WRAP(0);\n"
+      "  TU_ARCH_WRAP(&ptr_to_globals);\n"
+      "  WRAP_ARCH_OBJ();\n"
+      "  EARLY_WRAP_FN();\n"
+      "  EARLY_WRAP_OBJ();\n"
+      "  r_np = (int)REF_ARCH_NO_PAREN(1) + (int)EARLY_NO_PAR(2);\n"
+      "  if (r_np) ptr_to_globals = 0;\n"
+      "}\n";
+  char full_hdr[2560];
+
+#ifdef _WIN32
+  _mkdir("test_ws3_bb");
+#else
+  mkdir("test_ws3_bb", 0755);
+#endif
+  CDD_SNPRINTF(full_hdr, sizeof(full_hdr), "%s%s%s%s%s", k_bb_h1, k_bb_h1b,
+               k_bb_h2, k_bb_h3, k_bb_h4);
+#if defined(_MSC_VER)
+  if (fopen_s(&fp, "test_ws3_bb/libbb_ws3.h", "wb") != 0)
+    fp = NULL;
+#else
+  fp = fopen("test_ws3_bb/libbb_ws3.h", "wb");
+#endif
+  ASSERT(fp != NULL);
+  fwrite(full_hdr, 1, strlen(full_hdr), fp);
+  fclose(fp);
+
+  inc_dirs[0] = "test_ws3_bb";
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+  cfg.with_auto_win_msvc = 1;
+  cfg.include_dirs = inc_dirs;
+  cfg.num_include_dirs = 1;
+
+  /* 1. Transforming the header itself lowers `barrier()`, `barrier`,
+        `mem_barrier`, and `MEM_BARRIER` to `_ReadWriteBarrier()` */
+  {
+    cdd_cst_tree_t *bt = NULL;
+    char *bo = NULL;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(
+                                "#define barrier __asm__ __volatile__(\"\""
+                                ":::\"memory\")\n"),
+                            &bt));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_macros(bt, &cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(bt, &bo));
+    ASSERT(strstr(bo, "#define barrier _ReadWriteBarrier()") != NULL);
+    free(bo);
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(bt));
+  }
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(full_hdr), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_macros(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+  ASSERT(strstr(out, "#define barrier() _ReadWriteBarrier()") != NULL);
+  ASSERT(strstr(out, "#define mem_barrier _ReadWriteBarrier()") != NULL);
+  ASSERT(strstr(out, "#define MEM_BARRIER _ReadWriteBarrier()") != NULL);
+  free(out);
+  out = NULL;
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+
+  /* 2. Transforming `awk.c` keeps `INIT_G()`, `USE_ARCH_OFF(...)`,
+        `RISCV_WRAP(...)`, and `TU_ARCH_WRAP(...)` unexpanded at call sites */
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_awk_c), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_macros(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+  ASSERT(strstr(out, "INIT_G();") != NULL);
+  ASSERT(strstr(out, "USE_ARCH_OFF(&ptr_to_globals);") != NULL);
+  ASSERT(strstr(out, "RISCV_WRAP(0);") != NULL);
+  ASSERT(strstr(out, "TU_ARCH_WRAP(&ptr_to_globals);") != NULL);
+  free(out);
+  out = NULL;
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+
+#ifdef CDD_BUILD_TESTS
+  {
+    int sf;
+    for (sf = 1; sf <= 220; sf++) {
+      cdd_c_error_t mrc;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_awk_c), &tree));
+      g_cdd_step_fail = sf;
+      mrc = cdd_transform_macros(tree, &cfg);
+      g_cdd_step_fail = 0;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+      if (mrc == CDD_C_SUCCESS)
+        break;
+    }
+    for (sf = 1; sf <= 60; sf++) {
+      cdd_c_error_t mrc;
+      static const char k_mini_a[] = "#define E_A() ARCH_F ()\n"
+                                     "#ifdef _M_X64\n"
+                                     "#define ARCH_F() ({ 1; })\n"
+                                     "#endif\n"
+                                     "int x = E_A();\n";
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_mini_a), &tree));
+      g_cdd_step_fail = sf;
+      mrc = cdd_transform_macros(tree, &cfg);
+      g_cdd_step_fail = 0;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+      if (mrc == CDD_C_SUCCESS)
+        break;
+    }
+  }
+#endif
+
+  remove("test_ws3_bb/libbb_ws3.h");
+#ifdef _WIN32
+  _rmdir("test_ws3_bb");
+#else
+  rmdir("test_ws3_bb");
+#endif
   PASS();
 }
 
@@ -1560,6 +1812,7 @@ SUITE(transformer_macros_suite) {
   RUN_TEST(test_cdd_transform_macros_porting_extensions);
   RUN_TEST(test_cdd_transform_macros_branch_and_decl_protection);
   RUN_TEST(test_cdd_transform_macros_wave02_pp_args_and_attrs);
+  RUN_TEST(test_cdd_transform_macros_ws3_arch_conditional_hygiene);
 }
 
 #ifdef __cplusplus

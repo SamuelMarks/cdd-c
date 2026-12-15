@@ -79,8 +79,7 @@ client_body_write_form_urlencoded_body(FILE *fp,
     enum OpenAPI_Style style;
     int explode;
     int allow_reserved;
-    rc_opt =
-        (cdd_c_error_t)((int)rc_opt | (int)find_encoding(mt, f->name, &enc));
+    rc_opt = CDD_C_FIRST_ERR(rc_opt, find_encoding(mt, f->name, &enc));
     style = (enc && enc->style_set) ? enc->style : OA_STYLE_FORM;
     explode = (enc && enc->explode_set) ? enc->explode
                                         : (style == OA_STYLE_FORM ? 1 : 0);

@@ -98,8 +98,7 @@ cdd_c_error_t cli_command_free(struct CliCommand *cmd) {
   if (cmd->subcommands) {
     cdd_c_error_t rc = CDD_C_SUCCESS;
     for (i = 0; i < cmd->n_subcommands; ++i) {
-      rc = (cdd_c_error_t)((int)rc |
-                           (int)cli_command_free(&cmd->subcommands[i]));
+      rc = CDD_C_FIRST_ERR(rc, cli_command_free(&cmd->subcommands[i]));
     }
     C_CDD_FREE(cmd->subcommands);
     memset(cmd, 0, sizeof(*cmd));
@@ -394,6 +393,8 @@ cdd_c_error_t cst_extract_cli_command(const struct CstNodeList *nodes,
                     while (tokens->tokens[prev_idx].kind == TOKEN_WHITESPACE)
                       prev_idx--;
                     if (tokens->tokens[prev_idx].kind == TOKEN_IDENTIFIER) {
+                      C_CDD_FREE(cmd->options[opt_idx].mapped_struct_field);
+                      cmd->options[opt_idx].mapped_struct_field = NULL;
                       rc = cdd_strndup2(
                           (const char *)tokens->tokens[prev_idx].start,
                           tokens->tokens[prev_idx].length,

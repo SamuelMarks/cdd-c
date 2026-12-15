@@ -10,10 +10,6 @@
 #ifndef C_CDD_JSON_DOM_H
 #define C_CDD_JSON_DOM_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
-
 /* clang-format off */
 #include <stddef.h>
 #include <stdio.h>
@@ -25,6 +21,10 @@ extern "C" {
 #include "c_cdd_export.h"
 #include "cdd_c_error.h"
 /* clang-format on */
+
+#ifdef __cplusplus
+extern "C" {
+#endif /* __cplusplus */
 
 #ifndef CDD_INT128_TYPES_DEFINED
 /** @brief Guard indicating 128-bit integer structs are defined. */

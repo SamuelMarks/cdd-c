@@ -17,6 +17,20 @@
 /** @brief Static newline string for trivia nodes */
 static const uint8_t s_trivia_newline[2] = {10, 0};
 
+/** @brief Static 256-space buffer for unpooled indentation trivia */
+static const uint8_t s_trivia_spaces[257] =
+    "                                                                "
+    "                                                                "
+    "                                                                "
+    "                                                                ";
+
+/** @brief Static 256-tab buffer for unpooled indentation trivia */
+static const uint8_t s_trivia_tabs[257] =
+    "\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t"
+    "\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t"
+    "\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t"
+    "\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t";
+
 /*
  * @brief Inspects a CST's base tokens to infer its indentation style (tabs vs
  * spaces and width).
@@ -111,7 +125,7 @@ cdd_cst_generate_indent_trivia(cdd_cst_tree_t *tree,
   cdd_trivia_t *nl;
   cdd_trivia_t *ws;
   size_t total_spaces;
-  uint8_t *ws_buf;
+  const uint8_t *static_ws;
 
   if (!config || !out_trivia)
     return CDD_C_ERROR_INVALID_ARGUMENT;
@@ -137,23 +151,20 @@ cdd_cst_generate_indent_trivia(cdd_cst_tree_t *tree,
   }
 
   total_spaces = config->indent_width * indent_level;
-  ws_buf = (uint8_t *)C_CDD_MALLOC(total_spaces + 1);
-  if (!ws_buf) {
-    C_CDD_FREE(nl);
-    C_CDD_FREE(ws);
-    return CDD_C_ERROR_MEMORY;
-  }
-
-  if (config->use_tabs) {
-    memset(ws_buf, 9, total_spaces);
-  } else {
-    memset(ws_buf, ' ', total_spaces);
-  }
-  ws_buf[total_spaces] = 0;
+  static_ws = config->use_tabs ? s_trivia_tabs : s_trivia_spaces;
 
   if (tree) {
+    uint8_t *ws_buf = (uint8_t *)C_CDD_MALLOC(total_spaces + 1);
     const char *pooled = NULL;
-    cdd_c_error_t rc = cdd_cst_pool_string(tree, (const char *)ws_buf, &pooled);
+    cdd_c_error_t rc;
+    if (!ws_buf) {
+      C_CDD_FREE(nl);
+      C_CDD_FREE(ws);
+      return CDD_C_ERROR_MEMORY;
+    }
+    memset(ws_buf, (int)static_ws[0], total_spaces);
+    ws_buf[total_spaces] = 0;
+    rc = cdd_cst_pool_string(tree, (const char *)ws_buf, &pooled);
     if (rc != CDD_C_SUCCESS) {
       C_CDD_FREE(ws_buf);
       C_CDD_FREE(nl);
@@ -162,11 +173,14 @@ cdd_cst_generate_indent_trivia(cdd_cst_tree_t *tree,
     }
     C_CDD_FREE(ws_buf);
     ws->start = (const uint8_t *)pooled;
+    ws->length = total_spaces;
   } else {
-    ws->start = ws_buf;
+    size_t max_ws = sizeof(s_trivia_spaces) - 1;
+    size_t over = (size_t)(total_spaces > max_ws);
+    ws->start = static_ws;
+    ws->length = over * max_ws + (1U - over) * total_spaces;
   }
   ws->kind = TRIVIA_WHITESPACE;
-  ws->length = total_spaces;
 
   nl->next = ws;
   *out_trivia = nl;

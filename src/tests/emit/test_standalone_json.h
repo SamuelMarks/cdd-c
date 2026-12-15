@@ -2,8 +2,6 @@
  * @file test_standalone_json.h
  * @brief Unit tests and mocks in test_standalone_json.h.
  */
-#include "cdd_test_helpers_export.h"
-CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
 #ifndef TEST_STANDALONE_JSON_H
 #define TEST_STANDALONE_JSON_H
 
@@ -13,6 +11,7 @@ extern "C" {
 
 /* clang-format off */
 #include "c_cdd_export.h"
+#include "cdd_test_helpers_export.h"
 #include "classes/emit/json.h"
 #include "classes/emit/struct.h"
 #include <greatest.h>
@@ -21,6 +20,8 @@ extern "C" {
 #include <stdlib.h>
 #include <string.h>
 /* clang-format on */
+
+CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
 
 /**
  * @brief Unit test test_standalone_json_gen.

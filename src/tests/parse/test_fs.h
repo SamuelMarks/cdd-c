@@ -1,5 +1,3 @@
-#include "cdd_test_helpers_export.h"
-CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
 /**
  * @file test_fs.h
  * @brief Unit tests for filesystem utilities.
@@ -15,6 +13,7 @@ extern "C" {
 /* clang-format off */
 #include "c_cdd_export.h"
 #include "cdd_c_error.h"
+#include "cdd_test_helpers_export.h"
 #include "cdd_test_helpers/cdd_helpers.h"
 #include "functions/parse/fs.h"
 #include <errno.h>
@@ -29,6 +28,8 @@ extern "C" {
 #include <sys/stat.h>
 #endif /* !_MSC_VER */
 /* clang-format on */
+
+CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
 
 /**
  * @brief Unit test test_get_basename.
@@ -517,6 +518,177 @@ TEST test_fs_errors_untestable(void) {
 }
 
 /**
+ * @brief Unit test for `fs_path_normalize` and `fs_atomic_write_file`,
+ * including compare-before-write short-circuit and OOM / IO fault injection.
+ * @return Greatest test result.
+ */
+TEST test_fs_path_normalize_and_atomic_write(void) {
+  char *norm = NULL;
+  char *read_back = NULL;
+  size_t rsz = 0;
+  char big_a[5000];
+  char big_b[5000];
+
+  ASSERT_EQ(CDD_C_ERROR_INVALID_ARGUMENT, fs_path_normalize(NULL, &norm));
+  ASSERT_EQ(CDD_C_ERROR_INVALID_ARGUMENT, fs_path_normalize("a/b", NULL));
+
+  ASSERT_EQ(CDD_C_SUCCESS, fs_path_normalize("", &norm));
+  ASSERT_STR_EQ(".", norm);
+  C_CDD_FREE(norm);
+
+  ASSERT_EQ(CDD_C_SUCCESS, fs_path_normalize("././", &norm));
+  ASSERT_STR_EQ(".", norm);
+  C_CDD_FREE(norm);
+
+  ASSERT_EQ(CDD_C_SUCCESS,
+            fs_path_normalize("a/./b//c/../d/e/f/g/h/i/j/k/../m", &norm));
+  ASSERT_STR_EQ("a/b/d/e/f/g/h/i/j/m", norm);
+  C_CDD_FREE(norm);
+
+  ASSERT_EQ(CDD_C_SUCCESS, fs_path_normalize("../a/../../b/./c", &norm));
+  ASSERT_STR_EQ("../../b/c", norm);
+  C_CDD_FREE(norm);
+
+  ASSERT_EQ(CDD_C_SUCCESS, fs_path_normalize("/a/b/../../../c//d/", &norm));
+  ASSERT_STR_EQ("/c/d", norm);
+  C_CDD_FREE(norm);
+
+  ASSERT_EQ(CDD_C_SUCCESS, fs_path_normalize("///", &norm));
+  ASSERT_STR_EQ("/", norm);
+  C_CDD_FREE(norm);
+
+  ASSERT_EQ(CDD_C_SUCCESS,
+            fs_path_normalize(
+                "C:\\src\\gawk\\extension\\..\\missing_d\\strptime.c", &norm));
+  ASSERT_STR_EQ("C:/src/gawk/missing_d/strptime.c", norm);
+  C_CDD_FREE(norm);
+
+  ASSERT_EQ(CDD_C_SUCCESS, fs_path_normalize("C:", &norm));
+  ASSERT_STR_EQ("C:.", norm);
+  C_CDD_FREE(norm);
+
+  ASSERT_EQ(CDD_C_SUCCESS, fs_path_normalize("C:\\", &norm));
+  ASSERT_STR_EQ("C:/", norm);
+  C_CDD_FREE(norm);
+
+  ASSERT_EQ(CDD_C_SUCCESS,
+            fs_path_normalize("\\\\srv\\share\\dir\\..\\hdr.h", &norm));
+  ASSERT_STR_EQ("//srv/share/hdr.h", norm);
+  C_CDD_FREE(norm);
+
+#ifdef CDD_BUILD_TESTS
+  {
+    int fk;
+    for (fk = 1; fk <= 10; fk++) {
+      cdd_c_error_t orc;
+      norm = NULL;
+      g_cdd_alloc_fail = fk;
+      orc = fs_path_normalize("a/b/c/d/e/f/g/h/i/j/k", &norm);
+      g_cdd_alloc_fail = 0;
+      C_CDD_FREE(norm);
+      if (orc == CDD_C_SUCCESS)
+        break;
+    }
+    g_cdd_cst_realloc_fail = 1;
+    ASSERT_EQ(CDD_C_ERROR_MEMORY,
+              fs_path_normalize("a/b/c/d/e/f/g/h/i/j", &norm));
+    g_cdd_cst_realloc_fail = 0;
+  }
+#endif
+  {
+    static const char *const k_extra_paths[] = {"\\\\srv\\share\\dir\\..\\f.c",
+                                                "/\\srv2/share/f.c",
+                                                "\\//triple",
+                                                "///triple/slash",
+                                                "\\\\\\triple\\bslash",
+                                                "//",
+                                                ".x/../ab/..",
+                                                "../.x/.."};
+    size_t epi;
+    char long_fn[320];
+    for (epi = 0; epi < sizeof(k_extra_paths) / sizeof(k_extra_paths[0]);
+         epi++) {
+      ASSERT_EQ(CDD_C_SUCCESS, fs_path_normalize(k_extra_paths[epi], &norm));
+      C_CDD_FREE(norm);
+      norm = NULL;
+    }
+    memset(long_fn, 'x', sizeof(long_fn) - 1);
+    long_fn[sizeof(long_fn) - 1] = '\0';
+    ASSERT_NEQ(CDD_C_SUCCESS, fs_atomic_write_file(long_fn, "fail"));
+  }
+
+  ASSERT_EQ(CDD_C_ERROR_INVALID_ARGUMENT, fs_atomic_write_file(NULL, "x"));
+  ASSERT_EQ(CDD_C_ERROR_INVALID_ARGUMENT,
+            fs_atomic_write_file("test_at_null.c", NULL));
+
+  ASSERT_EQ(CDD_C_SUCCESS, makedirs("test_at_dir/sub"));
+  ASSERT_EQ(CDD_C_ERROR_INVALID_ARGUMENT,
+            fs_atomic_write_file("test_at_dir", "x"));
+
+  memset(big_a, 'A', sizeof(big_a) - 1);
+  big_a[sizeof(big_a) - 1] = '\0';
+  memcpy(big_b, big_a, sizeof(big_a));
+  big_b[4500] = 'B';
+
+  ASSERT_EQ(CDD_C_SUCCESS,
+            fs_atomic_write_file("test_at_dir/sub/out.c", big_a));
+  ASSERT_EQ(CDD_C_SUCCESS,
+            fs_atomic_write_file("test_at_dir/sub/out.c", big_a));
+  ASSERT_EQ(CDD_C_SUCCESS,
+            fs_atomic_write_file("test_at_dir/sub/out.c", big_b));
+  ASSERT_EQ(CDD_C_SUCCESS,
+            fs_atomic_write_file("test_at_dir/sub/out.c", "AAA"));
+  ASSERT_EQ(CDD_C_SUCCESS,
+            fs_atomic_write_file("test_at_dir/sub/out.c", big_a));
+  ASSERT_EQ(CDD_C_SUCCESS,
+            read_to_file("test_at_dir/sub/out.c", "rb", &read_back, &rsz));
+  ASSERT_EQ(sizeof(big_a) - 1, rsz);
+  ASSERT_EQ(0, memcmp(read_back, big_a, rsz));
+  C_CDD_FREE(read_back);
+
+  ASSERT_EQ(CDD_C_SUCCESS, fs_atomic_write_file("test_at_cwd.c", "int x;\n"));
+  ASSERT_EQ(CDD_C_SUCCESS, fs_atomic_write_file("test_at_cwd.c", "int x;\n"));
+  ASSERT_NEQ(CDD_C_SUCCESS,
+             fs_atomic_write_file("test_at_cwd.c/sub/fail.c", "int x;\n"));
+
+#ifdef CDD_BUILD_TESTS
+  g_fail_io_after = 88;
+  ASSERT_EQ(CDD_C_ERROR_IO,
+            fs_atomic_write_file("test_at_cwd.c", "int changed_88;\n"));
+  g_fail_io_after = -1;
+#if !defined(_WIN32) && !defined(__DOS__) && !defined(__WATCOMC__)
+  g_fail_io_after = 89;
+  ASSERT_EQ(CDD_C_ERROR_IO,
+            fs_atomic_write_file("test_at_cwd.c", "int changed_89;\n"));
+  g_fail_io_after = -1;
+#endif
+  {
+    int fk;
+    for (fk = 1; fk <= 15; fk++) {
+      cdd_c_error_t orc;
+      g_cdd_alloc_fail = fk;
+      orc = fs_atomic_write_file("test_at_dir/sub/oom.c", "int oom;\n");
+      g_cdd_alloc_fail = 0;
+      if (orc == CDD_C_SUCCESS)
+        break;
+    }
+    remove("test_at_dir/sub/oom.c");
+  }
+#endif
+
+  remove("test_at_cwd.c");
+  remove("test_at_dir/sub/out.c");
+#ifdef _WIN32
+  _rmdir("test_at_dir/sub");
+  _rmdir("test_at_dir");
+#else
+  rmdir("test_at_dir/sub");
+  rmdir("test_at_dir");
+#endif
+  PASS();
+}
+
+/**
  * @brief Executes the fs_suite test suite.
  */
 SUITE(fs_suite) {
@@ -535,6 +707,7 @@ SUITE(fs_suite) {
   RUN_TEST(test_fs_dirname_foo);
   RUN_TEST(test_fs_cdd_fopen_too_long);
   RUN_TEST(test_fs_errors_untestable);
+  RUN_TEST(test_fs_path_normalize_and_atomic_write);
   RUN_TEST(test_fs_filename_and_ptr);
 #ifdef _MSC_VER
   RUN_TEST(test_ascii_wide_conversion);

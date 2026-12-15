@@ -1,4 +1,3 @@
-#include "cdd_c_error.h"
 /**
  * @file test_simple_json.h
  * @brief Unit tests for simple json parsing/generation logic.
@@ -12,6 +11,8 @@ extern "C" {
 #endif /* __cplusplus */
 
 /* clang-format off */
+#include "cdd_c_error.h"
+#include "simple_mocks_export.h"
 #include <greatest.h>
 
 #include "../mocks/emit/simple.h"
@@ -104,7 +105,6 @@ TEST test_foo_e_json(void) {
 #ifndef CDD_BUILD_TESTS
 #error "CDD_BUILD_TESTS is NOT defined!"
 #endif
-#include "simple_mocks_export.h"
 extern SIMPLE_MOCKS_EXPORT int g_simple_json_fail_alloc;
 #endif
 

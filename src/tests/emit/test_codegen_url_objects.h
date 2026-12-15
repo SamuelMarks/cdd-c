@@ -1,5 +1,3 @@
-#include "cdd_test_helpers_export.h"
-CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
 /**
  * @file test_codegen_url_objects.h
  * @brief Unit tests for URL Code Generator objects and complex query
@@ -18,6 +16,7 @@ extern "C" {
 /* clang-format off */
 #include "c_cdd_export.h"
 #include "cdd_c_error.h"
+#include "cdd_test_helpers_export.h"
 #include <greatest.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,6 +25,8 @@ extern "C" {
 #include "openapi/parse/openapi.h"
 #include "routes/emit/url.h"
 /* clang-format on */
+
+CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
 
 /** @brief Test definition g_fail_io_after. */
 extern C_CDD_EXPORT int g_fail_io_after;

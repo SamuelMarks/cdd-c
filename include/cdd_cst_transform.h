@@ -30,7 +30,8 @@ typedef enum cdd_target_msvc_profile_t {
   CDD_TARGET_PROFILE_MSVC_MODERN, /**< Modern MSVC (2019-2026 /std:c11, c17) */
   CDD_TARGET_PROFILE_WATCOM,      /**< OpenWatcom v2 (wcl386 / wcl DOS) */
   CDD_TARGET_PROFILE_ISO_C89,     /**< Pedantic ISO C89 / C90 */
-  CDD_TARGET_PROFILE_ISO_C99      /**< ISO C99 */
+  CDD_TARGET_PROFILE_ISO_C99,     /**< ISO C99 */
+  CDD_TARGET_PROFILE_ISO_C11      /**< ISO C11 */
 } cdd_target_msvc_profile_t;
 
 /**
@@ -56,14 +57,16 @@ typedef enum cdd_safe_crt_mode_t {
  * pipeline.
  */
 typedef enum cdd_transform_pass_flags_t {
-  CDD_PASS_NONE = 0,                 /**< No passes selected */
-  CDD_PASS_EXTERN_C = 1 << 0,        /**< Wrap headers in extern "C" guards */
-  CDD_PASS_MACROS = 1 << 1,          /**< Expand variadic/function macros */
-  CDD_PASS_GNU = 1 << 2,             /**< Lower GNU C extensions to Std C */
-  CDD_PASS_C_LOWERING = 1 << 3,      /**< Lower C99/C11/C23 for target */
-  CDD_PASS_MSVC_PORT = 1 << 4,       /**< Port POSIX/GNU symbols to MSVC */
-  CDD_PASS_SAFE_CRT = 1 << 5,        /**< Rewrite CRT calls to Safe CRT */
-  CDD_PASS_ERROR_PERCOLATOR = 1 << 6 /**< Percolate error codes & hoist */
+  CDD_PASS_NONE = 0,                  /**< No passes selected */
+  CDD_PASS_EXTERN_C = 1 << 0,         /**< Wrap headers in extern "C" guards */
+  CDD_PASS_MACROS = 1 << 1,           /**< Expand variadic/function macros */
+  CDD_PASS_GNU = 1 << 2,              /**< Lower GNU C extensions to Std C */
+  CDD_PASS_C_LOWERING = 1 << 3,       /**< Lower C99/C11/C23 for target */
+  CDD_PASS_MSVC_PORT = 1 << 4,        /**< Port POSIX/GNU symbols to MSVC */
+  CDD_PASS_SAFE_CRT = 1 << 5,         /**< Rewrite CRT calls to Safe CRT */
+  CDD_PASS_ERROR_PERCOLATOR = 1 << 6, /**< Percolate error codes & hoist */
+  CDD_PASS_GNULIB = 1 << 7,  /**< Instantiate Autoconf/Gnulib/Glibc templates */
+  CDD_PASS_TESTABLE = 1 << 8 /**< Re-entrant static reset, guards & hooks */
 } cdd_transform_pass_flags_t;
 
 /** @brief Bitmask flag in `with_auto_win_msvc` enabling auto-win-msvc mode. */
@@ -72,6 +75,25 @@ typedef enum cdd_transform_pass_flags_t {
 #define CDD_AWM_FLAG_LLP64_SAFE (1 << 1)
 /** @brief Bitmask flag in `with_auto_win_msvc` enabling BSD struct lowering. */
 #define CDD_AWM_FLAG_BSD_COMPAT (1 << 2)
+
+/**
+ * @brief Key-value pair for Autoconf `#define` and Gnulib `@VAR@`
+ * substitutions.
+ */
+typedef struct cdd_key_val_t {
+  const char *key;   /**< Macro name or `@VAR@` placeholder identifier */
+  const char *value; /**< Replacement value string */
+} cdd_key_val_t;
+
+/**
+ * @brief Lifecycle tracking specification (`<init_fn>:<free_fn>:<ident>`)
+ * for `CDD_PASS_TESTABLE` (`--track-lifecycle`).
+ */
+typedef struct cdd_lifecycle_spec_t {
+  const char *init_fn;   /**< Initializer function/macro identifier */
+  const char *free_fn;   /**< Teardown/free function/macro identifier */
+  const char *arg_ident; /**< Tracked target object identifier */
+} cdd_lifecycle_spec_t;
 
 /**
  * @brief Configuration for transformations.
@@ -91,6 +113,45 @@ typedef struct cdd_transform_config_t {
   const char *rename_main;           /**< Optional symbol to rename `main` to */
   const char *const *include_dirs;   /**< Optional `-I` header search dirs */
   size_t num_include_dirs;           /**< Number of entries in `include_dirs` */
+  const char *dll_export_macro;      /**< Optional PE/COFF DLL data macro */
+  const char *dll_exports_guard;     /**< Optional DLL build guard macro */
+  const char *dll_static_guard;      /**< Optional static-lib guard macro */
+  const char *const *dll_data_symbols; /**< Optional DLL global data symbols */
+  size_t num_dll_data_symbols;  /**< Number of entries in `dll_data_symbols` */
+  int normalize_main_signature; /**< 1 to normalize `main` to `(argc, argv)` */
+  const char *multicall_prefix; /**< Optional multicall applet symbol prefix */
+  const char *const *multicall_symbols; /**< Optional cross-TU applet symbols */
+  size_t num_multicall_symbols; /**< Number of entries in `multicall_symbols` */
+  int multicall_rename_statics; /**< 1 to also prefix file-scope `static`s */
+  const cdd_key_val_t *autoconf_defines; /**< `#undef KEY` -> `#define KEY V` */
+  size_t num_autoconf_defines; /**< Number of entries in `autoconf_defines` */
+  const char *const *autoconf_undefs; /**< `#undef KEY` -> commented undef */
+  size_t num_autoconf_undefs; /**< Number of entries in `autoconf_undefs` */
+  int is_autoconf_config_h;   /**< 1 to comment remaining `#undef`s in config */
+  const char *config_guard;   /**< Optional outer `#ifndef <GUARD>` macro */
+  const char *const *prepend_includes; /**< Optional headers at top of file */
+  size_t num_prepend_includes; /**< Number of entries in `prepend_includes` */
+  const char *const *append_includes; /**< Optional headers at bottom of file */
+  size_t num_append_includes;     /**< Number of entries in `append_includes` */
+  const cdd_key_val_t *at_substs; /**< `@VAR@` template substitution table */
+  size_t num_at_substs;           /**< Number of entries in `at_substs` */
+  const char *unmatched_at_gnulib_default; /**< Fallback for unmatched `@*@` */
+  int gnulib_default_zero;        /**< 1 to default unresolved Gnulib `@*@` */
+  const char *gnulib_snippet_dir; /**< Directory with `c++defs.h` etc. */
+  int glibc_to_gnulib; /**< 1 to lower Glibc `.h`/skeletons to `.gl.h` */
+  const char *tu_stem; /**< Optional active TU stem (e.g. `"execute"`) */
+  int is_header_tu;    /**< 1 when transforming a `.h` header file, else 0 */
+  const char *emit_reset_fn; /**< Explicit reset fn name (`--emit-reset-fn`) */
+  int emit_tu_reset; /**< 1 to emit per-TU reset fn (`--emit-tu-reset`) */
+  const char *emit_tu_reset_prefix; /**< Prefix for `<prefix>_<tu_stem>` */
+  const cdd_key_val_t *reset_helper_calls; /**< `(tu_stem, helper_fn)` pairs */
+  size_t num_reset_helper_calls;           /**< Count of `reset_helper_calls` */
+  const char *const *null_guard_fns; /**< Functions guarded on NULL ptr args */
+  size_t num_null_guard_fns;         /**< Count of `null_guard_fns` */
+  const cdd_lifecycle_spec_t *lifecycle_specs; /**< `--track-lifecycle` specs */
+  size_t num_lifecycle_specs;      /**< Count of `lifecycle_specs` */
+  const cdd_key_val_t *hook_calls; /**< `(orig_fn, hook_fn)` call hooks */
+  size_t num_hook_calls;           /**< Count of `hook_calls` */
 } cdd_transform_config_t;
 
 /**
@@ -181,7 +242,7 @@ C_CDD_EXPORT cdd_c_error_t cdd_pool_string_safe_len(cdd_cst_tree_t *tree,
  */
 C_CDD_EXPORT cdd_c_error_t cdd_append_int(char *p, int v, char **out_p);
 
-/*
+/**
  * @brief Allocates memory for GNU standardizer transformations.
  *
  * @param[in] sz Number of bytes to allocate.
@@ -376,6 +437,105 @@ C_CDD_EXPORT cdd_c_error_t cdd_transform_c_lowering(
     cdd_cst_tree_t *tree, const cdd_transform_config_t *config);
 
 /**
+ * @brief Instantiates Autoconf `config_h.in`, Gnulib `.in.h`, and Glibc `.gl.h`
+ * templates at the CST level (`CDD_PASS_GNULIB`).
+ *
+ * @param[in,out] tree The CST tree to transform.
+ * @param[in] config Optional configuration specifying template substitutions.
+ * @return CDD_C_SUCCESS on success, or an error code.
+ */
+C_CDD_EXPORT NO_DISCARD cdd_c_error_t cdd_transform_gnulib(
+    cdd_cst_tree_t *tree, const cdd_transform_config_t *config);
+
+/**
+ * @brief Extracts `PACKAGE*` and `VERSION` macro definitions from an Autoconf
+ * `configure.ac` buffer (`AC_INIT`) and optional `.tarball-version` override.
+ *
+ * @param[in] ac_text Null-terminated `configure.ac` source text (or NULL).
+ * @param[in] tarball_ver Optional trimmed `.tarball-version` string (or NULL).
+ * @param[out] out_defs Output heap array of heap-duplicated key/value strings.
+ * @param[out] out_num_defs Output number of entries written to `*out_defs`.
+ * @return CDD_C_SUCCESS on success, or error code on invalid input/OOM.
+ */
+C_CDD_EXPORT NO_DISCARD cdd_c_error_t
+cdd_gnulib_extract_ac_init_text(const char *ac_text, const char *tarball_ver,
+                                cdd_key_val_t **out_defs, size_t *out_num_defs);
+
+/**
+ * @brief Frees a heap-allocated `cdd_key_val_t` array whose `key` and `value`
+ * strings are also heap-allocated.
+ *
+ * @param[in,out] defs Array of key/value pairs to release (or NULL).
+ * @param[in] num_defs Number of entries in `defs`.
+ * @return CDD_C_SUCCESS.
+ */
+C_CDD_EXPORT NO_DISCARD cdd_c_error_t
+cdd_gnulib_key_vals_free(cdd_key_val_t *defs, size_t num_defs);
+
+/**
+ * @brief Collects external-linkage applet symbols (and applet-local header
+ * `extern` declarations) from `tree` into a deduplicated string vector.
+ *
+ * @param[in] tree Parsed CST tree of an applet `.c` or `.h` file.
+ * @param[in] config Active transformation configuration.
+ * @param[in] is_header 1 if `tree` comes from an applet-local `.h` header.
+ * @param[in,out] io_syms Heap array of heap-duplicated symbol strings.
+ * @param[in,out] io_num_syms Current symbol count in `*io_syms`.
+ * @return CDD_C_SUCCESS on success, or error code on OOM/invalid argument.
+ */
+C_CDD_EXPORT NO_DISCARD cdd_c_error_t cdd_multicall_collect_symbols(
+    const cdd_cst_tree_t *tree, const cdd_transform_config_t *config,
+    int is_header, char ***io_syms, size_t *io_num_syms);
+
+/**
+ * @brief Frees a heap-allocated symbol string vector created by
+ * `cdd_multicall_collect_symbols`.
+ *
+ * @param[in,out] syms Array of heap-allocated symbol strings (or NULL).
+ * @param[in] num_syms Number of entries in `syms`.
+ * @return CDD_C_SUCCESS.
+ */
+C_CDD_EXPORT NO_DISCARD cdd_c_error_t
+cdd_multicall_symbols_free(char **syms, size_t num_syms);
+
+/**
+ * @brief Applies multicall applet symbol prefixing (`--multicall-prefix`) and
+ * `main` signature normalization (`--rename-main` /
+ * `--normalize-main-signature`) to `tree`.
+ *
+ * @param[in,out] tree Target CST tree to rewrite.
+ * @param[in] config Active transformation configuration.
+ * @return CDD_C_SUCCESS on success, or an error code.
+ */
+C_CDD_EXPORT NO_DISCARD cdd_c_error_t
+cdd_multicall_apply(cdd_cst_tree_t *tree, const cdd_transform_config_t *config);
+
+/**
+ * @brief Synthesizes re-entrant file-scope and hoisted function-local `static`
+ * state reset functions, NULL-pointer parameter guards, allocator lifecycle
+ * guards, and CST call-site fault-injection hooks (`CDD_PASS_TESTABLE`).
+ *
+ * @param[in,out] tree Target CST tree to transform.
+ * @param[in] config Active transformation configuration.
+ * @return CDD_C_SUCCESS on success, or an error code.
+ */
+C_CDD_EXPORT NO_DISCARD cdd_c_error_t cdd_transform_testable(
+    cdd_cst_tree_t *tree, const cdd_transform_config_t *config);
+
+/**
+ * @brief Lowers `vfork()` and `fork()` wrapper call sites (such as `forkshell`)
+ * under `--with-auto-win-msvc` to CFG-safe caller-frame
+ * `setjmp(*(jmp_buf *)awm_vfork_jb())` subshell frames with global and arena
+ * state snapshots.
+ *
+ * @param[in,out] tree Target CST tree to transform.
+ * @param[in] config Active transformation configuration.
+ * @return CDD_C_SUCCESS on success, or an error code.
+ */
+C_CDD_EXPORT NO_DISCARD cdd_c_error_t cdd_vfork_lowering_apply(
+    cdd_cst_tree_t *tree, const cdd_transform_config_t *config);
+
+/**
  * @brief Runs a deterministic multi-pass CST transformation pipeline in memory.
  *
  * Parses/mutates `tree` in-place across all passes enabled in `pass_mask`
@@ -386,7 +546,7 @@ C_CDD_EXPORT cdd_c_error_t cdd_transform_c_lowering(
  * @param[in] config Optional configuration for lowering passes.
  * @return CDD_C_SUCCESS on success, or an error code.
  */
-C_CDD_EXPORT cdd_c_error_t
+C_CDD_EXPORT NO_DISCARD cdd_c_error_t
 cdd_transform_pipeline(cdd_cst_tree_t *tree, unsigned int pass_mask,
                        const cdd_transform_config_t *config);
 

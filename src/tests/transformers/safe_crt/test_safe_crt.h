@@ -308,6 +308,45 @@ TEST test_cdd_transform_safe_crt(void) {
                                    CDD_SAFE_CRT_OFF,
                                    NULL,
                                    NULL,
+                                   0,
+                                   NULL,
+                                   NULL,
+                                   NULL,
+                                   NULL,
+                                   0,
+                                   0,
+                                   NULL,
+                                   NULL,
+                                   0,
+                                   0,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   0,
+                                   0,
+                                   NULL,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   0,
+                                   NULL,
                                    0};
 
   rc = cdd_cst_parse(az_span_create_from_str(code), &tree);
@@ -574,6 +613,45 @@ TEST test_cdd_transform_safe_crt_extended_functions(void) {
                                    CDD_SAFE_CRT_OFF,
                                    NULL,
                                    NULL,
+                                   0,
+                                   NULL,
+                                   NULL,
+                                   NULL,
+                                   NULL,
+                                   0,
+                                   0,
+                                   NULL,
+                                   NULL,
+                                   0,
+                                   0,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   0,
+                                   0,
+                                   NULL,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   0,
+                                   NULL,
                                    0};
   char *out = NULL;
 
@@ -815,6 +893,45 @@ TEST test_cdd_transform_safe_crt_edge_cases(void) {
                                    CDD_SAFE_CRT_OFF,
                                    NULL,
                                    NULL,
+                                   0,
+                                   NULL,
+                                   NULL,
+                                   NULL,
+                                   NULL,
+                                   0,
+                                   0,
+                                   NULL,
+                                   NULL,
+                                   0,
+                                   0,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   0,
+                                   0,
+                                   NULL,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   0,
+                                   NULL,
+                                   0,
+                                   NULL,
                                    0};
 
   ASSERT_EQ(CDD_C_ERROR_INVALID_ARGUMENT,
@@ -828,14 +945,26 @@ TEST test_cdd_transform_safe_crt_edge_cases(void) {
   {
     const char *guarded_src =
         "void f(void) { char dst[16]; strcpy(dst, \"hi\"); }\n";
+    char *g_out = NULL;
     config.safe_crt_mode = CDD_SAFE_CRT_GUARDED;
     ASSERT_EQ(0, cdd_cst_parse(az_span_create_from_str(guarded_src), &tree));
     ASSERT_EQ(0, cdd_transform_safe_crt(tree, &config));
+    ASSERT_EQ(0, cdd_cst_emit(tree, &g_out));
+    ASSERT(strstr(g_out, "#if defined(_MSC_VER)") != NULL);
+    ASSERT(strstr(g_out, "strcpy_s(") != NULL);
+    ASSERT(strstr(g_out, "#else") != NULL);
+    ASSERT(strstr(g_out, "strcpy(dst, \"hi\");") != NULL);
+    free(g_out);
+    g_out = NULL;
     g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
     tree = NULL;
 
     ASSERT_EQ(0, cdd_cst_parse(az_span_create_from_str(guarded_src), &tree));
     ASSERT_EQ(0, cdd_transform_safe_crt(tree, NULL));
+    ASSERT_EQ(0, cdd_cst_emit(tree, &g_out));
+    ASSERT(strstr(g_out, "#if defined(_MSC_VER)") != NULL);
+    free(g_out);
+    g_out = NULL;
     g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
   }
   g_fail_io_after = -1;

@@ -53,6 +53,8 @@ static cdd_c_error_t parse_param_bracket_attr(char *attr, struct DocParam *p) {
   cdd_c_error_t rc_opt;
 
   if (strncmp(attr, "in:", 3) == 0) {
+    C_CDD_FREE(p->in_loc);
+    p->in_loc = NULL;
     return c_cdd_strdup(attr + 3, &p->in_loc);
   }
   if (strcmp(attr, "required") == 0) {
@@ -60,8 +62,8 @@ static cdd_c_error_t parse_param_bracket_attr(char *attr, struct DocParam *p) {
     return CDD_C_SUCCESS;
   }
   if (strncmp(attr, "contentType:", 12) == 0) {
-    if (p->content_type)
-      C_CDD_FREE(p->content_type);
+    C_CDD_FREE(p->content_type);
+    p->content_type = NULL;
     return c_cdd_strdup(attr + 12, &p->content_type);
   }
   if (strncmp(attr, "format:", 7) == 0 || strncmp(attr, "format=", 7) == 0) {
@@ -70,16 +72,16 @@ static cdd_c_error_t parse_param_bracket_attr(char *attr, struct DocParam *p) {
     if (rc != CDD_C_SUCCESS)
       return rc;
     if (*val) {
-      if (p->format)
-        C_CDD_FREE(p->format);
+      C_CDD_FREE(p->format);
+      p->format = NULL;
       return c_cdd_strdup(val, &p->format);
     }
     return CDD_C_SUCCESS;
   }
   if (strncmp(attr, "collectionFormat:", 17) == 0 ||
       strncmp(attr, "collectionFormat=", 17) == 0) {
-    if (p->collection_format)
-      C_CDD_FREE(p->collection_format);
+    C_CDD_FREE(p->collection_format);
+    p->collection_format = NULL;
     return c_cdd_strdup(attr + 17, &p->collection_format);
   }
   if (strncmp(attr, "style:", 6) == 0) {

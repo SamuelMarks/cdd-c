@@ -6,10 +6,6 @@
 /** @brief Header guard for cdd_dsl_tokenizer.h */
 #define CDD_DSL_TOKENIZER_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
-
 /* clang-format off */
 #include "c_cdd_export.h"
 #include "c_cdd/no_discard.h"
@@ -17,6 +13,10 @@ extern "C" {
 #include "cdd_dsl_token.h"
 #include <stddef.h>
 /* clang-format on */
+
+#ifdef __cplusplus
+extern "C" {
+#endif /* __cplusplus */
 
 /**
  * @brief An array of parsed tokens.

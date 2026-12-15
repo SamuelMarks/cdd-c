@@ -71,11 +71,15 @@ cdd_c_error_t weaver_translate_gcc_attributes(struct PatchList *patches,
         /* Unused variables are handled via explicit conditional checks; as an
          * attribute it can be tricky. */
       } else if (strstr(attr_text, "noreturn")) {
-        cdd_c_error_t r =
-            c_cdd_strdup("#if "
-                         "defined(_MSC_VER)\n__declspec(noreturn)\n#else\n__"
-                         "attribute__((noreturn))\n#endif\n",
-                         &replacement);
+        cdd_c_error_t r = c_cdd_strdup(
+            "#if defined(__GNUC__) || defined(__clang__)\n"
+            "__attribute__((__noreturn__))\n"
+            "#elif defined(_MSC_VER)\n"
+            "__declspec(noreturn)\n"
+            "#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L\n"
+            "_Noreturn\n"
+            "#endif\n",
+            &replacement);
         if (r != CDD_C_SUCCESS) {
           C_CDD_FREE(attr_text);
           return r;

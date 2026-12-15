@@ -206,7 +206,8 @@ static cdd_c_error_t cdd_cst_node_tree_free(cdd_cst_node_t *node) {
     return CDD_C_SUCCESS;
   for (i = 0; i < node->num_children; i++) {
     if (node->children[i].kind == CDD_CST_CHILD_NODE) {
-      rc = cdd_cst_node_tree_free(node->children[i].val.node);
+      rc = CDD_C_FIRST_ERR(rc,
+                           cdd_cst_node_tree_free(node->children[i].val.node));
     }
   }
   return cdd_c_keep_err(rc, cdd_cst_free_node_only(node));

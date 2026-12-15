@@ -71,6 +71,8 @@ typedef int cdd_socket_t;
 #endif
 #endif
 #endif
+/** @brief Platform-neutral invalid socket sentinel */
+#define CDD_INVALID_SOCKET ((cdd_socket_t)INVALID_SOCKET)
 
 #if !defined(__WATCOMC__) && !defined(__DOS__) && !defined(__EMSCRIPTEN__) &&  \
     !defined(__wasi__)
@@ -985,7 +987,7 @@ serve_json_rpc_run(const cdd_serve_json_rpc_config_t *config) {
 #else
   int port;
   size_t remaining_requests;
-  cdd_socket_t server_fd;
+  cdd_socket_t server_fd = CDD_INVALID_SOCKET;
   struct sockaddr_in addr;
   cdd_c_error_t rc = CDD_C_SUCCESS;
 
@@ -1008,7 +1010,7 @@ serve_json_rpc_run(const cdd_serve_json_rpc_config_t *config) {
 
   rc = serve_socket_create(AF_INET, SOCK_STREAM, 0, &server_fd);
   if (rc != CDD_C_SUCCESS)
-    return rc;
+    goto cleanup_srv;
 
 #if !defined(_WIN32)
   {
@@ -1072,11 +1074,15 @@ serve_json_rpc_run(const cdd_serve_json_rpc_config_t *config) {
   }
 
 cleanup_srv:
+  if (server_fd != CDD_INVALID_SOCKET) {
 #if defined(_WIN32)
-  closesocket(server_fd);
-  WSACleanup();
+    closesocket(server_fd);
 #else
-  close(server_fd);
+    close(server_fd);
+#endif
+  }
+#if defined(_WIN32)
+  WSACleanup();
 #endif
   return rc;
 #endif

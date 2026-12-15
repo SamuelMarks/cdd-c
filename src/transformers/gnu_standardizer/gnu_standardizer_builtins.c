@@ -7,26 +7,93 @@
 #include "gnu_standardizer_internal.h"
 /* clang-format on */
 
-/** @brief Bitmask flags for portable builtin/intrinsic shims injected per TU.
+/** @brief Exact per-variant bitmask flags for portable builtin/intrinsic shims.
  */
-enum gnu_builtin_shim_flags_t {
-  GNU_SHIM_CLZ = 1u << 0,
-  GNU_SHIM_CTZ = 1u << 1,
-  GNU_SHIM_FFS = 1u << 2,
-  GNU_SHIM_POPCOUNT = 1u << 3,
-  GNU_SHIM_PARITY = 1u << 4,
-  GNU_SHIM_BSWAP16 = 1u << 5,
-  GNU_SHIM_BSWAP32 = 1u << 6,
-  GNU_SHIM_BSWAP64 = 1u << 7,
-  GNU_SHIM_OVF_ADD = 1u << 8,
-  GNU_SHIM_OVF_SUB = 1u << 9,
-  GNU_SHIM_OVF_MUL = 1u << 10,
-  GNU_SHIM_ASM_BARRIER = 1u << 11,
-  GNU_SHIM_ASM_PAUSE = 1u << 12,
-  GNU_SHIM_ASM_RDTSC = 1u << 13,
-  GNU_SHIM_ASM_CPUID = 1u << 14,
-  GNU_SHIM_TRAP_MSVC = 1u << 15
-};
+#define GNU_SHIM_CLZ (((uint64_t)1u) << 0)
+/** @brief Bitmask flag for `__cdd_builtin_clzl`. */
+#define GNU_SHIM_CLZL (((uint64_t)1u) << 1)
+/** @brief Bitmask flag for `__cdd_builtin_clzll`. */
+#define GNU_SHIM_CLZLL (((uint64_t)1u) << 2)
+/** @brief Bitmask flag for `__cdd_builtin_ctz`. */
+#define GNU_SHIM_CTZ (((uint64_t)1u) << 3)
+/** @brief Bitmask flag for `__cdd_builtin_ctzl`. */
+#define GNU_SHIM_CTZL (((uint64_t)1u) << 4)
+/** @brief Bitmask flag for `__cdd_builtin_ctzll`. */
+#define GNU_SHIM_CTZLL (((uint64_t)1u) << 5)
+/** @brief Bitmask flag for `__cdd_builtin_ffs`. */
+#define GNU_SHIM_FFS (((uint64_t)1u) << 6)
+/** @brief Bitmask flag for `__cdd_builtin_ffsl`. */
+#define GNU_SHIM_FFSL (((uint64_t)1u) << 7)
+/** @brief Bitmask flag for `__cdd_builtin_ffsll`. */
+#define GNU_SHIM_FFSLL (((uint64_t)1u) << 8)
+/** @brief Bitmask flag for `__cdd_builtin_popcount`. */
+#define GNU_SHIM_POPCOUNT (((uint64_t)1u) << 9)
+/** @brief Bitmask flag for `__cdd_builtin_popcountl`. */
+#define GNU_SHIM_POPCOUNTL (((uint64_t)1u) << 10)
+/** @brief Bitmask flag for `__cdd_builtin_popcountll`. */
+#define GNU_SHIM_POPCOUNTLL (((uint64_t)1u) << 11)
+/** @brief Bitmask flag for `__cdd_builtin_parity`. */
+#define GNU_SHIM_PARITY (((uint64_t)1u) << 12)
+/** @brief Bitmask flag for `__cdd_builtin_parityl`. */
+#define GNU_SHIM_PARITYL (((uint64_t)1u) << 13)
+/** @brief Bitmask flag for `__cdd_builtin_parityll`. */
+#define GNU_SHIM_PARITYLL (((uint64_t)1u) << 14)
+/** @brief Bitmask flag for `__cdd_builtin_bswap16`. */
+#define GNU_SHIM_BSWAP16 (((uint64_t)1u) << 15)
+/** @brief Bitmask flag for `__cdd_builtin_bswap32`. */
+#define GNU_SHIM_BSWAP32 (((uint64_t)1u) << 16)
+/** @brief Bitmask flag for `__cdd_builtin_bswap64`. */
+#define GNU_SHIM_BSWAP64 (((uint64_t)1u) << 17)
+/** @brief Bitmask flag for `__cdd_builtin_sadd_overflow`. */
+#define GNU_SHIM_SADD_OVF (((uint64_t)1u) << 18)
+/** @brief Bitmask flag for `__cdd_builtin_saddl_overflow`. */
+#define GNU_SHIM_SADDL_OVF (((uint64_t)1u) << 19)
+/** @brief Bitmask flag for `__cdd_builtin_saddll_overflow`. */
+#define GNU_SHIM_SADDLL_OVF (((uint64_t)1u) << 20)
+/** @brief Bitmask flag for `__cdd_builtin_uadd_overflow`. */
+#define GNU_SHIM_UADD_OVF (((uint64_t)1u) << 21)
+/** @brief Bitmask flag for `__cdd_builtin_uaddl_overflow`. */
+#define GNU_SHIM_UADDL_OVF (((uint64_t)1u) << 22)
+/** @brief Bitmask flag for `__cdd_builtin_uaddll_overflow`. */
+#define GNU_SHIM_UADDLL_OVF (((uint64_t)1u) << 23)
+/** @brief Bitmask flag for `__cdd_builtin_ssub_overflow`. */
+#define GNU_SHIM_SSUB_OVF (((uint64_t)1u) << 24)
+/** @brief Bitmask flag for `__cdd_builtin_ssubl_overflow`. */
+#define GNU_SHIM_SSUBL_OVF (((uint64_t)1u) << 25)
+/** @brief Bitmask flag for `__cdd_builtin_ssubll_overflow`. */
+#define GNU_SHIM_SSUBLL_OVF (((uint64_t)1u) << 26)
+/** @brief Bitmask flag for `__cdd_builtin_usub_overflow`. */
+#define GNU_SHIM_USUB_OVF (((uint64_t)1u) << 27)
+/** @brief Bitmask flag for `__cdd_builtin_usubl_overflow`. */
+#define GNU_SHIM_USUBL_OVF (((uint64_t)1u) << 28)
+/** @brief Bitmask flag for `__cdd_builtin_usubll_overflow`. */
+#define GNU_SHIM_USUBLL_OVF (((uint64_t)1u) << 29)
+/** @brief Bitmask flag for `__cdd_builtin_smul_overflow`. */
+#define GNU_SHIM_SMUL_OVF (((uint64_t)1u) << 30)
+/** @brief Bitmask flag for `__cdd_builtin_smull_overflow`. */
+#define GNU_SHIM_SMULL_OVF (((uint64_t)1u) << 31)
+/** @brief Bitmask flag for `__cdd_builtin_smulll_overflow`. */
+#define GNU_SHIM_SMULLL_OVF (((uint64_t)1u) << 32)
+/** @brief Bitmask flag for `__cdd_builtin_umul_overflow`. */
+#define GNU_SHIM_UMUL_OVF (((uint64_t)1u) << 33)
+/** @brief Bitmask flag for `__cdd_builtin_umull_overflow`. */
+#define GNU_SHIM_UMULL_OVF (((uint64_t)1u) << 34)
+/** @brief Bitmask flag for `__cdd_builtin_umulll_overflow`. */
+#define GNU_SHIM_UMULLL_OVF (((uint64_t)1u) << 35)
+/** @brief Bitmask flag for `_ReadWriteBarrier` shim. */
+#define GNU_SHIM_ASM_BARRIER (((uint64_t)1u) << 36)
+/** @brief Bitmask flag for `_mm_pause` shim. */
+#define GNU_SHIM_ASM_PAUSE (((uint64_t)1u) << 37)
+/** @brief Bitmask flag for `__rdtsc` shim. */
+#define GNU_SHIM_ASM_RDTSC (((uint64_t)1u) << 38)
+/** @brief Bitmask flag for `__cpuid` shim. */
+#define GNU_SHIM_ASM_CPUID (((uint64_t)1u) << 39)
+/** @brief Bitmask flag for `__debugbreak` shim. */
+#define GNU_SHIM_TRAP_MSVC (((uint64_t)1u) << 40)
+/** @brief Group bitmask of all bit-manipulation `l`-width shims. */
+#define GNU_SHIM_BITOPS_L_MASK                                                 \
+  (GNU_SHIM_CLZL | GNU_SHIM_CTZL | GNU_SHIM_FFSL | GNU_SHIM_POPCOUNTL |        \
+   GNU_SHIM_PARITYL)
 
 /**
  * @brief Appends a string fragment into `hdr` within `cap`.
@@ -323,18 +390,268 @@ static cdd_c_error_t gnu_eval_const_arg(cdd_cst_tree_t *tree,
 }
 
 /**
- * @brief Prepends required portable builtin/intrinsic C89/MSVC helper
- * definitions to the root of `tree` based on `shim_mask`.
+ * @brief Table entry describing a single self-contained C89/MSVC builtin shim.
+ */
+struct gnu_shim_def_entry_t {
+  uint64_t flag;    /**< Exact `GNU_SHIM_*` bit flag */
+  const char *code; /**< Guarded self-contained helper source fragment */
+};
+
+/**
+ * @brief Prepends only the exact width variants of portable builtin/intrinsic
+ * C89/MSVC helper definitions referenced in `tree` based on `shim_mask`
+ * (preventing OpenWatcom `W202` and MSVC `C4505` unused-function warnings and
+ * avoiding raw `__attribute__` or `__extension__` in preprocessor branches).
  *
  * @param[in,out] tree CST tree.
- * @param[in] shim_mask Bitmask of `enum gnu_builtin_shim_flags_t`.
+ * @param[in] shim_mask 64-bit mask of `GNU_SHIM_*` flags.
  * @return CDD_C_SUCCESS or error code.
  */
 static cdd_c_error_t gnu_inject_builtin_shims(cdd_cst_tree_t *tree,
-                                              unsigned int shim_mask) {
+                                              uint64_t shim_mask) {
+  static const struct gnu_shim_def_entry_t k_shims[] = {
+      {GNU_SHIM_ASM_BARRIER,
+       "#ifndef CDD_BI_SHIM_BARRIER\n#define CDD_BI_SHIM_BARRIER\n"
+       "#ifdef _MSC_VER\nvoid _ReadWriteBarrier(void);\n"
+       "#pragma intrinsic(_ReadWriteBarrier)\n#else\n"
+       "#define _ReadWriteBarrier() ((void)0)\n#endif\n#endif\n"},
+      {GNU_SHIM_ASM_PAUSE,
+       "#ifndef CDD_BI_SHIM_PAUSE\n#define CDD_BI_SHIM_PAUSE\n"
+       "#ifdef _MSC_VER\nvoid _mm_pause(void);\n#else\n"
+       "#define _mm_pause() ((void)0)\n#endif\n#endif\n"},
+      {GNU_SHIM_ASM_RDTSC,
+       "#ifndef CDD_BI_SHIM_RDTSC\n#define CDD_BI_SHIM_RDTSC\n"
+       "#ifdef _MSC_VER\nunsigned __int64 __rdtsc(void);\n"
+       "#pragma intrinsic(__rdtsc)\n#endif\n#endif\n"},
+      {GNU_SHIM_ASM_CPUID,
+       "#ifndef CDD_BI_SHIM_CPUID\n#define CDD_BI_SHIM_CPUID\n"
+       "#ifdef _MSC_VER\nvoid __cpuid(int[4], int);\n"
+       "#pragma intrinsic(__cpuid)\n#endif\n#endif\n"},
+      {GNU_SHIM_TRAP_MSVC,
+       "#ifndef CDD_BI_SHIM_TRAP\n#define CDD_BI_SHIM_TRAP\n"
+       "#ifdef _MSC_VER\nvoid __cdecl __debugbreak(void);\n#endif\n#endif\n"},
+      {GNU_SHIM_CLZ,
+       "#ifndef CDD_BI_SHIM_CLZ32\n#define CDD_BI_SHIM_CLZ32\n"
+       "static CDD_BI_INLINE int __cdd_builtin_clz(unsigned int x) {\n"
+       "  int n = 0;\n  if (x == 0) return 32;\n"
+       "  while ((x & 0x80000000U) == 0) { n++; x <<= 1; }\n"
+       "  return n;\n}\n#endif\n"},
+      {GNU_SHIM_CLZL,
+       "#ifndef CDD_BI_SHIM_CLZL\n#define CDD_BI_SHIM_CLZL\n"
+       "static CDD_BI_INLINE int __cdd_builtin_clzl(unsigned long x) {\n"
+       "  int bits = (int)(sizeof(unsigned long) * 8U);\n"
+       "  int n = 0;\n"
+       "  unsigned long msb = ((unsigned long)1UL) << (bits - 1);\n"
+       "  if (x == 0) return bits;\n"
+       "  while ((x & msb) == 0) { n++; x <<= 1; }\n"
+       "  return n;\n}\n#endif\n"},
+      {GNU_SHIM_CLZLL,
+       "#ifndef CDD_BI_SHIM_CLZLL\n#define CDD_BI_SHIM_CLZLL\n"
+       "static CDD_BI_INLINE int __cdd_builtin_clzll(cdd_bi_u64_t x) {\n"
+       "  int n = 0;\n  if (x == 0) return 64;\n"
+       "  while ((x & (((cdd_bi_u64_t)1) << 63)) == 0) { n++; x <<= 1; }\n"
+       "  return n;\n}\n#endif\n"},
+      {GNU_SHIM_CTZ,
+       "#ifndef CDD_BI_SHIM_CTZ32\n#define CDD_BI_SHIM_CTZ32\n"
+       "static CDD_BI_INLINE int __cdd_builtin_ctz(unsigned int x) {\n"
+       "  int n = 0;\n  if (x == 0) return 32;\n"
+       "  while ((x & 1U) == 0) { n++; x >>= 1; }\n"
+       "  return n;\n}\n#endif\n"},
+      {GNU_SHIM_CTZL,
+       "#ifndef CDD_BI_SHIM_CTZL\n#define CDD_BI_SHIM_CTZL\n"
+       "static CDD_BI_INLINE int __cdd_builtin_ctzl(unsigned long x) {\n"
+       "  int n = 0;\n"
+       "  if (x == 0) return (int)(sizeof(unsigned long) * 8U);\n"
+       "  while ((x & 1UL) == 0) { n++; x >>= 1; }\n"
+       "  return n;\n}\n#endif\n"},
+      {GNU_SHIM_CTZLL,
+       "#ifndef CDD_BI_SHIM_CTZLL\n#define CDD_BI_SHIM_CTZLL\n"
+       "static CDD_BI_INLINE int __cdd_builtin_ctzll(cdd_bi_u64_t x) {\n"
+       "  int n = 0;\n  if (x == 0) return 64;\n"
+       "  while ((x & 1U) == 0) { n++; x >>= 1; }\n"
+       "  return n;\n}\n#endif\n"},
+      {GNU_SHIM_FFS, "#ifndef CDD_BI_SHIM_FFS32\n#define CDD_BI_SHIM_FFS32\n"
+                     "static CDD_BI_INLINE int __cdd_builtin_ffs(int x) {\n"
+                     "  unsigned int ux = (unsigned int)x;\n  int n = 1;\n"
+                     "  if (ux == 0) return 0;\n"
+                     "  while ((ux & 1U) == 0) { n++; ux >>= 1; }\n"
+                     "  return n;\n}\n#endif\n"},
+      {GNU_SHIM_FFSL, "#ifndef CDD_BI_SHIM_FFSL\n#define CDD_BI_SHIM_FFSL\n"
+                      "static CDD_BI_INLINE int __cdd_builtin_ffsl(long x) {\n"
+                      "  unsigned long ux = (unsigned long)x;\n  int n = 1;\n"
+                      "  if (ux == 0) return 0;\n"
+                      "  while ((ux & 1UL) == 0) { n++; ux >>= 1; }\n"
+                      "  return n;\n}\n#endif\n"},
+      {GNU_SHIM_FFSLL,
+       "#ifndef CDD_BI_SHIM_FFSLL\n#define CDD_BI_SHIM_FFSLL\n"
+       "static CDD_BI_INLINE int __cdd_builtin_ffsll(cdd_bi_i64_t x) {\n"
+       "  cdd_bi_u64_t ux = (cdd_bi_u64_t)x;\n  int n = 1;\n"
+       "  if (ux == 0) return 0;\n"
+       "  while ((ux & 1U) == 0) { n++; ux >>= 1; }\n"
+       "  return n;\n}\n#endif\n"},
+      {GNU_SHIM_POPCOUNT,
+       "#ifndef CDD_BI_SHIM_POP32\n#define CDD_BI_SHIM_POP32\n"
+       "static CDD_BI_INLINE int __cdd_builtin_popcount(unsigned int x) {\n"
+       "  int c = 0;\n  while (x) { x &= (x - 1U); c++; }\n  return c;\n}\n"
+       "#endif\n"},
+      {GNU_SHIM_POPCOUNTL,
+       "#ifndef CDD_BI_SHIM_POPL\n#define CDD_BI_SHIM_POPL\n"
+       "static CDD_BI_INLINE int __cdd_builtin_popcountl(unsigned long x) {\n"
+       "  int c = 0;\n  while (x) { x &= (x - 1UL); c++; }\n  return c;\n}\n"
+       "#endif\n"},
+      {GNU_SHIM_POPCOUNTLL,
+       "#ifndef CDD_BI_SHIM_POPLL\n#define CDD_BI_SHIM_POPLL\n"
+       "static CDD_BI_INLINE int __cdd_builtin_popcountll(cdd_bi_u64_t x) {\n"
+       "  int c = 0;\n  while (x) { x &= (x - 1U); c++; }\n  return c;\n}\n"
+       "#endif\n"},
+      {GNU_SHIM_PARITY,
+       "#ifndef CDD_BI_SHIM_PAR32\n#define CDD_BI_SHIM_PAR32\n"
+       "static CDD_BI_INLINE int __cdd_builtin_parity(unsigned int x) {\n"
+       "  int c = 0;\n  while (x) { x &= (x - 1U); c ^= 1; }\n  return c;\n}\n"
+       "#endif\n"},
+      {GNU_SHIM_PARITYL,
+       "#ifndef CDD_BI_SHIM_PARL\n#define CDD_BI_SHIM_PARL\n"
+       "static CDD_BI_INLINE int __cdd_builtin_parityl(unsigned long x) {\n"
+       "  int c = 0;\n  while (x) { x &= (x - 1UL); c ^= 1; }\n  return c;\n}\n"
+       "#endif\n"},
+      {GNU_SHIM_PARITYLL,
+       "#ifndef CDD_BI_SHIM_PARLL\n#define CDD_BI_SHIM_PARLL\n"
+       "static CDD_BI_INLINE int __cdd_builtin_parityll(cdd_bi_u64_t x) {\n"
+       "  int c = 0;\n  while (x) { x &= (x - 1U); c ^= 1; }\n  return c;\n}\n"
+       "#endif\n"},
+      {GNU_SHIM_BSWAP16,
+       "#ifndef CDD_BI_SHIM_BSWAP16\n#define CDD_BI_SHIM_BSWAP16\n"
+       "static CDD_BI_INLINE unsigned short __cdd_builtin_bswap16("
+       "unsigned short x) {\n"
+       "  return (unsigned short)((x << 8) | (x >> 8));\n}\n#endif\n"},
+      {GNU_SHIM_BSWAP32,
+       "#ifndef CDD_BI_SHIM_BSWAP32\n#define CDD_BI_SHIM_BSWAP32\n"
+       "static CDD_BI_INLINE unsigned int __cdd_builtin_bswap32("
+       "unsigned int x) {\n"
+       "  return ((x & 0x000000FFU) << 24) | ((x & 0x0000FF00U) << 8) |\n"
+       "         ((x & 0x00FF0000U) >> 8) | ((x & 0xFF000000U) >> 24);\n}\n"
+       "#endif\n"},
+      {GNU_SHIM_BSWAP64,
+       "#ifndef CDD_BI_SHIM_BSWAP64\n#define CDD_BI_SHIM_BSWAP64\n"
+       "static CDD_BI_INLINE cdd_bi_u64_t __cdd_builtin_bswap64("
+       "cdd_bi_u64_t x) {\n"
+       "  return ((x & 0xFFU) << 56) | (((x >> 8) & 0xFFU) << 48) |\n"
+       "         (((x >> 16) & 0xFFU) << 40) | (((x >> 24) & 0xFFU) << 32) |\n"
+       "         (((x >> 32) & 0xFFU) << 24) | (((x >> 40) & 0xFFU) << 16) |\n"
+       "         (((x >> 48) & 0xFFU) << 8) | ((x >> 56) & 0xFFU);\n}\n"
+       "#endif\n"},
+      {GNU_SHIM_SADD_OVF,
+       "#ifndef CDD_BI_SHIM_SADD\n#define CDD_BI_SHIM_SADD\n"
+       "static CDD_BI_INLINE int __cdd_builtin_sadd_overflow("
+       "int a, int b, int *r) {\n"
+       "  unsigned int ua = (unsigned int)a, ub = (unsigned int)b;\n"
+       "  unsigned int ur = ua + ub;\n  *r = (int)ur;\n"
+       "  return (((ua ^ ur) & (ub ^ ur)) >> 31) != 0;\n}\n#endif\n"},
+      {GNU_SHIM_UADD_OVF,
+       "#ifndef CDD_BI_SHIM_UADD\n#define CDD_BI_SHIM_UADD\n"
+       "static CDD_BI_INLINE int __cdd_builtin_uadd_overflow("
+       "unsigned int a, unsigned int b, unsigned int *r) {\n"
+       "  *r = a + b;\n  return *r < a;\n}\n#endif\n"},
+      {GNU_SHIM_SADDL_OVF,
+       "#ifndef CDD_BI_SHIM_SADDL\n#define CDD_BI_SHIM_SADDL\n"
+       "static CDD_BI_INLINE int __cdd_builtin_saddl_overflow("
+       "long a, long b, long *r) {\n"
+       "  unsigned long ua = (unsigned long)a, ub = (unsigned long)b;\n"
+       "  unsigned long ur = ua + ub;\n  *r = (long)ur;\n"
+       "  return (((ua ^ ur) & (ub ^ ur)) >> (sizeof(long) * 8 - 1)) != 0;\n"
+       "}\n#endif\n"},
+      {GNU_SHIM_UADDL_OVF,
+       "#ifndef CDD_BI_SHIM_UADDL\n#define CDD_BI_SHIM_UADDL\n"
+       "static CDD_BI_INLINE int __cdd_builtin_uaddl_overflow("
+       "unsigned long a, unsigned long b, unsigned long *r) {\n"
+       "  *r = a + b;\n  return *r < a;\n}\n#endif\n"},
+      {GNU_SHIM_SADDLL_OVF,
+       "#ifndef CDD_BI_SHIM_SADDLL\n#define CDD_BI_SHIM_SADDLL\n"
+       "static CDD_BI_INLINE int __cdd_builtin_saddll_overflow("
+       "cdd_bi_i64_t a, cdd_bi_i64_t b, cdd_bi_i64_t *r) {\n"
+       "  cdd_bi_u64_t ua = (cdd_bi_u64_t)a, ub = (cdd_bi_u64_t)b;\n"
+       "  cdd_bi_u64_t ur = ua + ub;\n  *r = (cdd_bi_i64_t)ur;\n"
+       "  return (((ua ^ ur) & (ub ^ ur)) >> 63) != 0;\n}\n#endif\n"},
+      {GNU_SHIM_UADDLL_OVF,
+       "#ifndef CDD_BI_SHIM_UADDLL\n#define CDD_BI_SHIM_UADDLL\n"
+       "static CDD_BI_INLINE int __cdd_builtin_uaddll_overflow("
+       "cdd_bi_u64_t a, cdd_bi_u64_t b, cdd_bi_u64_t *r) {\n"
+       "  *r = a + b;\n  return *r < a;\n}\n#endif\n"},
+      {GNU_SHIM_SSUB_OVF,
+       "#ifndef CDD_BI_SHIM_SSUB\n#define CDD_BI_SHIM_SSUB\n"
+       "static CDD_BI_INLINE int __cdd_builtin_ssub_overflow("
+       "int a, int b, int *r) {\n"
+       "  unsigned int ua = (unsigned int)a, ub = (unsigned int)b;\n"
+       "  unsigned int ur = ua - ub;\n  *r = (int)ur;\n"
+       "  return (((ua ^ ub) & (ua ^ ur)) >> 31) != 0;\n}\n#endif\n"},
+      {GNU_SHIM_USUB_OVF,
+       "#ifndef CDD_BI_SHIM_USUB\n#define CDD_BI_SHIM_USUB\n"
+       "static CDD_BI_INLINE int __cdd_builtin_usub_overflow("
+       "unsigned int a, unsigned int b, unsigned int *r) {\n"
+       "  *r = a - b;\n  return a < b;\n}\n#endif\n"},
+      {GNU_SHIM_SSUBL_OVF,
+       "#ifndef CDD_BI_SHIM_SSUBL\n#define CDD_BI_SHIM_SSUBL\n"
+       "static CDD_BI_INLINE int __cdd_builtin_ssubl_overflow("
+       "long a, long b, long *r) {\n"
+       "  unsigned long ua = (unsigned long)a, ub = (unsigned long)b;\n"
+       "  unsigned long ur = ua - ub;\n  *r = (long)ur;\n"
+       "  return (((ua ^ ub) & (ua ^ ur)) >> (sizeof(long) * 8 - 1)) != 0;\n"
+       "}\n#endif\n"},
+      {GNU_SHIM_USUBL_OVF,
+       "#ifndef CDD_BI_SHIM_USUBL\n#define CDD_BI_SHIM_USUBL\n"
+       "static CDD_BI_INLINE int __cdd_builtin_usubl_overflow("
+       "unsigned long a, unsigned long b, unsigned long *r) {\n"
+       "  *r = a - b;\n  return a < b;\n}\n#endif\n"},
+      {GNU_SHIM_SSUBLL_OVF,
+       "#ifndef CDD_BI_SHIM_SSUBLL\n#define CDD_BI_SHIM_SSUBLL\n"
+       "static CDD_BI_INLINE int __cdd_builtin_ssubll_overflow("
+       "cdd_bi_i64_t a, cdd_bi_i64_t b, cdd_bi_i64_t *r) {\n"
+       "  cdd_bi_u64_t ua = (cdd_bi_u64_t)a, ub = (cdd_bi_u64_t)b;\n"
+       "  cdd_bi_u64_t ur = ua - ub;\n  *r = (cdd_bi_i64_t)ur;\n"
+       "  return (((ua ^ ub) & (ua ^ ur)) >> 63) != 0;\n}\n#endif\n"},
+      {GNU_SHIM_USUBLL_OVF,
+       "#ifndef CDD_BI_SHIM_USUBLL\n#define CDD_BI_SHIM_USUBLL\n"
+       "static CDD_BI_INLINE int __cdd_builtin_usubll_overflow("
+       "cdd_bi_u64_t a, cdd_bi_u64_t b, cdd_bi_u64_t *r) {\n"
+       "  *r = a - b;\n  return a < b;\n}\n#endif\n"},
+      {GNU_SHIM_SMUL_OVF,
+       "#ifndef CDD_BI_SHIM_SMUL\n#define CDD_BI_SHIM_SMUL\n"
+       "static CDD_BI_INLINE int __cdd_builtin_smul_overflow("
+       "int a, int b, int *r) {\n"
+       "  cdd_bi_i64_t p = (cdd_bi_i64_t)a * (cdd_bi_i64_t)b;\n"
+       "  *r = (int)p;\n  return p != (cdd_bi_i64_t)*r;\n}\n#endif\n"},
+      {GNU_SHIM_UMUL_OVF,
+       "#ifndef CDD_BI_SHIM_UMUL\n#define CDD_BI_SHIM_UMUL\n"
+       "static CDD_BI_INLINE int __cdd_builtin_umul_overflow("
+       "unsigned int a, unsigned int b, unsigned int *r) {\n"
+       "  cdd_bi_u64_t p = (cdd_bi_u64_t)a * (cdd_bi_u64_t)b;\n"
+       "  *r = (unsigned int)p;\n  return (p >> 32) != 0;\n}\n#endif\n"},
+      {GNU_SHIM_SMULL_OVF,
+       "#ifndef CDD_BI_SHIM_SMULL\n#define CDD_BI_SHIM_SMULL\n"
+       "static CDD_BI_INLINE int __cdd_builtin_smull_overflow("
+       "long a, long b, long *r) {\n"
+       "  *r = (long)((unsigned long)a * (unsigned long)b);\n"
+       "  return (a != 0 && *r / a != b);\n}\n#endif\n"},
+      {GNU_SHIM_UMULL_OVF,
+       "#ifndef CDD_BI_SHIM_UMULL\n#define CDD_BI_SHIM_UMULL\n"
+       "static CDD_BI_INLINE int __cdd_builtin_umull_overflow("
+       "unsigned long a, unsigned long b, unsigned long *r) {\n"
+       "  *r = a * b;\n  return (a != 0 && *r / a != b);\n}\n#endif\n"},
+      {GNU_SHIM_SMULLL_OVF,
+       "#ifndef CDD_BI_SHIM_SMULLL\n#define CDD_BI_SHIM_SMULLL\n"
+       "static CDD_BI_INLINE int __cdd_builtin_smulll_overflow("
+       "cdd_bi_i64_t a, cdd_bi_i64_t b, cdd_bi_i64_t *r) {\n"
+       "  *r = (cdd_bi_i64_t)((cdd_bi_u64_t)a * (cdd_bi_u64_t)b);\n"
+       "  return (a != 0 && *r / a != b);\n}\n#endif\n"},
+      {GNU_SHIM_UMULLL_OVF,
+       "#ifndef CDD_BI_SHIM_UMULLL\n#define CDD_BI_SHIM_UMULLL\n"
+       "static CDD_BI_INLINE int __cdd_builtin_umulll_overflow("
+       "cdd_bi_u64_t a, cdd_bi_u64_t b, cdd_bi_u64_t *r) {\n"
+       "  *r = a * b;\n  return (a != 0 && *r / a != b);\n}\n#endif\n"}};
   char *hdr = NULL;
   size_t cap = 16384;
   size_t len = 0;
+  size_t si;
   cdd_c_error_t rc;
 
   rc = gnu_malloc(cap, (void **)&hdr);
@@ -348,317 +665,30 @@ static cdd_c_error_t gnu_inject_builtin_shims(cdd_cst_tree_t *tree,
                        "#if defined(_MSC_VER) || defined(__WATCOMC__)\n"
                        "#define CDD_BI_INLINE __inline\n"
                        "typedef __int64 cdd_bi_i64_t;\n"
-                       "typedef unsigned __int64 cdd_bi_u64_t;\n"
-                       "#elif defined(__GNUC__) || defined(__clang__)\n"
-                       "#define CDD_BI_INLINE __inline__ "
-                       "__attribute__((__unused__))\n"
-                       "__extension__ typedef long long cdd_bi_i64_t;\n"
-                       "__extension__ typedef unsigned long long "
-                       "cdd_bi_u64_t;\n"
-                       "#else\n");
+                       "typedef unsigned __int64 cdd_bi_u64_t;\n");
   if (rc != CDD_C_SUCCESS)
     goto cleanup;
   rc = gnu_shim_append(hdr, cap, &len,
-                       "#define CDD_BI_INLINE\n"
-                       "#if defined(__STDC_VERSION__) && __STDC_VERSION__ "
+                       "#elif defined(__STDC_VERSION__) && __STDC_VERSION__ "
                        ">= 199901L\n"
+                       "#define CDD_BI_INLINE inline\n"
                        "typedef long long cdd_bi_i64_t;\n"
                        "typedef unsigned long long cdd_bi_u64_t;\n"
                        "#else\n"
+                       "#define CDD_BI_INLINE\n"
                        "typedef long cdd_bi_i64_t;\n"
                        "typedef unsigned long cdd_bi_u64_t;\n"
-                       "#endif\n#endif\n"
+                       "#endif\n"
                        "#endif /* CDD_GNU_BUILTIN_SHIMS_DEFINED */\n");
   if (rc != CDD_C_SUCCESS)
     goto cleanup;
 
-  if (shim_mask & GNU_SHIM_ASM_BARRIER) {
-    rc = gnu_shim_append(hdr, cap, &len,
-                         "#ifndef CDD_BI_SHIM_BARRIER\n"
-                         "#define CDD_BI_SHIM_BARRIER\n"
-                         "#ifdef _MSC_VER\nvoid _ReadWriteBarrier(void);\n"
-                         "#pragma intrinsic(_ReadWriteBarrier)\n#else\n"
-                         "#define _ReadWriteBarrier() ((void)0)\n#endif\n"
-                         "#endif\n");
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
-  }
-  if (shim_mask & GNU_SHIM_ASM_PAUSE) {
-    rc = gnu_shim_append(hdr, cap, &len,
-                         "#ifndef CDD_BI_SHIM_PAUSE\n"
-                         "#define CDD_BI_SHIM_PAUSE\n"
-                         "#ifdef _MSC_VER\nvoid _mm_pause(void);\n#else\n"
-                         "#define _mm_pause() ((void)0)\n#endif\n"
-                         "#endif\n");
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
-  }
-  if (shim_mask & GNU_SHIM_ASM_RDTSC) {
-    rc = gnu_shim_append(
-        hdr, cap, &len,
-        "#ifndef CDD_BI_SHIM_RDTSC\n#define CDD_BI_SHIM_RDTSC\n"
-        "#ifdef _MSC_VER\nunsigned __int64 __rdtsc(void);\n#pragma "
-        "intrinsic(__rdtsc)\n#endif\n#endif\n");
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
-  }
-  if (shim_mask & GNU_SHIM_ASM_CPUID) {
-    rc = gnu_shim_append(hdr, cap, &len,
-                         "#ifndef CDD_BI_SHIM_CPUID\n"
-                         "#define CDD_BI_SHIM_CPUID\n"
-                         "#ifdef _MSC_VER\nvoid __cpuid(int[4], int);\n"
-                         "#pragma intrinsic(__cpuid)\n#endif\n#endif\n");
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
-  }
-  if (shim_mask & GNU_SHIM_TRAP_MSVC) {
-    rc = gnu_shim_append(
-        hdr, cap, &len,
-        "#ifndef CDD_BI_SHIM_TRAP\n#define CDD_BI_SHIM_TRAP\n"
-        "#ifdef _MSC_VER\nvoid __cdecl __debugbreak(void);\n#endif\n#endif\n");
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
-  }
-  if (shim_mask & GNU_SHIM_CLZ) {
-    rc = gnu_shim_append(
-        hdr, cap, &len,
-        "#ifndef CDD_BI_SHIM_CLZ\n#define CDD_BI_SHIM_CLZ\n"
-        "static CDD_BI_INLINE int __cdd_builtin_clzll(cdd_bi_u64_t x) {\n"
-        "  int n = 0;\n  if (x == 0) return 64;\n"
-        "  while ((x & (((cdd_bi_u64_t)1) << 63)) == 0) { n++; x <<= 1; }\n"
-        "  return n;\n}\n");
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
-    rc = gnu_shim_append(
-        hdr, cap, &len,
-        "static CDD_BI_INLINE int __cdd_builtin_clz(unsigned int x) {\n"
-        "  int n = 0;\n  if (x == 0) return 32;\n"
-        "  while ((x & 0x80000000U) == 0) { n++; x <<= 1; }\n"
-        "  return n;\n}\n"
-        "static CDD_BI_INLINE int __cdd_builtin_clzl(unsigned long x) {\n"
-        "#ifdef _MSC_VER\n"
-        "  return __cdd_builtin_clz((unsigned int)x);\n"
-        "#else\n"
-        "  return (sizeof(unsigned long) == 8)\n"
-        "    ? __cdd_builtin_clzll((cdd_bi_u64_t)x)\n"
-        "    : __cdd_builtin_clz((unsigned int)x);\n"
-        "#endif\n}\n#endif\n");
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
-  }
-  if (shim_mask & (GNU_SHIM_CTZ | GNU_SHIM_FFS)) {
-    rc = gnu_shim_append(
-        hdr, cap, &len,
-        "#ifndef CDD_BI_SHIM_CTZ\n#define CDD_BI_SHIM_CTZ\n"
-        "static CDD_BI_INLINE int __cdd_builtin_ctzll(cdd_bi_u64_t x) {\n"
-        "  int n = 0;\n  if (x == 0) return 64;\n"
-        "  while ((x & 1U) == 0) { n++; x >>= 1; }\n"
-        "  return n;\n}\n");
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
-    rc = gnu_shim_append(
-        hdr, cap, &len,
-        "static CDD_BI_INLINE int __cdd_builtin_ctz(unsigned int x) {\n"
-        "  int n = 0;\n  if (x == 0) return 32;\n"
-        "  while ((x & 1U) == 0) { n++; x >>= 1; }\n"
-        "  return n;\n}\n"
-        "static CDD_BI_INLINE int __cdd_builtin_ctzl(unsigned long x) {\n"
-        "  return __cdd_builtin_ctzll((cdd_bi_u64_t)x);\n}\n#endif\n");
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
-  }
-  if (shim_mask & GNU_SHIM_FFS) {
-    rc = gnu_shim_append(
-        hdr, cap, &len,
-        "#ifndef CDD_BI_SHIM_FFS\n#define CDD_BI_SHIM_FFS\n"
-        "static CDD_BI_INLINE int __cdd_builtin_ffsll(cdd_bi_i64_t x) {\n"
-        "  return (x == 0) ? 0 : (__cdd_builtin_ctzll((cdd_bi_u64_t)x) + 1);"
-        "\n}\n"
-        "static CDD_BI_INLINE int __cdd_builtin_ffs(int x) {\n"
-        "  return (x == 0) ? 0 : (__cdd_builtin_ctz((unsigned int)x) + 1);\n}\n"
-        "static CDD_BI_INLINE int __cdd_builtin_ffsl(long x) {\n"
-        "  return __cdd_builtin_ffsll((cdd_bi_i64_t)x);\n}\n#endif\n");
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
-  }
-  if (shim_mask & (GNU_SHIM_POPCOUNT | GNU_SHIM_PARITY)) {
-    rc = gnu_shim_append(
-        hdr, cap, &len,
-        "#ifndef CDD_BI_SHIM_POPCOUNT\n#define CDD_BI_SHIM_POPCOUNT\n"
-        "static CDD_BI_INLINE int __cdd_builtin_popcountll(cdd_bi_u64_t x) {\n"
-        "  int c = 0;\n  while (x) { x &= (x - 1U); c++; }\n  return c;\n}\n"
-        "static CDD_BI_INLINE int __cdd_builtin_popcount(unsigned int x) {\n"
-        "  return __cdd_builtin_popcountll((cdd_bi_u64_t)x);\n}\n"
-        "static CDD_BI_INLINE int __cdd_builtin_popcountl(unsigned long x) {\n"
-        "  return __cdd_builtin_popcountll((cdd_bi_u64_t)x);\n}\n#endif\n");
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
-  }
-  if (shim_mask & GNU_SHIM_PARITY) {
-    rc = gnu_shim_append(
-        hdr, cap, &len,
-        "#ifndef CDD_BI_SHIM_PARITY\n#define CDD_BI_SHIM_PARITY\n"
-        "static CDD_BI_INLINE int __cdd_builtin_parityll(cdd_bi_u64_t x) {\n"
-        "  return __cdd_builtin_popcountll(x) & 1;\n}\n"
-        "static CDD_BI_INLINE int __cdd_builtin_parity(unsigned int x) {\n"
-        "  return __cdd_builtin_popcount(x) & 1;\n}\n"
-        "static CDD_BI_INLINE int __cdd_builtin_parityl(unsigned long x) {\n"
-        "  return __cdd_builtin_popcountl(x) & 1;\n}\n#endif\n");
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
-  }
-  if (shim_mask & GNU_SHIM_BSWAP16) {
-    rc = gnu_shim_append(
-        hdr, cap, &len,
-        "#ifndef CDD_BI_SHIM_BSWAP16\n#define CDD_BI_SHIM_BSWAP16\n"
-        "static CDD_BI_INLINE unsigned short __cdd_builtin_bswap16("
-        "unsigned short x) {\n"
-        "  return (unsigned short)((x << 8) | (x >> 8));\n}\n#endif\n");
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
-  }
-  if (shim_mask & GNU_SHIM_BSWAP32) {
-    rc = gnu_shim_append(
-        hdr, cap, &len,
-        "#ifndef CDD_BI_SHIM_BSWAP32\n#define CDD_BI_SHIM_BSWAP32\n"
-        "static CDD_BI_INLINE unsigned int __cdd_builtin_bswap32("
-        "unsigned int x) {\n"
-        "  return ((x & 0x000000FFU) << 24) | ((x & 0x0000FF00U) << 8) |\n"
-        "         ((x & 0x00FF0000U) >> 8) | ((x & 0xFF000000U) >> 24);\n}\n"
-        "#endif\n");
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
-  }
-  if (shim_mask & GNU_SHIM_BSWAP64) {
-    rc = gnu_shim_append(
-        hdr, cap, &len,
-        "#ifndef CDD_BI_SHIM_BSWAP64\n#define CDD_BI_SHIM_BSWAP64\n"
-        "static CDD_BI_INLINE cdd_bi_u64_t __cdd_builtin_bswap64("
-        "cdd_bi_u64_t x) {\n"
-        "  return ((x & 0xFFU) << 56) | (((x >> 8) & 0xFFU) << 48) |\n"
-        "         (((x >> 16) & 0xFFU) << 40) | (((x >> 24) & 0xFFU) << 32) |\n"
-        "         (((x >> 32) & 0xFFU) << 24) | (((x >> 40) & 0xFFU) << 16) |\n"
-        "         (((x >> 48) & 0xFFU) << 8) | ((x >> 56) & 0xFFU);\n}\n"
-        "#endif\n");
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
-  }
-  if (shim_mask & GNU_SHIM_OVF_ADD) {
-    rc = gnu_shim_append(
-        hdr, cap, &len,
-        "#ifndef CDD_BI_SHIM_OVF_ADD\n#define CDD_BI_SHIM_OVF_ADD\n"
-        "static CDD_BI_INLINE int __cdd_builtin_sadd_overflow("
-        "int a, int b, int *r) {\n"
-        "  unsigned int ua = (unsigned int)a, ub = (unsigned int)b;\n"
-        "  unsigned int ur = ua + ub;\n  *r = (int)ur;\n"
-        "  return (((ua ^ ur) & (ub ^ ur)) >> 31) != 0;\n}\n"
-        "static CDD_BI_INLINE int __cdd_builtin_uadd_overflow("
-        "unsigned int a, unsigned int b, unsigned int *r) {\n"
-        "  *r = a + b;\n  return *r < a;\n}\n");
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
-    rc = gnu_shim_append(
-        hdr, cap, &len,
-        "static CDD_BI_INLINE int __cdd_builtin_saddl_overflow("
-        "long a, long b, long *r) {\n"
-        "  unsigned long ua = (unsigned long)a, ub = (unsigned long)b;\n"
-        "  unsigned long ur = ua + ub;\n  *r = (long)ur;\n"
-        "  return (((ua ^ ur) & (ub ^ ur)) >> (sizeof(long) * 8 - 1)) != 0;\n"
-        "}\n"
-        "static CDD_BI_INLINE int __cdd_builtin_uaddl_overflow("
-        "unsigned long a, unsigned long b, unsigned long *r) {\n"
-        "  *r = a + b;\n  return *r < a;\n}\n");
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
-    rc = gnu_shim_append(
-        hdr, cap, &len,
-        "static CDD_BI_INLINE int __cdd_builtin_saddll_overflow("
-        "cdd_bi_i64_t a, cdd_bi_i64_t b, cdd_bi_i64_t *r) {\n"
-        "  cdd_bi_u64_t ua = (cdd_bi_u64_t)a, ub = (cdd_bi_u64_t)b;\n"
-        "  cdd_bi_u64_t ur = ua + ub;\n  *r = (cdd_bi_i64_t)ur;\n"
-        "  return (((ua ^ ur) & (ub ^ ur)) >> 63) != 0;\n}\n"
-        "static CDD_BI_INLINE int __cdd_builtin_uaddll_overflow("
-        "cdd_bi_u64_t a, cdd_bi_u64_t b, cdd_bi_u64_t *r) {\n"
-        "  *r = a + b;\n  return *r < a;\n}\n#endif\n");
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
-  }
-  if (shim_mask & GNU_SHIM_OVF_SUB) {
-    rc = gnu_shim_append(
-        hdr, cap, &len,
-        "#ifndef CDD_BI_SHIM_OVF_SUB\n#define CDD_BI_SHIM_OVF_SUB\n"
-        "static CDD_BI_INLINE int __cdd_builtin_ssub_overflow("
-        "int a, int b, int *r) {\n"
-        "  unsigned int ua = (unsigned int)a, ub = (unsigned int)b;\n"
-        "  unsigned int ur = ua - ub;\n  *r = (int)ur;\n"
-        "  return (((ua ^ ub) & (ua ^ ur)) >> 31) != 0;\n}\n"
-        "static CDD_BI_INLINE int __cdd_builtin_usub_overflow("
-        "unsigned int a, unsigned int b, unsigned int *r) {\n"
-        "  *r = a - b;\n  return a < b;\n}\n");
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
-    rc = gnu_shim_append(
-        hdr, cap, &len,
-        "static CDD_BI_INLINE int __cdd_builtin_ssubl_overflow("
-        "long a, long b, long *r) {\n"
-        "  unsigned long ua = (unsigned long)a, ub = (unsigned long)b;\n"
-        "  unsigned long ur = ua - ub;\n  *r = (long)ur;\n"
-        "  return (((ua ^ ub) & (ua ^ ur)) >> (sizeof(long) * 8 - 1)) != 0;\n"
-        "}\n"
-        "static CDD_BI_INLINE int __cdd_builtin_usubl_overflow("
-        "unsigned long a, unsigned long b, unsigned long *r) {\n"
-        "  *r = a - b;\n  return a < b;\n}\n");
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
-    rc = gnu_shim_append(
-        hdr, cap, &len,
-        "static CDD_BI_INLINE int __cdd_builtin_ssubll_overflow("
-        "cdd_bi_i64_t a, cdd_bi_i64_t b, cdd_bi_i64_t *r) {\n"
-        "  cdd_bi_u64_t ua = (cdd_bi_u64_t)a, ub = (cdd_bi_u64_t)b;\n"
-        "  cdd_bi_u64_t ur = ua - ub;\n  *r = (cdd_bi_i64_t)ur;\n"
-        "  return (((ua ^ ub) & (ua ^ ur)) >> 63) != 0;\n}\n"
-        "static CDD_BI_INLINE int __cdd_builtin_usubll_overflow("
-        "cdd_bi_u64_t a, cdd_bi_u64_t b, cdd_bi_u64_t *r) {\n"
-        "  *r = a - b;\n  return a < b;\n}\n#endif\n");
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
-  }
-  if (shim_mask & GNU_SHIM_OVF_MUL) {
-    rc = gnu_shim_append(
-        hdr, cap, &len,
-        "#ifndef CDD_BI_SHIM_OVF_MUL\n#define CDD_BI_SHIM_OVF_MUL\n"
-        "static CDD_BI_INLINE int __cdd_builtin_smul_overflow("
-        "int a, int b, int *r) {\n"
-        "  cdd_bi_i64_t p = (cdd_bi_i64_t)a * (cdd_bi_i64_t)b;\n"
-        "  *r = (int)p;\n  return p != (cdd_bi_i64_t)*r;\n}\n"
-        "static CDD_BI_INLINE int __cdd_builtin_umul_overflow("
-        "unsigned int a, unsigned int b, unsigned int *r) {\n"
-        "  cdd_bi_u64_t p = (cdd_bi_u64_t)a * (cdd_bi_u64_t)b;\n"
-        "  *r = (unsigned int)p;\n  return (p >> 32) != 0;\n}\n");
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
-    rc = gnu_shim_append(
-        hdr, cap, &len,
-        "static CDD_BI_INLINE int __cdd_builtin_smull_overflow("
-        "long a, long b, long *r) {\n"
-        "  *r = (long)((unsigned long)a * (unsigned long)b);\n"
-        "  return (a != 0 && *r / a != b);\n}\n"
-        "static CDD_BI_INLINE int __cdd_builtin_umull_overflow("
-        "unsigned long a, unsigned long b, unsigned long *r) {\n"
-        "  *r = a * b;\n  return (a != 0 && *r / a != b);\n}\n");
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
-    rc = gnu_shim_append(
-        hdr, cap, &len,
-        "static CDD_BI_INLINE int __cdd_builtin_smulll_overflow("
-        "cdd_bi_i64_t a, cdd_bi_i64_t b, cdd_bi_i64_t *r) {\n"
-        "  *r = (cdd_bi_i64_t)((cdd_bi_u64_t)a * (cdd_bi_u64_t)b);\n"
-        "  return (a != 0 && *r / a != b);\n}\n"
-        "static CDD_BI_INLINE int __cdd_builtin_umulll_overflow("
-        "cdd_bi_u64_t a, cdd_bi_u64_t b, cdd_bi_u64_t *r) {\n"
-        "  *r = a * b;\n  return (a != 0 && *r / a != b);\n}\n#endif\n");
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
+  for (si = 0; si < sizeof(k_shims) / sizeof(k_shims[0]); si++) {
+    if ((shim_mask & k_shims[si].flag) != 0) {
+      rc = gnu_shim_append(hdr, cap, &len, k_shims[si].code);
+      if (rc != CDD_C_SUCCESS)
+        goto cleanup;
+    }
   }
 
   rc = gnu_splice_snippet_at(tree, &tree->root, 0, 0, hdr);
@@ -679,7 +709,7 @@ cleanup:
  * @param[in,out] io_p Cursor position to advance.
  * @return CDD_C_SUCCESS or error code on fault injection.
  */
-static cdd_c_error_t gnu_skip_def_ws(const char *s, size_t len, size_t *io_p) {
+cdd_c_error_t gnu_skip_def_ws(const char *s, size_t len, size_t *io_p) {
   size_t p = *io_p;
 #ifdef CDD_BUILD_TESTS
   if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
@@ -1185,6 +1215,342 @@ cdd_c_error_t gnu_standardize_asm_ctx(cdd_cst_tree_t *tree,
 }
 
 /**
+ * @brief Checks whether `tok` is a supported GNU `__builtin_*` identifier
+ * lowered by `cdd-c` / `auto-win-msvc`.
+ *
+ * @param[in] tok Identifier token beginning with `"__builtin_"`.
+ * @param[out] out_ok Receives 1 if supported, 0 otherwise.
+ * @return CDD_C_SUCCESS or error code on fault injection.
+ */
+static NO_DISCARD cdd_c_error_t
+gnu_is_supported_awm_builtin(const cdd_token_t *tok, int *out_ok) {
+  static const char *const k_sup[] = {"__builtin_clz",
+                                      "__builtin_clzl",
+                                      "__builtin_clzll",
+                                      "__builtin_ctz",
+                                      "__builtin_ctzl",
+                                      "__builtin_ctzll",
+                                      "__builtin_ffs",
+                                      "__builtin_ffsl",
+                                      "__builtin_ffsll",
+                                      "__builtin_popcount",
+                                      "__builtin_popcountl",
+                                      "__builtin_popcountll",
+                                      "__builtin_parity",
+                                      "__builtin_parityl",
+                                      "__builtin_parityll",
+                                      "__builtin_bswap16",
+                                      "__builtin_bswap32",
+                                      "__builtin_bswap64",
+                                      "__builtin_add_overflow",
+                                      "__builtin_sub_overflow",
+                                      "__builtin_mul_overflow",
+                                      "__builtin_sadd_overflow",
+                                      "__builtin_saddl_overflow",
+                                      "__builtin_saddll_overflow",
+                                      "__builtin_uadd_overflow",
+                                      "__builtin_uaddl_overflow",
+                                      "__builtin_uaddll_overflow",
+                                      "__builtin_ssub_overflow",
+                                      "__builtin_ssubl_overflow",
+                                      "__builtin_ssubll_overflow",
+                                      "__builtin_usub_overflow",
+                                      "__builtin_usubl_overflow",
+                                      "__builtin_usubll_overflow",
+                                      "__builtin_smul_overflow",
+                                      "__builtin_smull_overflow",
+                                      "__builtin_smulll_overflow",
+                                      "__builtin_umul_overflow",
+                                      "__builtin_umull_overflow",
+                                      "__builtin_umulll_overflow",
+                                      "__builtin_expect",
+                                      "__builtin_unreachable",
+                                      "__builtin_trap",
+                                      "__builtin_prefetch",
+                                      "__builtin_constant_p",
+                                      "__builtin_alloca",
+                                      "__builtin_offsetof",
+                                      "__builtin_choose_expr",
+                                      "__builtin_types_compatible_p",
+                                      "__builtin_memcpy",
+                                      "__builtin_memset",
+                                      "__builtin_memmove",
+                                      "__builtin_memcmp",
+                                      "__builtin_strlen",
+                                      "__builtin_strcmp",
+                                      "__builtin_strcpy",
+                                      "__builtin_strncpy"};
+  size_t k;
+#ifdef CDD_BUILD_TESTS
+  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+    return CDD_C_ERROR_UNKNOWN;
+#endif
+  *out_ok = 0;
+  for (k = 0; k < sizeof(k_sup) / sizeof(k_sup[0]); k++) {
+    size_t sl = strlen(k_sup[k]);
+    if (tok->length == sl && memcmp(tok->start, k_sup[k], sl) == 0) {
+      *out_ok = 1;
+      return CDD_C_SUCCESS;
+    }
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Lowers `#define <name>[()] __builtin_unreachable[()]` (including
+ * `#if __GNUC__` / `#else abort` idioms such as `redis_unreachable`) to MSVC
+ * `#define <name>() __assume(0)`.
+ *
+ * @param[in,out] tree Target CST tree.
+ * @param[in] idx Token index of `CDD_TOKEN_PREPROC_DEFINE`.
+ * @param[in] is_msvc Non-zero when targeting MSVC.
+ * @param[in] is_iso_c89 Non-zero when targeting strict non-MSVC ISO C89.
+ * @param[in] with_awm Non-zero when `--with-auto-win-msvc` is active.
+ * @return CDD_C_SUCCESS or error code.
+ */
+static NO_DISCARD cdd_c_error_t
+gnu_rewrite_define_unreachable(cdd_cst_tree_t *tree, size_t idx, int is_msvc,
+                               int is_iso_c89, int with_awm) {
+  cdd_token_t *tok = &tree->base_tokens->tokens[idx];
+  const char *s = (const char *)tok->start;
+  size_t len = tok->length;
+  size_t p = 1;
+  size_t nm_s;
+  size_t nm_e;
+  size_t nl;
+  size_t be;
+  char mname[96];
+  char repl[256];
+  const char *pooled = NULL;
+  cdd_c_error_t rc;
+
+  if (len < 28 || !(is_msvc || is_iso_c89 || with_awm))
+    return CDD_C_SUCCESS;
+  rc = gnu_skip_def_ws(s, len, &p);
+  if (rc != CDD_C_SUCCESS)
+    return rc;
+  p += 6;
+  rc = gnu_skip_def_ws(s, len, &p);
+  if (rc != CDD_C_SUCCESS)
+    return rc;
+  nm_s = p;
+  while (p < len && (isalnum((unsigned char)s[p]) || s[p] == '_'))
+    p++;
+  nm_e = p;
+  if (nm_e == nm_s)
+    return CDD_C_SUCCESS;
+  nl = (nm_e - nm_s) < sizeof(mname) - 1 ? (nm_e - nm_s) : sizeof(mname) - 1;
+  memcpy(mname, s + nm_s, nl);
+  mname[nl] = '\0';
+
+  if (p < len && s[p] == '(') {
+    p++;
+    rc = gnu_skip_def_ws(s, len, &p);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    if (p >= len || s[p] != ')')
+      return CDD_C_SUCCESS;
+    p++;
+  }
+  rc = gnu_skip_def_ws(s, len, &p);
+  if (rc != CDD_C_SUCCESS)
+    return rc;
+  be = len;
+  while (be > p && isspace((unsigned char)s[be - 1]))
+    be--;
+  while (be > p + 2 && s[p] == '(' && s[be - 1] == ')') {
+    p++;
+    be--;
+  }
+  if (!(((be - p) == 21 && memcmp(s + p, "__builtin_unreachable", 21) == 0) ||
+        ((be - p) == 23 &&
+         memcmp(s + p, "__builtin_unreachable()", 23) == 0))) {
+    return CDD_C_SUCCESS;
+  }
+
+  /* Detect `#if ... __GNUC__ ...` / `#define <name> __builtin_unreachable` /
+     `#else` / `#define <name> abort` */
+  if ((is_msvc || with_awm) && idx > 0 && idx + 1 < tree->base_tokens->size &&
+      tree->base_tokens->tokens[idx - 1].kind == CDD_TOKEN_PREPROC_IFDEF &&
+      tree->base_tokens->tokens[idx + 1].kind == CDD_TOKEN_PREPROC_ELSE) {
+    const cdd_token_t *ift = &tree->base_tokens->tokens[idx - 1];
+    char if_b[256];
+    size_t if_l =
+        ift->length < sizeof(if_b) - 1 ? ift->length : sizeof(if_b) - 1;
+    memcpy(if_b, ift->start, if_l);
+    if_b[if_l] = '\0';
+    if ((strstr(if_b, "__GNUC__") != NULL ||
+         strstr(if_b, "__clang__") != NULL) &&
+        strstr(if_b, "_MSC_VER") == NULL) {
+      CDD_SNPRINTF(repl, sizeof(repl),
+                   "#elif defined(_MSC_VER)\n#define %s() __assume(0)\n#else",
+                   mname);
+      rc = cdd_pool_string_safe(tree, repl, &pooled);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      rc = replace_token_with_text(tree, &tree->base_tokens->tokens[idx + 1],
+                                   CDD_TOKEN_PREPROC_ELSE, pooled,
+                                   strlen(pooled));
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      if (!is_msvc)
+        return CDD_C_SUCCESS;
+    }
+  }
+
+  if (is_msvc) {
+    CDD_SNPRINTF(repl, sizeof(repl), "#define %s() __assume(0)", mname);
+  } else if (is_iso_c89) {
+    CDD_SNPRINTF(repl, sizeof(repl), "#define %s() ((void)0)", mname);
+  } else {
+    return CDD_C_SUCCESS;
+  }
+  rc = cdd_pool_string_safe(tree, repl, &pooled);
+  if (rc != CDD_C_SUCCESS)
+    return rc;
+  return replace_token_with_text(tree, tok, CDD_TOKEN_PREPROC_DEFINE, pooled,
+                                 strlen(pooled));
+}
+
+/**
+ * @brief Appends `|| defined(_MSC_VER)` under `--with-auto-win-msvc` to
+ * `#if defined(__clang__) || defined(__GNUC__)` guards wrapping supported
+ * `__builtin_*` intrinsics (`valkey/src/intrinsics.h:7-19`).
+ *
+ * @param[in,out] tree Target CST tree.
+ * @return CDD_C_SUCCESS or error code.
+ */
+static NO_DISCARD cdd_c_error_t
+gnu_widen_awm_builtin_if_guards(cdd_cst_tree_t *tree) {
+  size_t i;
+  size_t total = tree->base_tokens->size;
+  cdd_c_error_t rc;
+
+  for (i = 0; i < total; i++) {
+    cdd_token_t *tk = &tree->base_tokens->tokens[i];
+    int is_elif;
+    char raw[384];
+    size_t kw_pos = 1;
+    size_t cond_s;
+    size_t cond_e;
+    size_t k;
+    int pp_d = 0;
+    int branch_active = 1;
+    int saw_sup_bi = 0;
+    int bad_branch = 0;
+
+    if (tk->kind != CDD_TOKEN_PREPROC_IFDEF &&
+        tk->kind != CDD_TOKEN_PREPROC_ELIF)
+      continue;
+    if (tk->length >= sizeof(raw) || tk->length < 10)
+      continue;
+    is_elif = (tk->kind == CDD_TOKEN_PREPROC_ELIF);
+    memcpy(raw, tk->start, tk->length);
+    raw[tk->length] = '\0';
+    if (strstr(raw, "_MSC_VER") != NULL || strstr(raw, "__ELF__") != NULL ||
+        strstr(raw, "__SIZEOF_INT128__") != NULL || strstr(raw, "!") != NULL ||
+        (strstr(raw, "__GNUC__") == NULL && strstr(raw, "__clang__") == NULL)) {
+      continue;
+    }
+
+    while (raw[kw_pos] == ' ' || raw[kw_pos] == '\t')
+      kw_pos++;
+    if (!is_elif && raw[kw_pos + 2] == 'd')
+      continue;
+    kw_pos += is_elif ? 4u : 2u;
+    while (raw[kw_pos] == ' ' || raw[kw_pos] == '\t')
+      kw_pos++;
+    cond_s = kw_pos;
+    cond_e = tk->length;
+    /* Strip trailing line/block comment or newline from condition */
+    {
+      const char *cmt1 = strstr(raw + cond_s, "//");
+      const char *cmt2 = strstr(raw + cond_s, "/*");
+      if (cmt1)
+        cond_e = (size_t)(cmt1 - raw);
+      if (cmt2 && (size_t)(cmt2 - raw) < cond_e)
+        cond_e = (size_t)(cmt2 - raw);
+    }
+    while (cond_e > cond_s && isspace((unsigned char)raw[cond_e - 1]))
+      cond_e--;
+    if (cond_e <= cond_s || strchr(raw + cond_s, '\\') != NULL)
+      continue;
+
+    for (k = i + 1; k < total; k++) {
+      const cdd_token_t *bt = &tree->base_tokens->tokens[k];
+      if (bt->kind == CDD_TOKEN_PREPROC_IFDEF ||
+          bt->kind == CDD_TOKEN_PREPROC_IFNDEF) {
+        pp_d++;
+        continue;
+      }
+      if (bt->kind == CDD_TOKEN_PREPROC_ENDIF) {
+        if (pp_d == 0)
+          break;
+        pp_d--;
+        continue;
+      }
+      if (pp_d == 0 && (bt->kind == CDD_TOKEN_PREPROC_ELIF ||
+                        bt->kind == CDD_TOKEN_PREPROC_ELSE)) {
+        branch_active = 0;
+        if (bt->kind == CDD_TOKEN_PREPROC_ELIF) {
+          char eb[384];
+          size_t ebl =
+              bt->length < sizeof(eb) - 1 ? bt->length : sizeof(eb) - 1;
+          memcpy(eb, bt->start, ebl);
+          eb[ebl] = '\0';
+          if (strstr(eb, "_MSC_VER") != NULL) {
+            bad_branch = 1;
+            break;
+          }
+        }
+        continue;
+      }
+      if (!branch_active)
+        continue;
+      if (bt->kind == CDD_TOKEN_PREPROC_INCLUDE ||
+          bt->kind == CDD_TOKEN_PREPROC_DEFINE) {
+        bad_branch = 1;
+        break;
+      }
+      if (bt->kind == CDD_TOKEN_IDENTIFIER) {
+        if ((bt->length == 3 && memcmp(bt->start, "asm", 3) == 0) ||
+            (bt->length == 5 && memcmp(bt->start, "__asm", 5) == 0) ||
+            (bt->length == 7 && memcmp(bt->start, "__asm__", 7) == 0)) {
+          bad_branch = 1;
+          break;
+        }
+        if (bt->length > 10 && memcmp(bt->start, "__builtin_", 10) == 0) {
+          int sup = 0;
+          rc = gnu_is_supported_awm_builtin(bt, &sup);
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          if (!sup) {
+            bad_branch = 1;
+            break;
+          }
+          saw_sup_bi = 1;
+        }
+      }
+    }
+
+    if (saw_sup_bi && !bad_branch) {
+      char rebuilt[512];
+      const char *pooled = NULL;
+      CDD_SNPRINTF(rebuilt, sizeof(rebuilt), "#%s (%.*s) || defined(_MSC_VER)",
+                   is_elif ? "elif" : "if", (int)(cond_e - cond_s),
+                   raw + cond_s);
+      rc = cdd_pool_string_safe(tree, rebuilt, &pooled);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      rc = replace_token_with_text(tree, tk, tk->kind, pooled, strlen(pooled));
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+    }
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
  * @brief Lowers GNU `__builtin_*` intrinsics in a CST tree with semantic
  * context and injects portable C89/MSVC inline helper definitions on demand.
  *
@@ -1197,64 +1563,64 @@ gnu_standardize_builtins_ctx(cdd_cst_tree_t *tree,
                              struct gnu_standardizer_ctx_t *gctx) {
   /** @brief Mapping entry from GCC builtin identifier to portable helper. */
   static const struct {
-    const char *src;   /**< GCC builtin identifier */
-    const char *dst;   /**< Portable CDD helper identifier */
-    unsigned int flag; /**< Required `GNU_SHIM_*` preamble bitmask */
+    const char *src; /**< GCC builtin identifier */
+    const char *dst; /**< Portable CDD helper identifier */
+    uint64_t flag;   /**< Exact `GNU_SHIM_*` bit flag */
   } k_simple_map[] = {
       {"__builtin_clz", "__cdd_builtin_clz", GNU_SHIM_CLZ},
-      {"__builtin_clzl", "__cdd_builtin_clzl", GNU_SHIM_CLZ},
-      {"__builtin_clzll", "__cdd_builtin_clzll", GNU_SHIM_CLZ},
+      {"__builtin_clzl", "__cdd_builtin_clzl", GNU_SHIM_CLZL},
+      {"__builtin_clzll", "__cdd_builtin_clzll", GNU_SHIM_CLZLL},
       {"__builtin_ctz", "__cdd_builtin_ctz", GNU_SHIM_CTZ},
-      {"__builtin_ctzl", "__cdd_builtin_ctzl", GNU_SHIM_CTZ},
-      {"__builtin_ctzll", "__cdd_builtin_ctzll", GNU_SHIM_CTZ},
+      {"__builtin_ctzl", "__cdd_builtin_ctzl", GNU_SHIM_CTZL},
+      {"__builtin_ctzll", "__cdd_builtin_ctzll", GNU_SHIM_CTZLL},
       {"__builtin_ffs", "__cdd_builtin_ffs", GNU_SHIM_FFS},
-      {"__builtin_ffsl", "__cdd_builtin_ffsl", GNU_SHIM_FFS},
-      {"__builtin_ffsll", "__cdd_builtin_ffsll", GNU_SHIM_FFS},
+      {"__builtin_ffsl", "__cdd_builtin_ffsl", GNU_SHIM_FFSL},
+      {"__builtin_ffsll", "__cdd_builtin_ffsll", GNU_SHIM_FFSLL},
       {"__builtin_popcount", "__cdd_builtin_popcount", GNU_SHIM_POPCOUNT},
-      {"__builtin_popcountl", "__cdd_builtin_popcountl", GNU_SHIM_POPCOUNT},
-      {"__builtin_popcountll", "__cdd_builtin_popcountll", GNU_SHIM_POPCOUNT},
+      {"__builtin_popcountl", "__cdd_builtin_popcountl", GNU_SHIM_POPCOUNTL},
+      {"__builtin_popcountll", "__cdd_builtin_popcountll", GNU_SHIM_POPCOUNTLL},
       {"__builtin_parity", "__cdd_builtin_parity", GNU_SHIM_PARITY},
-      {"__builtin_parityl", "__cdd_builtin_parityl", GNU_SHIM_PARITY},
-      {"__builtin_parityll", "__cdd_builtin_parityll", GNU_SHIM_PARITY},
+      {"__builtin_parityl", "__cdd_builtin_parityl", GNU_SHIM_PARITYL},
+      {"__builtin_parityll", "__cdd_builtin_parityll", GNU_SHIM_PARITYLL},
       {"__builtin_bswap16", "__cdd_builtin_bswap16", GNU_SHIM_BSWAP16},
       {"__builtin_bswap32", "__cdd_builtin_bswap32", GNU_SHIM_BSWAP32},
       {"__builtin_bswap64", "__cdd_builtin_bswap64", GNU_SHIM_BSWAP64},
       {"__builtin_sadd_overflow", "__cdd_builtin_sadd_overflow",
-       GNU_SHIM_OVF_ADD},
+       GNU_SHIM_SADD_OVF},
       {"__builtin_saddl_overflow", "__cdd_builtin_saddl_overflow",
-       GNU_SHIM_OVF_ADD},
+       GNU_SHIM_SADDL_OVF},
       {"__builtin_saddll_overflow", "__cdd_builtin_saddll_overflow",
-       GNU_SHIM_OVF_ADD},
+       GNU_SHIM_SADDLL_OVF},
       {"__builtin_uadd_overflow", "__cdd_builtin_uadd_overflow",
-       GNU_SHIM_OVF_ADD},
+       GNU_SHIM_UADD_OVF},
       {"__builtin_uaddl_overflow", "__cdd_builtin_uaddl_overflow",
-       GNU_SHIM_OVF_ADD},
+       GNU_SHIM_UADDL_OVF},
       {"__builtin_uaddll_overflow", "__cdd_builtin_uaddll_overflow",
-       GNU_SHIM_OVF_ADD},
+       GNU_SHIM_UADDLL_OVF},
       {"__builtin_ssub_overflow", "__cdd_builtin_ssub_overflow",
-       GNU_SHIM_OVF_SUB},
+       GNU_SHIM_SSUB_OVF},
       {"__builtin_ssubl_overflow", "__cdd_builtin_ssubl_overflow",
-       GNU_SHIM_OVF_SUB},
+       GNU_SHIM_SSUBL_OVF},
       {"__builtin_ssubll_overflow", "__cdd_builtin_ssubll_overflow",
-       GNU_SHIM_OVF_SUB},
+       GNU_SHIM_SSUBLL_OVF},
       {"__builtin_usub_overflow", "__cdd_builtin_usub_overflow",
-       GNU_SHIM_OVF_SUB},
+       GNU_SHIM_USUB_OVF},
       {"__builtin_usubl_overflow", "__cdd_builtin_usubl_overflow",
-       GNU_SHIM_OVF_SUB},
+       GNU_SHIM_USUBL_OVF},
       {"__builtin_usubll_overflow", "__cdd_builtin_usubll_overflow",
-       GNU_SHIM_OVF_SUB},
+       GNU_SHIM_USUBLL_OVF},
       {"__builtin_smul_overflow", "__cdd_builtin_smul_overflow",
-       GNU_SHIM_OVF_MUL},
+       GNU_SHIM_SMUL_OVF},
       {"__builtin_smull_overflow", "__cdd_builtin_smull_overflow",
-       GNU_SHIM_OVF_MUL},
+       GNU_SHIM_SMULL_OVF},
       {"__builtin_smulll_overflow", "__cdd_builtin_smulll_overflow",
-       GNU_SHIM_OVF_MUL},
+       GNU_SHIM_SMULLL_OVF},
       {"__builtin_umul_overflow", "__cdd_builtin_umul_overflow",
-       GNU_SHIM_OVF_MUL},
+       GNU_SHIM_UMUL_OVF},
       {"__builtin_umull_overflow", "__cdd_builtin_umull_overflow",
-       GNU_SHIM_OVF_MUL},
+       GNU_SHIM_UMULL_OVF},
       {"__builtin_umulll_overflow", "__cdd_builtin_umulll_overflow",
-       GNU_SHIM_OVF_MUL},
+       GNU_SHIM_UMULLL_OVF},
       {"__builtin_memcpy", "memcpy", 0},
       {"__builtin_memset", "memset", 0},
       {"__builtin_memmove", "memmove", 0},
@@ -1265,7 +1631,9 @@ gnu_standardize_builtins_ctx(cdd_cst_tree_t *tree,
       {"__builtin_strncpy", "strncpy", 0}};
   size_t i;
   int is_msvc = 0;
-  unsigned int local_mask = gctx ? gctx->builtin_shim_mask : 0;
+  int is_iso_c89 = 0;
+  int with_awm = 0;
+  uint64_t local_mask = gctx ? gctx->builtin_shim_mask : 0;
   cdd_c_error_t rc = CDD_C_SUCCESS;
 
   if (!tree || !tree->base_tokens)
@@ -1274,12 +1642,30 @@ gnu_standardize_builtins_ctx(cdd_cst_tree_t *tree,
     rc = gnu_is_msvc_target(gctx->config, &is_msvc);
     if (rc != CDD_C_SUCCESS)
       return rc;
+    rc = gnu_is_strict_iso_c89(gctx->config, &is_iso_c89);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    with_awm = (gctx->config->with_auto_win_msvc != 0);
+  }
+
+  if (with_awm) {
+    rc = gnu_widen_awm_builtin_if_guards(tree);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
   }
 
   for (i = 0; i < tree->base_tokens->size; i++) {
     cdd_token_t *tok = &tree->base_tokens->tokens[i];
     size_t m;
     int matched_simple = 0;
+
+    if (tok->kind == CDD_TOKEN_PREPROC_DEFINE) {
+      rc = gnu_rewrite_define_unreachable(tree, i, is_msvc, is_iso_c89,
+                                          with_awm);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      continue;
+    }
 
     if (tok->kind != CDD_TOKEN_IDENTIFIER || tok->length <= 10 ||
         memcmp(tok->start, "__builtin_", 10) != 0) {
@@ -1290,13 +1676,8 @@ gnu_standardize_builtins_ctx(cdd_cst_tree_t *tree,
       size_t sl = strlen(k_simple_map[m].src);
       if (tok->length == sl &&
           memcmp(tok->start, k_simple_map[m].src, sl) == 0) {
-        const char *dst_fn = k_simple_map[m].dst;
-        if (is_msvc &&
-            (k_simple_map[m].flag &
-             (GNU_SHIM_CLZ | GNU_SHIM_CTZ | GNU_SHIM_FFS | GNU_SHIM_POPCOUNT |
-              GNU_SHIM_PARITY)) != 0 &&
-            k_simple_map[m].src[sl - 1] == 'l' &&
-            k_simple_map[m].src[sl - 2] != 'l' &&
+        size_t chosen_m = m;
+        if (is_msvc && (k_simple_map[m].flag & GNU_SHIM_BITOPS_L_MASK) != 0 &&
             i + 1 < tree->base_tokens->size &&
             tree->base_tokens->tokens[i + 1].kind == CDD_TOKEN_LPAREN) {
           size_t rp_l = 0;
@@ -1332,13 +1713,14 @@ gnu_standardize_builtins_ctx(cdd_cst_tree_t *tree,
                  strstr(pt, "ptrdiff_t") != NULL ||
                  strstr(pt, "intptr_t") != NULL ||
                  strstr(pt, "off_t") != NULL)) {
-              dst_fn = k_simple_map[m + 1].dst;
+              chosen_m = m + 1;
             }
           }
         }
-        local_mask |= k_simple_map[m].flag;
-        rc = replace_token_with_text(tree, tok, CDD_TOKEN_IDENTIFIER, dst_fn,
-                                     strlen(dst_fn));
+        local_mask |= k_simple_map[chosen_m].flag;
+        rc = replace_token_with_text(tree, tok, CDD_TOKEN_IDENTIFIER,
+                                     k_simple_map[chosen_m].dst,
+                                     strlen(k_simple_map[chosen_m].dst));
         if (rc != CDD_C_SUCCESS)
           return rc;
         matched_simple = 1;
@@ -1385,19 +1767,18 @@ gnu_standardize_builtins_ctx(cdd_cst_tree_t *tree,
           (tok->length == 22 &&
            memcmp(tok->start, "__builtin_mul_overflow", 22) == 0)) {
         const char *op = "add";
-        unsigned int flag = GNU_SHIM_OVF_ADD;
+        size_t op_base = 18;
         int is_uns = 0;
-        int is_ll = 0;
-        int is_l = 0;
+        int width_idx = 0;
         char target_fn[64];
         const char *pooled_fn = NULL;
 
         if (memcmp(tok->start + 10, "sub", 3) == 0) {
           op = "sub";
-          flag = GNU_SHIM_OVF_SUB;
+          op_base = 24;
         } else if (memcmp(tok->start + 10, "mul", 3) == 0) {
           op = "mul";
-          flag = GNU_SHIM_OVF_MUL;
+          op_base = 30;
         }
         if (nc == 2 && rp > commas[1] + 1) {
           size_t cidx = 0;
@@ -1422,15 +1803,16 @@ gnu_standardize_builtins_ctx(cdd_cst_tree_t *tree,
               is_uns = 1;
             }
             if (strstr(pt, "long long") != NULL || strstr(pt, "64") != NULL)
-              is_ll = 1;
+              width_idx = 2;
             else if (strstr(pt, "long") != NULL || strstr(pt, "size_t") != NULL)
-              is_l = 1;
+              width_idx = 1;
           }
         }
-        local_mask |= flag;
+        local_mask |= (((uint64_t)1u) << (op_base + (size_t)(is_uns ? 3 : 0) +
+                                          (size_t)width_idx));
         CDD_SNPRINTF(target_fn, sizeof(target_fn),
                      "__cdd_builtin_%c%s%s_overflow", is_uns ? 'u' : 's', op,
-                     is_ll ? "ll" : (is_l ? "l" : ""));
+                     width_idx == 2 ? "ll" : (width_idx == 1 ? "l" : ""));
         rc = cdd_pool_string_safe(tree, target_fn, &pooled_fn);
         if (rc != CDD_C_SUCCESS)
           return rc;

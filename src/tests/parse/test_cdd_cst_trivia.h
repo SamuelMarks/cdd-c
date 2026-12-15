@@ -162,7 +162,6 @@ TEST test_cdd_cst_trivia_generate(void) {
   ASSERT_EQ(0, rc);
   ASSERT(t != NULL);
   ASSERT(t->next != NULL);
-  free((void *)(size_t)t->next->start);
   free(t->next);
   free(t);
 
@@ -197,7 +196,7 @@ TEST test_cdd_cst_trivia_oom(void) {
   ASSERT_EQ(CDD_C_ERROR_MEMORY, rc_tmp);
 
   g_cdd_alloc_fail = 3;
-  rc_tmp3 = cdd_cst_generate_indent_trivia(NULL, &config, 1, &out);
+  rc_tmp3 = cdd_cst_generate_indent_trivia(tree, &config, 1, &out);
   ASSERT(rc_tmp3 != 0);
   g_cdd_alloc_fail = 0;
 

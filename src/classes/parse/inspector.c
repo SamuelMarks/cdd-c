@@ -73,16 +73,14 @@ cdd_c_error_t type_def_list_free(struct TypeDefList *list) {
         C_CDD_FREE(list->items[i].name);
       if (list->items[i].kind == KIND_ENUM) {
         if (list->items[i].details.enum_members) {
-          rc = (cdd_c_error_t)((int)rc |
-                               (int)enum_members_free(
-                                   list->items[i].details.enum_members));
+          rc = CDD_C_FIRST_ERR(
+              rc, enum_members_free(list->items[i].details.enum_members));
           C_CDD_FREE(list->items[i].details.enum_members);
         }
       } else {
         if (list->items[i].details.struct_fields) {
-          rc = (cdd_c_error_t)((int)rc |
-                               (int)struct_fields_free(
-                                   list->items[i].details.struct_fields));
+          rc = CDD_C_FIRST_ERR(
+              rc, struct_fields_free(list->items[i].details.struct_fields));
           C_CDD_FREE(list->items[i].details.struct_fields);
         }
       }
@@ -710,6 +708,9 @@ cdd_c_error_t c_inspector_scan_file_types(const char *filename,
               /* Remove preceding `enum <Name>_tag tag;` field if present */
               if (curr_sf->size > 0 &&
                   strcmp(curr_sf->fields[curr_sf->size - 1].name, "tag") == 0) {
+                rc = CDD_C_FIRST_ERR(rc,
+                                     struct_field_free_contents(
+                                         &curr_sf->fields[curr_sf->size - 1]));
                 curr_sf->size--;
               }
               p = ubrace + 1;
@@ -834,12 +835,12 @@ cdd_c_error_t c_inspector_scan_file_types(const char *filename,
             }
           } else {
             if (curr_em) {
-              rc = (cdd_c_error_t)((int)rc | (int)enum_members_free(curr_em));
+              rc = CDD_C_FIRST_ERR(rc, enum_members_free(curr_em));
               C_CDD_FREE(curr_em);
               curr_em = NULL;
             }
             if (curr_sf) {
-              rc = (cdd_c_error_t)((int)rc | (int)struct_fields_free(curr_sf));
+              rc = CDD_C_FIRST_ERR(rc, struct_fields_free(curr_sf));
               C_CDD_FREE(curr_sf);
               curr_sf = NULL;
             }
@@ -870,7 +871,7 @@ cleanup_scan: {
     f3 = type_def_list_free(out);
   }
   fclose(fp);
-  return cdd_c_keep_err(rc, (cdd_c_error_t)((int)f1 | (int)f2 | (int)f3));
+  return cdd_c_keep_err(rc, cdd_c_keep_err(f1, cdd_c_keep_err(f2, f3)));
 }
 }
 
@@ -1182,6 +1183,9 @@ cdd_c_error_t c_inspector_extract_signatures(const char *source_code,
   }
 
 cleanup: {
+  if (rc != CDD_C_SUCCESS) {
+    rc = CDD_C_FIRST_ERR(rc, func_sig_list_free(out));
+  }
   return cdd_c_keep_err(
       rc, cdd_c_keep_err(cst_node_list_free(&cst), token_list_free(tl)));
 }

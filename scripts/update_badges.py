@@ -115,6 +115,14 @@ def get_test_coverage():
     if not shutil.which("gcovr"):
         return None
 
+    gcovr_extra = []
+    try:
+        help_res = subprocess.run(["gcovr", "--help"], capture_output=True, text=True)
+        if "--gcov-suspicious-hits-threshold" in (help_res.stdout + help_res.stderr):
+            gcovr_extra = ["--gcov-suspicious-hits-threshold", "0"]
+    except Exception:
+        pass
+
     build_dirs = ["build_gcc", "build_cov", "build"]
 
     existing_dirs = [d for d in build_dirs if os.path.isdir(os.path.join(repo_root, d))]
@@ -220,6 +228,7 @@ def get_test_coverage():
                 ]
                 if candidate != "gcov":
                     cmd.extend(["--gcov-executable", candidate])
+                cmd.extend(gcovr_extra)
 
                 try:
                     res = subprocess.run(cmd, cwd=bdir, capture_output=True, text=True)

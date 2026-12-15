@@ -49,6 +49,7 @@ C_CDD_EXPORT int g_cdd_sync_fail_fopen_write = 0;
 cdd_c_error_t sync_code_main(int argc, char **argv) {
   const char *header_filename;
   const char *impl_filename;
+  char *base = NULL;
   struct TypeDefList types;
   struct CodegenStructConfig struct_cfg = {0};
   struct CodegenJsonConfig json_cfg = {0};
@@ -56,6 +57,8 @@ cdd_c_error_t sync_code_main(int argc, char **argv) {
   FILE *out = NULL;
   size_t i;
   cdd_c_error_t rc;
+
+  memset(&types, 0, sizeof(types));
 
   if (argc != 2) {
     fprintf(stderr, "Usage: sync_code <header.h> <impl.c>\n");
@@ -72,7 +75,7 @@ cdd_c_error_t sync_code_main(int argc, char **argv) {
   /* 1. Inspect Header */
   rc = c_inspector_scan_file_types(header_filename, &types);
   if (rc != CDD_C_SUCCESS) {
-    return (cdd_c_error_t)((int)rc | (int)type_def_list_free(&types));
+    goto cleanup;
   }
 
   /* 2. Open Output */
@@ -105,14 +108,15 @@ cdd_c_error_t sync_code_main(int argc, char **argv) {
   }
 #endif
   if (!out) {
-    cdd_c_error_t rc_free = type_def_list_free(&types);
     if (errno == ENOENT)
-      return (cdd_c_error_t)((int)CDD_C_ERROR_NOT_FOUND | (int)rc_free);
-    if (errno == ENOMEM)
-      return (cdd_c_error_t)((int)CDD_C_ERROR_MEMORY | (int)rc_free);
-    if (errno == EINVAL)
-      return (cdd_c_error_t)((int)CDD_C_ERROR_INVALID_ARGUMENT | (int)rc_free);
-    return (cdd_c_error_t)((int)CDD_C_ERROR_IO | (int)rc_free);
+      rc = CDD_C_ERROR_NOT_FOUND;
+    else if (errno == ENOMEM)
+      rc = CDD_C_ERROR_MEMORY;
+    else if (errno == EINVAL)
+      rc = CDD_C_ERROR_INVALID_ARGUMENT;
+    else
+      rc = CDD_C_ERROR_IO;
+    goto cleanup;
   }
 
   /* 3. Emit Preamble */
@@ -124,36 +128,32 @@ cdd_c_error_t sync_code_main(int argc, char **argv) {
           "#include <parson.h>\n#include <c89stringutils_string_extras.h>\n"
           "#include \"c_cdd/reflect.h\"\n");
   {
-    char *base = NULL;
-    {
-      cdd_c_error_t rc_sync;
 #ifdef CDD_BUILD_TESTS
-      extern C_CDD_EXPORT int g_cdd_fail_get_basename;
-      if (g_cdd_fail_get_basename)
-        rc_sync = CDD_C_ERROR_MEMORY;
-      else
-        rc_sync = get_basename(header_filename, &base);
+    extern C_CDD_EXPORT int g_cdd_fail_get_basename;
+    if (g_cdd_fail_get_basename)
+      rc = CDD_C_ERROR_MEMORY;
+    else
+      rc = get_basename(header_filename, &base);
 #else
-      rc_sync = get_basename(header_filename, &base);
+    rc = get_basename(header_filename, &base);
 #endif
-      if (rc_sync != CDD_C_SUCCESS) {
-        fclose(out);
-        return (cdd_c_error_t)((int)rc_sync | (int)type_def_list_free(&types));
-      }
+    if (rc != CDD_C_SUCCESS) {
+      goto cleanup;
     }
+  }
 #ifdef CDD_BUILD_TESTS
-    {
-      extern int g_cdd_fprintf_fail;
-      if (g_cdd_fprintf_fail == 8005) {
-        C_CDD_FREE(base);
-        base = NULL;
-      }
-    }
-#endif
-    if (base) {
-      fprintf(out, "#include \"%s\"\n\n", base);
+  {
+    extern int g_cdd_fprintf_fail;
+    if (g_cdd_fprintf_fail == 8005) {
       C_CDD_FREE(base);
+      base = NULL;
     }
+  }
+#endif
+  if (base) {
+    fprintf(out, "#include \"%s\"\n\n", base);
+    C_CDD_FREE(base);
+    base = NULL;
   }
 
   /* 4. Emit Functions */
@@ -180,170 +180,120 @@ cdd_c_error_t sync_code_main(int argc, char **argv) {
         if (is_union_tag)
           continue;
       }
-      {
-        cdd_c_error_t rc_sync =
-            write_enum_to_str_func(out, def->name, em, NULL);
-        if (rc_sync != CDD_C_SUCCESS) {
-          fclose(out);
-          return (cdd_c_error_t)((int)rc_sync |
-                                 (int)type_def_list_free(&types));
-        }
+      rc = write_enum_to_str_func(out, def->name, em, NULL);
+      if (rc != CDD_C_SUCCESS) {
+        goto cleanup;
       }
-      {
-        cdd_c_error_t rc_sync =
-            write_enum_from_str_func(out, def->name, em, NULL);
-        if (rc_sync != CDD_C_SUCCESS) {
-          fclose(out);
-          return (cdd_c_error_t)((int)rc_sync |
-                                 (int)type_def_list_free(&types));
-        }
+      rc = write_enum_from_str_func(out, def->name, em, NULL);
+      if (rc != CDD_C_SUCCESS) {
+        goto cleanup;
       }
-      {
-        cdd_c_error_t rc_sync =
-            write_enum_reflect_func(out, def->name, em, NULL);
-        if (rc_sync != CDD_C_SUCCESS) {
-          fclose(out);
-          return (cdd_c_error_t)((int)rc_sync |
-                                 (int)type_def_list_free(&types));
-        }
+      rc = write_enum_reflect_func(out, def->name, em, NULL);
+      if (rc != CDD_C_SUCCESS) {
+        goto cleanup;
       }
     } else if (def->details.struct_fields->is_union) {
       struct StructFields *sf = def->details.struct_fields;
-      cdd_c_error_t rc_sync;
-      rc_sync = write_union_cleanup_func(out, def->name, sf, &types_cfg);
-      if (rc_sync != CDD_C_SUCCESS) {
-        fclose(out);
-        return (cdd_c_error_t)((int)rc_sync | (int)type_def_list_free(&types));
+      rc = write_union_cleanup_func(out, def->name, sf, &types_cfg);
+      if (rc != CDD_C_SUCCESS) {
+        goto cleanup;
       }
-      rc_sync =
-          write_union_from_jsonObject_func(out, def->name, sf, &types_cfg);
-      if (rc_sync != CDD_C_SUCCESS) {
-        fclose(out);
-        return (cdd_c_error_t)((int)rc_sync | (int)type_def_list_free(&types));
+      rc = write_union_from_jsonObject_func(out, def->name, sf, &types_cfg);
+      if (rc != CDD_C_SUCCESS) {
+        goto cleanup;
       }
-      rc_sync = write_union_from_json_func(out, def->name, sf, &types_cfg);
-      if (rc_sync != CDD_C_SUCCESS) {
-        fclose(out);
-        return (cdd_c_error_t)((int)rc_sync | (int)type_def_list_free(&types));
+      rc = write_union_from_json_func(out, def->name, sf, &types_cfg);
+      if (rc != CDD_C_SUCCESS) {
+        goto cleanup;
       }
-      rc_sync = write_union_to_json_func(out, def->name, sf, &types_cfg);
-      if (rc_sync != CDD_C_SUCCESS) {
-        fclose(out);
-        return (cdd_c_error_t)((int)rc_sync | (int)type_def_list_free(&types));
+      rc = write_union_to_json_func(out, def->name, sf, &types_cfg);
+      if (rc != CDD_C_SUCCESS) {
+        goto cleanup;
       }
-      rc_sync = write_struct_reflect_func(out, def->name, sf, &struct_cfg);
-      if (rc_sync != CDD_C_SUCCESS) {
-        fclose(out);
-        return (cdd_c_error_t)((int)rc_sync | (int)type_def_list_free(&types));
+      rc = write_struct_reflect_func(out, def->name, sf, &struct_cfg);
+      if (rc != CDD_C_SUCCESS) {
+        goto cleanup;
       }
     } else {
       struct StructFields *sf = def->details.struct_fields;
       /* Emit Lifecycle */
-      {
-        cdd_c_error_t rc_sync =
-            write_struct_cleanup_func(out, def->name, sf, &struct_cfg);
-        if (rc_sync != CDD_C_SUCCESS) {
-          fclose(out);
-          return (cdd_c_error_t)((int)rc_sync |
-                                 (int)type_def_list_free(&types));
-        }
+      rc = write_struct_cleanup_func(out, def->name, sf, &struct_cfg);
+      if (rc != CDD_C_SUCCESS) {
+        goto cleanup;
       }
-      {
-        cdd_c_error_t rc_sync =
-            write_struct_deepcopy_func(out, def->name, sf, &struct_cfg);
-        if (rc_sync != CDD_C_SUCCESS) {
-          fclose(out);
-          return (cdd_c_error_t)((int)rc_sync |
-                                 (int)type_def_list_free(&types));
-        }
+      rc = write_struct_deepcopy_func(out, def->name, sf, &struct_cfg);
+      if (rc != CDD_C_SUCCESS) {
+        goto cleanup;
       }
-      {
-        cdd_c_error_t rc_sync =
-            write_struct_eq_func(out, def->name, sf, &struct_cfg);
-        if (rc_sync != CDD_C_SUCCESS) {
-          fclose(out);
-          return (cdd_c_error_t)((int)rc_sync |
-                                 (int)type_def_list_free(&types));
-        }
+      rc = write_struct_eq_func(out, def->name, sf, &struct_cfg);
+      if (rc != CDD_C_SUCCESS) {
+        goto cleanup;
       }
-      {
-        cdd_c_error_t rc_sync =
-            write_struct_default_func(out, def->name, sf, &struct_cfg);
-        if (rc_sync != CDD_C_SUCCESS) {
-          fclose(out);
-          return (cdd_c_error_t)((int)rc_sync |
-                                 (int)type_def_list_free(&types));
-        }
+      rc = write_struct_default_func(out, def->name, sf, &struct_cfg);
+      if (rc != CDD_C_SUCCESS) {
+        goto cleanup;
       }
-      {
-        cdd_c_error_t rc_sync =
-            write_struct_debug_func(out, def->name, sf, &struct_cfg);
-        if (rc_sync != CDD_C_SUCCESS) {
-          fclose(out);
-          return (cdd_c_error_t)((int)rc_sync |
-                                 (int)type_def_list_free(&types));
-        }
+      rc = write_struct_debug_func(out, def->name, sf, &struct_cfg);
+      if (rc != CDD_C_SUCCESS) {
+        goto cleanup;
       }
-      {
-        cdd_c_error_t rc_sync =
-            write_struct_reflect_func(out, def->name, sf, &struct_cfg);
-        if (rc_sync != CDD_C_SUCCESS) {
-          fclose(out);
-          return (cdd_c_error_t)((int)rc_sync |
-                                 (int)type_def_list_free(&types));
-        }
+      rc = write_struct_reflect_func(out, def->name, sf, &struct_cfg);
+      if (rc != CDD_C_SUCCESS) {
+        goto cleanup;
       }
 
       /* Emit JSON */
-      {
-        cdd_c_error_t rc_sync =
-            write_struct_to_json_func(out, def->name, sf, &json_cfg);
-        if (rc_sync != CDD_C_SUCCESS) {
-          fclose(out);
-          return (cdd_c_error_t)((int)rc_sync |
-                                 (int)type_def_list_free(&types));
-        }
+      rc = write_struct_to_json_func(out, def->name, sf, &json_cfg);
+      if (rc != CDD_C_SUCCESS) {
+        goto cleanup;
       }
-      {
-        cdd_c_error_t rc_sync =
-            write_struct_from_jsonObject_func(out, def->name, sf, &json_cfg);
-        if (rc_sync != CDD_C_SUCCESS) {
-          fclose(out);
-          return (cdd_c_error_t)((int)rc_sync |
-                                 (int)type_def_list_free(&types));
-        }
+      rc = write_struct_from_jsonObject_func(out, def->name, sf, &json_cfg);
+      if (rc != CDD_C_SUCCESS) {
+        goto cleanup;
       }
-      {
-        cdd_c_error_t rc_sync =
-            write_struct_from_json_func(out, def->name, &json_cfg);
-        if (rc_sync != CDD_C_SUCCESS) {
-          fclose(out);
-          return (cdd_c_error_t)((int)rc_sync |
-                                 (int)type_def_list_free(&types));
-        }
+      rc = write_struct_from_json_func(out, def->name, &json_cfg);
+      if (rc != CDD_C_SUCCESS) {
+        goto cleanup;
       }
 
       /* Emit CLI if annotated with @cdd cli / @cli */
       if (sf->is_cli_command) {
         struct CodegenCliConfig cli_cfg;
-        cdd_c_error_t rc_sync;
         memset(&cli_cfg, 0, sizeof(cli_cfg));
         cli_cfg.type_registry = &types;
-        rc_sync = write_struct_cli_all_funcs(out, def->name, sf, &cli_cfg);
-        if (rc_sync != CDD_C_SUCCESS) {
-          fclose(out);
-          return (cdd_c_error_t)((int)rc_sync |
-                                 (int)type_def_list_free(&types));
+        rc = write_struct_cli_all_funcs(out, def->name, sf, &cli_cfg);
+        if (rc != CDD_C_SUCCESS) {
+          goto cleanup;
         }
       }
     }
   }
 
-  fclose(out);
-  rc = type_def_list_free(&types);
   printf("Synced %s\n", impl_filename);
+  rc = CDD_C_SUCCESS;
 
-  return rc;
+cleanup:;
+  {
+    cdd_c_error_t close_err = CDD_C_SUCCESS;
+    C_CDD_FREE(base);
+    if (out) {
+      int close_rc = fclose(out);
+#ifdef CDD_BUILD_TESTS
+      {
+        extern C_CDD_EXPORT int g_fail_io_after;
+        if (g_fail_io_after == 0) {
+          g_fail_io_after = -1;
+          close_rc = -1;
+        }
+      }
+#endif
+      if (close_rc != 0) {
+        close_err = CDD_C_ERROR_IO;
+      }
+    }
+    return cdd_c_keep_err(
+        rc, cdd_c_keep_err(close_err, type_def_list_free(&types)));
+  }
 }
 
 /*
@@ -392,7 +342,7 @@ cdd_c_error_t patch_header_from_source(const char *header_path,
   rc = patch_list_init(&patches);
 #endif
   if (rc != CDD_C_SUCCESS) {
-    return (cdd_c_error_t)((int)rc | (int)func_sig_list_free(&sigs));
+    goto cleanup;
   }
 
   /* 1. Extract signatures from implementation source code */
@@ -498,16 +448,17 @@ cdd_c_error_t patch_header_from_source(const char *header_path,
 #ifdef CDD_BUILD_TESTS
             {
               extern C_CDD_EXPORT int g_cdd_fail_sync_patch_add;
-              if (g_cdd_fail_sync_patch_add)
+              if (g_cdd_fail_sync_patch_add) {
+                C_CDD_FREE(replacement);
                 rc = CDD_C_ERROR_MEMORY;
-              else
+              } else {
                 rc = patch_list_add(&patches, start, end, replacement);
+              }
             }
 #else
             rc = patch_list_add(&patches, start, end, replacement);
 #endif
             if (rc != CDD_C_SUCCESS) {
-              C_CDD_FREE(replacement);
               goto cleanup;
             }
           }
@@ -566,12 +517,10 @@ cdd_c_error_t patch_header_from_source(const char *header_path,
 cleanup: {
   cdd_c_error_t rc_f1 = func_sig_list_free(&sigs);
   cdd_c_error_t rc_f2 = patch_list_free(&patches);
-  if (hdr_content)
-    C_CDD_FREE(hdr_content);
-  if (new_header)
-    C_CDD_FREE(new_header);
-  return cdd_c_keep_err(
-      rc, cdd_c_keep_err(rc_f1,
-                         cdd_c_keep_err(rc_f2, free_token_list(hdr_tokens))));
+  cdd_c_error_t rc_f3 = token_list_free(hdr_tokens);
+  C_CDD_FREE(hdr_content);
+  C_CDD_FREE(new_header);
+  return cdd_c_keep_err(rc,
+                        cdd_c_keep_err(rc_f1, cdd_c_keep_err(rc_f2, rc_f3)));
 }
 }

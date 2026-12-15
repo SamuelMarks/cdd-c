@@ -19,7 +19,8 @@
 /* clang-format on */
 
 /**
- * @brief Parse a class, struct, access specifier, asm, or expression/statement.
+ * @brief Internal implementation for parsing a class, struct, access specifier,
+ * asm, or expression/statement.
  *
  * @param[in,out] s Parser state.
  * @param[in] parent Parent node.
@@ -27,9 +28,9 @@
  * @param[out] out_node Parsed node.
  * @return CDD_C_SUCCESS or error code.
  */
-cdd_c_error_t parse_class_or_statement(parser_state_t *s,
-                                       cdd_cst_node_t *parent, cdd_token_t *t,
-                                       cdd_cst_node_t **out_node) {
+static cdd_c_error_t
+parse_class_or_statement_internal(parser_state_t *s, cdd_cst_node_t *parent,
+                                  cdd_token_t *t, cdd_cst_node_t **out_node) {
   cdd_c_error_t rc = CDD_C_SUCCESS, app_rc;
   cdd_cst_node_t *n = NULL;
   *out_node = NULL;
@@ -50,11 +51,12 @@ cdd_c_error_t parse_class_or_statement(parser_state_t *s,
         app_rc = append_child_node(n, child);
 
         if (app_rc != CDD_C_SUCCESS) {
-          cdd_c_error_t f1 = cst_node_free(child);
-          cdd_c_error_t f2 = cst_node_free(n);
-          s->err = (int)app_rc | (int)f1 | (int)f2;
+          cdd_c_error_t f_rc = cst_node_free(child);
+          f_rc = CDD_C_FIRST_ERR(f_rc, cst_node_free(n));
+          f_rc = CDD_C_FIRST_ERR(app_rc, f_rc);
+          s->err = (int)f_rc;
           *out_node = NULL;
-          return app_rc;
+          return cdd_c_keep_err(app_rc, f_rc);
         }
       } else if (nxt->kind == CDD_TOKEN_COLON) {
         cdd_cst_node_t *base_list;
@@ -170,8 +172,10 @@ cdd_c_error_t parse_class_or_statement(parser_state_t *s,
     int is_destructor = 0;
     int is_operator = 0;
     int scan_paren_depth = 0;
+    int scan_brace_depth = 0;
     int scan_pp_depth = 0;
     int saved_scan_pd = 0;
+    int saw_expr_lead = (s->list->tokens[s->pos].kind == CDD_TOKEN_LPAREN);
     enum cdd_cst_node_kind_t node_kind = CDD_CST_UNKNOWN;
     cdd_token_t *class_name_tok = NULL;
 
@@ -193,15 +197,49 @@ cdd_c_error_t parse_class_or_statement(parser_state_t *s,
           scan_paren_depth++;
         } else if (sk == CDD_TOKEN_RPAREN && scan_paren_depth > 0) {
           scan_paren_depth--;
+        } else if (scan_pp_depth == 0 && scan_paren_depth == 0 &&
+                   scan_brace_depth == 0 &&
+                   (sk == CDD_TOKEN_KEYWORD_RETURN ||
+                    (sk == CDD_TOKEN_ASSIGN &&
+                     !(i > s->pos && s->list->tokens[i - 1].kind ==
+                                         CDD_TOKEN_KEYWORD_OPERATOR)))) {
+          saw_expr_lead = 1;
         } else if (scan_pp_depth == 0 && sk == CDD_TOKEN_SEMICOLON &&
-                   scan_paren_depth == 0) {
+                   scan_paren_depth == 0 && scan_brace_depth == 0) {
           break;
         } else if (scan_pp_depth == 0 && sk == CDD_TOKEN_LBRACE) {
-          is_func = 1;
-          break;
-        } else if (scan_pp_depth == 0 && sk == CDD_TOKEN_RBRACE &&
-                   scan_paren_depth == 0) {
-          break;
+          int is_cl_lbrace = 0;
+          if (s->list->tokens[i - 1].kind == CDD_TOKEN_RPAREN &&
+              (saw_expr_lead || scan_paren_depth > 0)) {
+            size_t ck;
+            int cbd = 1;
+            for (ck = i + 1; ck < s->list->size; ck++) {
+              enum cdd_token_kind_t ck_k = s->list->tokens[ck].kind;
+              if (ck_k == CDD_TOKEN_LBRACE) {
+                cbd++;
+              } else if (ck_k == CDD_TOKEN_RBRACE) {
+                cbd--;
+                if (cbd == 0)
+                  break;
+              } else if (cbd == 1 && ck_k == CDD_TOKEN_SEMICOLON) {
+                break;
+              }
+            }
+            if (cbd == 0) {
+              is_cl_lbrace = 1;
+            }
+          }
+          if (!is_cl_lbrace && scan_brace_depth == 0) {
+            is_func = 1;
+            break;
+          }
+          scan_brace_depth++;
+        } else if (scan_pp_depth == 0 && sk == CDD_TOKEN_RBRACE) {
+          if (scan_brace_depth > 0) {
+            scan_brace_depth--;
+          } else if (scan_paren_depth == 0) {
+            break;
+          }
         }
       }
     }
@@ -321,11 +359,12 @@ cdd_c_error_t parse_class_or_statement(parser_state_t *s,
           app_rc = append_child_node(n, child);
 
           if (app_rc != CDD_C_SUCCESS) {
-            cdd_c_error_t f1 = cst_node_free(child);
-            cdd_c_error_t f2 = cst_node_free(n);
-            s->err = (int)app_rc | (int)f1 | (int)f2;
+            cdd_c_error_t f_rc = cst_node_free(child);
+            f_rc = CDD_C_FIRST_ERR(f_rc, cst_node_free(n));
+            f_rc = CDD_C_FIRST_ERR(app_rc, f_rc);
+            s->err = (int)f_rc;
             *out_node = NULL;
-            return app_rc;
+            return cdd_c_keep_err(app_rc, f_rc);
           }
           break;
         }
@@ -344,6 +383,7 @@ cdd_c_error_t parse_class_or_statement(parser_state_t *s,
     } else {
       cdd_token_t *nxt = NULL;
       int paren_depth = 0;
+      int brace_depth = 0;
       int pp_depth = 0;
       int saved_pd = 0;
       int cur_lb = 0;
@@ -392,11 +432,12 @@ cdd_c_error_t parse_class_or_statement(parser_state_t *s,
                 return rc;
               app_rc = append_child_node(n, child);
               if (app_rc != CDD_C_SUCCESS) {
-                cdd_c_error_t f1 = cst_node_free(child);
-                cdd_c_error_t f2 = cst_node_free(n);
-                s->err = (int)app_rc | (int)f1 | (int)f2;
+                cdd_c_error_t f_rc = cst_node_free(child);
+                f_rc = CDD_C_FIRST_ERR(f_rc, cst_node_free(n));
+                f_rc = CDD_C_FIRST_ERR(app_rc, f_rc);
+                s->err = (int)f_rc;
                 *out_node = NULL;
-                return app_rc;
+                return cdd_c_keep_err(app_rc, f_rc);
               }
               break;
             }
@@ -410,6 +451,8 @@ cdd_c_error_t parse_class_or_statement(parser_state_t *s,
           paren_depth++;
         } else if (nxt->kind == CDD_TOKEN_RPAREN) {
           paren_depth--;
+        } else if (pp_depth == 0 && nxt->kind == CDD_TOKEN_LBRACE) {
+          brace_depth++;
         } else if (pp_depth == 1 && nxt->kind == CDD_TOKEN_LBRACE) {
           cur_lb++;
         } else if (pp_depth == 1 && nxt->kind == CDD_TOKEN_RBRACE &&
@@ -418,13 +461,21 @@ cdd_c_error_t parse_class_or_statement(parser_state_t *s,
         }
         if (pp_depth == 0 && nxt->kind == CDD_TOKEN_RBRACE &&
             paren_depth <= 0) {
-          if (n->num_children == 0) {
-            *out_node = NULL;
-            return cdd_c_keep_err(CDD_C_ERROR_MEMORY, cst_node_free(n));
+          if (brace_depth > 0) {
+            brace_depth--;
+          } else {
+            if (n->num_children == 0) {
+              *out_node = NULL;
+              return cdd_c_keep_err(CDD_C_ERROR_MEMORY, cst_node_free(n));
+            }
+            break;
           }
-          break;
+        } else if (pp_depth == 0 && nxt->kind == CDD_TOKEN_RBRACE &&
+                   brace_depth > 0) {
+          brace_depth--;
         }
-        if (pp_depth == 0 && paren_depth <= 0 && n->num_children > 0 &&
+        if (pp_depth == 0 && paren_depth <= 0 && brace_depth == 0 &&
+            n->num_children > 0 &&
             ((nxt->kind >= CDD_TOKEN_PREPROC_INCLUDE &&
               nxt->kind <= CDD_TOKEN_PREPROC_PRAGMA) ||
              (nxt->kind == CDD_TOKEN_OTHER && nxt->start[0] == '#'))) {
@@ -435,11 +486,36 @@ cdd_c_error_t parse_class_or_statement(parser_state_t *s,
         if (rc != CDD_C_SUCCESS)
           return rc;
         if (pp_depth == 0 && nxt->kind == CDD_TOKEN_SEMICOLON &&
-            paren_depth <= 0)
+            paren_depth <= 0 && brace_depth == 0)
           break;
       }
       *out_node = n;
       return CDD_C_SUCCESS;
     }
   }
+}
+
+/*
+ * @brief Parse a class, struct, access specifier, asm, or expression/statement,
+ * freeing any partially constructed subtree on error.
+ *
+ * @param[in,out] s Parser state.
+ * @param[in] parent Parent node.
+ * @param[in] t Current token.
+ * @param[out] out_node Parsed node.
+ * @return CDD_C_SUCCESS or error code.
+ */
+cdd_c_error_t parse_class_or_statement(parser_state_t *s,
+                                       cdd_cst_node_t *parent, cdd_token_t *t,
+                                       cdd_cst_node_t **out_node) {
+  cdd_c_error_t rc;
+  *out_node = NULL;
+  rc = parse_class_or_statement_internal(s, parent, t, out_node);
+  if (rc != CDD_C_SUCCESS) {
+    cdd_c_error_t f_rc = CDD_C_FIRST_ERR(rc, cst_node_free(*out_node));
+    *out_node = NULL;
+    s->err = (int)f_rc;
+    return cdd_c_keep_err(rc, f_rc);
+  }
+  return CDD_C_SUCCESS;
 }

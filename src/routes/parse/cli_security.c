@@ -16,6 +16,7 @@
 
 #include "functions/parse/str.h"
 #include "openapi/parse/openapi.h"
+#include "openapi/parse/openapi_internal.h"
 #include "routes/parse/cli_internal.h"
 #include "routes/parse/cli.h"
 /* clang-format on */
@@ -344,8 +345,8 @@ cdd_c_error_t add_oauth_flows(struct OpenAPI_SecurityScheme *scheme,
     rc_map = map_doc_flow_type(doc->flows[i].type, &flow_type);
     if (rc_map != CDD_C_SUCCESS)
       return CDD_C_ERROR_INVALID_ARGUMENT;
-    rc_fn = (cdd_c_error_t)((int)rc_fn |
-                            (int)find_oauth_flow(scheme, flow_type, &dst_flow));
+    rc_fn =
+        CDD_C_FIRST_ERR(rc_fn, find_oauth_flow(scheme, flow_type, &dst_flow));
     if (dst_flow) {
       rc = merge_oauth_flow(dst_flow, &doc->flows[i]);
       if (rc != CDD_C_SUCCESS)
@@ -493,16 +494,21 @@ cdd_c_error_t add_oauth_flows(struct OpenAPI_SecurityScheme *scheme,
  */
 cdd_c_error_t spec_add_security_scheme(struct OpenAPI_Spec *spec,
                                        const struct DocSecurityScheme *doc) {
-  struct OpenAPI_SecurityScheme *scheme;
+  struct OpenAPI_SecurityScheme *scheme = NULL;
+  struct OpenAPI_SecurityScheme *target = NULL;
+  struct OpenAPI_SecurityScheme tmp;
   enum OpenAPI_SecurityType type = OA_SEC_UNKNOWN;
-  cdd_c_error_t rc;
+  int is_new = 0;
+  cdd_c_error_t rc = CDD_C_SUCCESS;
   cdd_c_error_t rc_fn = CDD_C_SUCCESS;
 
   if (!spec || !doc || !doc->name || !*doc->name)
     return CDD_C_SUCCESS;
 
-  rc_fn = (cdd_c_error_t)((int)rc_fn | (int)c2openapi_map_doc_security_type(
-                                           doc->type, &type));
+  memset(&tmp, 0, sizeof(tmp));
+
+  rc_fn =
+      cdd_c_keep_err(rc_fn, c2openapi_map_doc_security_type(doc->type, &type));
   if (type == OA_SEC_UNKNOWN) {
     fprintf(stderr, "Warning: Unknown security scheme type ignored: %s\n",
             doc->name);
@@ -520,105 +526,132 @@ cdd_c_error_t spec_add_security_scheme(struct OpenAPI_Spec *spec,
     }
   }
 
-  scheme = NULL;
-  {
-    cdd_c_error_t rc_find = spec_find_security_scheme(spec, doc->name, &scheme);
-    if (!scheme) {
-      struct OpenAPI_SecurityScheme *new_schemes =
-          (struct OpenAPI_SecurityScheme *)C_CDD_REALLOC(
-              spec->security_schemes,
-              (spec->n_security_schemes + 1) *
-                  sizeof(struct OpenAPI_SecurityScheme));
-      cdd_c_error_t rc_str;
-      if (!new_schemes) {
-        return cdd_c_keep_err(CDD_C_ERROR_MEMORY, rc_find);
-      }
-      spec->security_schemes = new_schemes;
-      scheme = &spec->security_schemes[spec->n_security_schemes];
-      memset(scheme, 0, sizeof(*scheme));
-      rc_str = c_cdd_strdup(doc->name, &scheme->name);
-      if (rc_str != CDD_C_SUCCESS) {
-        if (spec->n_security_schemes == 0) {
-          C_CDD_FREE(spec->security_schemes);
-          spec->security_schemes = NULL;
-        }
-        return rc_str;
-      }
-      scheme->type = type;
-      spec->n_security_schemes++;
-    } else if (scheme->type != type) {
-      fprintf(stderr, "Warning: Security scheme type collision ignored: %s\n",
-              doc->name);
-      return CDD_C_SUCCESS;
-    }
+  rc_fn = cdd_c_keep_err(rc_fn,
+                         spec_find_security_scheme(spec, doc->name, &scheme));
+  if (!scheme) {
+    is_new = 1;
+    rc = c_cdd_strdup(doc->name, &tmp.name);
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup;
+    tmp.type = type;
+    target = &tmp;
+  } else if (scheme->type != type) {
+    fprintf(stderr, "Warning: Security scheme type collision ignored: %s\n",
+            doc->name);
+    return rc_fn;
+  } else {
+    target = scheme;
   }
 
   if (doc->description) {
-    rc = set_str_if_missing(&scheme->description, doc->description);
+    rc = set_str_if_missing(&target->description, doc->description);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
   }
   if (doc->deprecated_set) {
-    if (!scheme->deprecated_set) {
-      scheme->deprecated_set = 1;
-      scheme->deprecated = doc->deprecated;
-    } else if (scheme->deprecated != doc->deprecated) {
-      return CDD_C_ERROR_INVALID_ARGUMENT;
+    if (!target->deprecated_set) {
+      target->deprecated_set = 1;
+      target->deprecated = doc->deprecated;
+    } else if (target->deprecated != doc->deprecated) {
+      rc = CDD_C_ERROR_INVALID_ARGUMENT;
+      goto cleanup;
     }
   }
 
   if (type == OA_SEC_APIKEY) {
     enum OpenAPI_SecurityIn in = OA_SEC_IN_UNKNOWN;
-    rc_fn =
-        (cdd_c_error_t)((int)rc_fn | (int)map_doc_security_in(doc->in, &in));
-    if (!doc->param_name || !*doc->param_name || in == OA_SEC_IN_UNKNOWN)
-      return CDD_C_ERROR_INVALID_ARGUMENT;
-    scheme->in = in;
-    {
-      rc = set_str_if_missing(&scheme->key_name, doc->param_name);
-      if (rc != CDD_C_SUCCESS)
-        return rc;
+    rc_fn = cdd_c_keep_err(rc_fn, map_doc_security_in(doc->in, &in));
+    if (!doc->param_name || !*doc->param_name || in == OA_SEC_IN_UNKNOWN) {
+      rc = CDD_C_ERROR_INVALID_ARGUMENT;
+      goto cleanup;
     }
+    target->in = in;
+    rc = set_str_if_missing(&target->key_name, doc->param_name);
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup;
   } else if (type == OA_SEC_HTTP) {
-    if (!doc->scheme || !*doc->scheme)
-      return CDD_C_ERROR_INVALID_ARGUMENT;
-    {
-      rc = set_str_if_missing(&scheme->scheme, doc->scheme);
-      if (rc != CDD_C_SUCCESS)
-        return rc;
+    if (!doc->scheme || !*doc->scheme) {
+      rc = CDD_C_ERROR_INVALID_ARGUMENT;
+      goto cleanup;
     }
+    rc = set_str_if_missing(&target->scheme, doc->scheme);
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup;
     if (doc->bearer_format) {
-      rc = set_str_if_missing(&scheme->bearer_format, doc->bearer_format);
+      rc = set_str_if_missing(&target->bearer_format, doc->bearer_format);
       if (rc != CDD_C_SUCCESS)
-        return rc;
+        goto cleanup;
     }
   } else if (type == OA_SEC_OAUTH2) {
     if (doc->oauth2_metadata_url) {
-      rc = set_str_if_missing(&scheme->oauth2_metadata_url,
+      rc = set_str_if_missing(&target->oauth2_metadata_url,
                               doc->oauth2_metadata_url);
       if (rc != CDD_C_SUCCESS)
-        return rc;
+        goto cleanup;
     }
     if (doc->n_flows > 0) {
-      rc = add_oauth_flows(scheme, doc);
+      rc = add_oauth_flows(target, doc);
       if (rc != CDD_C_SUCCESS)
-        return rc;
+        goto cleanup;
     }
-    if (scheme->n_flows == 0) {
-      return CDD_C_ERROR_INVALID_ARGUMENT;
+    if (target->n_flows == 0) {
+      rc = CDD_C_ERROR_INVALID_ARGUMENT;
+      goto cleanup;
     }
   } else if (type == OA_SEC_OPENID) {
-    if (!doc->open_id_connect_url || !*doc->open_id_connect_url)
-      return CDD_C_ERROR_INVALID_ARGUMENT;
-    {
-      rc = set_str_if_missing(&scheme->open_id_connect_url,
-                              doc->open_id_connect_url);
-      if (rc != CDD_C_SUCCESS)
-        return rc;
+    if (!doc->open_id_connect_url || !*doc->open_id_connect_url) {
+      rc = CDD_C_ERROR_INVALID_ARGUMENT;
+      goto cleanup;
     }
+    rc = set_str_if_missing(&target->open_id_connect_url,
+                            doc->open_id_connect_url);
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup;
+  }
+
+  if (is_new) {
+    struct OpenAPI_SecurityScheme *new_schemes =
+        (struct OpenAPI_SecurityScheme *)C_CDD_REALLOC(
+            spec->security_schemes, (spec->n_security_schemes + 1) *
+                                        sizeof(struct OpenAPI_SecurityScheme));
+    if (!new_schemes) {
+      rc = CDD_C_ERROR_MEMORY;
+      goto cleanup;
+    }
+    spec->security_schemes = new_schemes;
+    spec->security_schemes[spec->n_security_schemes] = tmp;
+    spec->n_security_schemes++;
+    memset(&tmp, 0, sizeof(tmp));
   }
 
   return rc_fn;
+
+cleanup: {
+  size_t fi;
+  C_CDD_FREE(tmp.name);
+  C_CDD_FREE(tmp.description);
+  C_CDD_FREE(tmp.scheme);
+  C_CDD_FREE(tmp.bearer_format);
+  C_CDD_FREE(tmp.key_name);
+  C_CDD_FREE(tmp.open_id_connect_url);
+  C_CDD_FREE(tmp.oauth2_metadata_url);
+  C_CDD_FREE(tmp.extensions_json);
+  for (fi = 0; fi < tmp.n_flows; ++fi) {
+    size_t si;
+    C_CDD_FREE(tmp.flows[fi].authorization_url);
+    C_CDD_FREE(tmp.flows[fi].token_url);
+    C_CDD_FREE(tmp.flows[fi].refresh_url);
+    C_CDD_FREE(tmp.flows[fi].device_authorization_url);
+    C_CDD_FREE(tmp.flows[fi].extensions_json);
+    for (si = 0; si < tmp.flows[fi].n_scopes; ++si) {
+      C_CDD_FREE(tmp.flows[fi].scopes[si].name);
+      C_CDD_FREE(tmp.flows[fi].scopes[si].description);
+    }
+    C_CDD_FREE(tmp.flows[fi].scopes);
+  }
+  C_CDD_FREE(tmp.flows);
+  return cdd_c_keep_err(rc, rc_fn);
+}
 }
 
 /**
@@ -657,8 +690,13 @@ cdd_c_error_t apply_doc_security_schemes(struct OpenAPI_Spec *spec,
 cdd_c_error_t append_root_security(struct OpenAPI_Spec *spec,
                                    const struct DocMetadata *meta) {
   size_t i;
+  struct OpenAPI_SecurityRequirementSet tmp_set;
+  cdd_c_error_t rc = CDD_C_SUCCESS;
+
   if (!spec || !meta || meta->n_security == 0)
     return CDD_C_SUCCESS;
+
+  memset(&tmp_set, 0, sizeof(tmp_set));
 
   {
     struct OpenAPI_SecurityRequirementSet *new_sets =
@@ -671,38 +709,41 @@ cdd_c_error_t append_root_security(struct OpenAPI_Spec *spec,
   }
   for (i = 0; i < meta->n_security; ++i) {
     const struct DocSecurityRequirement *src = &meta->security[i];
-    struct OpenAPI_SecurityRequirementSet *set =
-        &spec->security[spec->n_security];
-    memset(set, 0, sizeof(*set));
-    spec->n_security++;
-    set->requirements = (struct OpenAPI_SecurityRequirement *)C_CDD_CALLOC(
+    memset(&tmp_set, 0, sizeof(tmp_set));
+    tmp_set.requirements = (struct OpenAPI_SecurityRequirement *)C_CDD_CALLOC(
         1, sizeof(struct OpenAPI_SecurityRequirement));
-    if (!set->requirements)
-      return CDD_C_ERROR_MEMORY;
-    set->n_requirements = 1;
-    {
-      cdd_c_error_t rc_str = c_cdd_strdup(src->scheme ? src->scheme : "",
-                                          &set->requirements[0].scheme);
-      if (rc_str != CDD_C_SUCCESS)
-        return rc_str;
+    if (!tmp_set.requirements) {
+      rc = CDD_C_ERROR_MEMORY;
+      goto cleanup;
     }
+    tmp_set.n_requirements = 1;
+    rc = c_cdd_strdup(src->scheme ? src->scheme : "",
+                      &tmp_set.requirements[0].scheme);
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup;
     if (src->n_scopes > 0) {
       size_t s;
-      set->requirements[0].scopes =
+      tmp_set.requirements[0].scopes =
           (char **)C_CDD_CALLOC(src->n_scopes, sizeof(char *));
-      if (!set->requirements[0].scopes)
-        return CDD_C_ERROR_MEMORY;
-      set->requirements[0].n_scopes = src->n_scopes;
+      if (!tmp_set.requirements[0].scopes) {
+        rc = CDD_C_ERROR_MEMORY;
+        goto cleanup;
+      }
+      tmp_set.requirements[0].n_scopes = src->n_scopes;
       for (s = 0; s < src->n_scopes; ++s) {
-        cdd_c_error_t rc_str =
-            c_cdd_strdup(src->scopes[s] ? src->scopes[s] : "",
-                         &set->requirements[0].scopes[s]);
-        if (rc_str != CDD_C_SUCCESS)
-          return rc_str;
+        rc = c_cdd_strdup(src->scopes[s] ? src->scopes[s] : "",
+                          &tmp_set.requirements[0].scopes[s]);
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup;
       }
     }
+    spec->security[spec->n_security] = tmp_set;
+    spec->n_security++;
+    memset(&tmp_set, 0, sizeof(tmp_set));
   }
   spec->security_set = 1;
 
-  return CDD_C_SUCCESS;
+cleanup: {
+  return cdd_c_keep_err(rc, openapi_security_requirement_set_free(&tmp_set));
+}
 }

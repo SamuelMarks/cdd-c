@@ -2,7 +2,6 @@
  * @file simple.h
  * @brief Unit tests and mocks in simple.h.
  */
-#include "cdd_c_error.h"
 #ifndef C_CDD_TESTS_MOCKS_SIMPLE_H
 #define C_CDD_TESTS_MOCKS_SIMPLE_H
 
@@ -11,6 +10,7 @@ extern "C" {
 #endif /* __cplusplus */
 
 /* clang-format off */
+#include "cdd_c_error.h"
 #include "simple_mocks_export.h"
 /* clang-format on */
 

@@ -240,10 +240,17 @@ cdd_c_error_t cdd_generate_to_openapi(const cdd_to_openapi_config_t *config) {
  */
 static cdd_c_error_t init_json_object_pair(JSON_Value **out_val,
                                            JSON_Object **out_obj) {
-  cdd_c_error_t rc = cdd_json_value_init_object(out_val);
+  JSON_Value *val = NULL;
+  cdd_c_error_t rc = cdd_json_value_init_object(&val);
   if (rc != CDD_C_SUCCESS)
     return rc;
-  return cdd_json_value_get_object(*out_val, out_obj);
+  rc = cdd_json_value_get_object(val, out_obj);
+  if (rc != CDD_C_SUCCESS)
+    goto cleanup;
+  *out_val = val;
+  val = NULL;
+
+cleanup: { return cdd_c_keep_err(rc, cdd_json_value_free(val)); }
 }
 
 /**

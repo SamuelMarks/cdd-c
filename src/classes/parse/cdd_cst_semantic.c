@@ -26,8 +26,6 @@ C_CDD_EXPORT int g_cdd_sem_fail_step = 0;
 
 /** @brief Maximum header include recursion depth during pre-scanning */
 #define CDD_SEMANTIC_MAX_INCLUDE_DEPTH 8
-/** @brief Maximum unique headers pre-scanned per translation unit */
-#define CDD_SEMANTIC_MAX_VISITED_HEADERS 64
 
 /**
  * @brief State tracked while populating semantic symbols and scanning headers.
@@ -35,12 +33,334 @@ C_CDD_EXPORT int g_cdd_sem_fail_step = 0;
 struct cdd_semantic_scan_ctx_t {
   const char *const *include_dirs; /**< Header search directories */
   size_t num_include_dirs;         /**< Number of search directories */
-  char *visited[CDD_SEMANTIC_MAX_VISITED_HEADERS]; /**< Visited header paths */
-  size_t num_visited; /**< Number of visited header paths */
-  int depth;          /**< Current header recursion depth */
-  int is_external;    /**< 1 when scanning an external header tree */
-  int anon_tag_seq;   /**< Sequence counter for unnamed struct/union tags */
+  const char *cur_dir;  /**< Directory of currently scanned file/header */
+  char **visited_slots; /**< Open-addressed canonical-path hash set */
+  size_t visited_cap;   /**< Allocated slot capacity (power of two) */
+  size_t num_visited;   /**< Number of visited canonical header paths */
+  int depth;            /**< Current header recursion depth */
+  int is_external;      /**< 1 when scanning an external header tree */
+  int anon_tag_seq;     /**< Sequence counter for unnamed struct/union tags */
+  char last_brace_btype[128]; /**< Base type carried across `, x = { ... }` */
 };
+
+/**
+ * @brief Frees the visited canonical-path hash set inside `ctx`.
+ *
+ * @param[in,out] ctx Semantic scan state to clean up.
+ * @return CDD_C_SUCCESS.
+ */
+static NO_DISCARD cdd_c_error_t
+sem_visited_free(struct cdd_semantic_scan_ctx_t *ctx) {
+  size_t i;
+  for (i = 0; i < ctx->visited_cap; i++) {
+    C_CDD_FREE(ctx->visited_slots[i]);
+  }
+  C_CDD_FREE(ctx->visited_slots);
+  ctx->visited_slots = NULL;
+  ctx->visited_cap = 0;
+  ctx->num_visited = 0;
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Queries or inserts `canon_path` in `ctx`'s open-addressed FNV-1a
+ * canonical-path hash set.
+ *
+ * @param[in,out] ctx Semantic scan context owning `visited_slots`.
+ * @param[in] canon_path Normalized filesystem path.
+ * @param[in] do_insert Non-zero to insert `canon_path` when absent.
+ * @param[out] out_present Receives 1 if `canon_path` was already visited.
+ * @return CDD_C_SUCCESS on success, or CDD_C_ERROR_MEMORY on OOM.
+ */
+static NO_DISCARD cdd_c_error_t sem_visited_lookup_or_add(
+    struct cdd_semantic_scan_ctx_t *ctx, const char *canon_path, int do_insert,
+    int *out_present) {
+  unsigned long h = 2166136261UL;
+  const unsigned char *p = (const unsigned char *)canon_path;
+  size_t mask;
+  size_t idx;
+#ifdef CDD_BUILD_TESTS
+  if (g_cdd_sem_fail_step > 0 && --g_cdd_sem_fail_step == 0)
+    return CDD_C_ERROR_UNKNOWN;
+#endif
+
+  *out_present = 0;
+  while (*p != '\0') {
+    h ^= (unsigned long)(*p++);
+    h *= 16777619UL;
+  }
+
+  if (ctx->visited_cap > 0) {
+    mask = ctx->visited_cap - 1;
+    idx = (size_t)h & mask;
+    while (ctx->visited_slots[idx] != NULL) {
+      if (strcmp(ctx->visited_slots[idx], canon_path) == 0) {
+        *out_present = 1;
+        return CDD_C_SUCCESS;
+      }
+      idx = (idx + 1) & mask;
+    }
+  }
+
+  if (!do_insert)
+    return CDD_C_SUCCESS;
+
+  if ((ctx->num_visited + 1) * 2 > ctx->visited_cap) {
+    size_t ncap = (ctx->visited_cap == 0) ? 32u : (ctx->visited_cap * 2u);
+    char **nslots = (char **)C_CDD_CALLOC(ncap, sizeof(char *));
+    size_t oi;
+    if (!nslots)
+      return CDD_C_ERROR_MEMORY;
+    for (oi = 0; oi < ctx->visited_cap; oi++) {
+      if (ctx->visited_slots[oi] != NULL) {
+        unsigned long oh = 2166136261UL;
+        const unsigned char *op = (const unsigned char *)ctx->visited_slots[oi];
+        size_t nidx;
+        while (*op != '\0') {
+          oh ^= (unsigned long)(*op++);
+          oh *= 16777619UL;
+        }
+        nidx = (size_t)oh & (ncap - 1);
+        while (nslots[nidx] != NULL)
+          nidx = (nidx + 1) & (ncap - 1);
+        nslots[nidx] = ctx->visited_slots[oi];
+      }
+    }
+    C_CDD_FREE(ctx->visited_slots);
+    ctx->visited_slots = nslots;
+    ctx->visited_cap = ncap;
+  }
+
+  {
+    size_t slen = strlen(canon_path);
+    char *copy_s = (char *)C_CDD_MALLOC(slen + 1);
+    if (!copy_s)
+      return CDD_C_ERROR_MEMORY;
+    memcpy(copy_s, canon_path, slen + 1);
+    mask = ctx->visited_cap - 1;
+    idx = (size_t)h & mask;
+    while (ctx->visited_slots[idx] != NULL)
+      idx = (idx + 1) & mask;
+    ctx->visited_slots[idx] = copy_s;
+    ctx->num_visited++;
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Checks whether `tok` matches an indexed object-like qualifier or
+ * attribute macro in `env`.
+ *
+ * @param[in] env Active scope environment.
+ * @param[in] tok Identifier token to test.
+ * @param[in] allow_empty Non-zero to also match empty object-like `#define`s.
+ * @param[out] out_is_qm Receives 1 if `tok` is a qualifier macro, 0 otherwise.
+ * @return CDD_C_SUCCESS or error code on fault injection.
+ */
+static NO_DISCARD cdd_c_error_t
+sem_check_qual_macro(const cdd_cst_scope_env_t *env, const cdd_token_t *tok,
+                     int allow_empty, int *out_is_qm) {
+  size_t i;
+#ifdef CDD_BUILD_TESTS
+  if (g_cdd_sem_fail_step > 0 && --g_cdd_sem_fail_step == 0)
+    return CDD_C_ERROR_UNKNOWN;
+#endif
+  *out_is_qm = 0;
+  for (i = 0; i < env->num_qual_macros; i++) {
+    size_t mlen = strlen(env->qual_macros[i]);
+    if (tok->length == mlen &&
+        memcmp(tok->start, env->qual_macros[i], mlen) == 0 &&
+        (!env->qual_macro_empty[i] || allow_empty)) {
+      *out_is_qm = 1;
+      return CDD_C_SUCCESS;
+    }
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Indexes an object-like `#define` directive into `env->qual_macros`
+ * when its replacement body is empty (excluding `_H` header guards) or consists
+ * solely of C/GNU/MSVC storage, qualifier, calling-convention, or attribute
+ * tokens.
+ *
+ * @param[in,out] env Active scope environment.
+ * @param[in] def_tok Preprocessor `#define` token.
+ * @return CDD_C_SUCCESS on success, or error code on OOM/fault injection.
+ */
+static NO_DISCARD cdd_c_error_t
+sem_index_define_token(cdd_cst_scope_env_t *env, const cdd_token_t *def_tok) {
+  static const char *const k_qbody_words[] = {
+      "static",        "extern",        "inline",        "__inline",
+      "__inline__",    "__forceinline", "_Noreturn",     "__extension__",
+      "_Thread_local", "thread_local",  "__thread",      "const",
+      "__const",       "__const__",     "volatile",      "__volatile",
+      "__volatile__",  "restrict",      "__restrict",    "__restrict__",
+      "__stdcall",     "__cdecl",       "__fastcall",    "__thiscall",
+      "__vectorcall",  "WINAPI",        "WSAAPI",        "STDCALL",
+      "CDECL",         "FAST_FUNC",     "ALWAYS_INLINE", "NOINLINE",
+      "INLINE",        "__pure",        "__pure2",       "__unused",
+      "__dead2",       "STATIC",        "EXTERN"};
+  static const char *const k_qbody_paren[] = {
+      "__attribute__", "__attribute", "__declspec", "_Pragma",
+      "_Alignas",      "__aligned",   "ALIGNED"};
+  const char *raw = (const char *)def_tok->start;
+  size_t len = def_tok->length;
+  size_t p = 0;
+  size_t ns;
+  size_t ne;
+  char mname[96];
+  size_t nlen;
+  int saw_tok = 0;
+  int valid_qual = 1;
+  int is_empty = 0;
+  size_t k;
+#ifdef CDD_BUILD_TESTS
+  if (g_cdd_sem_fail_step > 0 && --g_cdd_sem_fail_step == 0)
+    return CDD_C_ERROR_UNKNOWN;
+#endif
+  if (len < 8)
+    return CDD_C_SUCCESS;
+  p = 1;
+  while (raw[p] == ' ' || raw[p] == '\t')
+    p++;
+  p += 6;
+  while (p < len && (raw[p] == ' ' || raw[p] == '\t'))
+    p++;
+  ns = p;
+  while (p < len && (isalnum((unsigned char)raw[p]) || raw[p] == '_'))
+    p++;
+  ne = p;
+  nlen = ne - ns;
+  if (nlen == 0 || nlen >= sizeof(mname) || (p < len && raw[p] == '('))
+    return CDD_C_SUCCESS;
+  memcpy(mname, raw + ns, nlen);
+  mname[nlen] = '\0';
+
+  while (p < len && valid_qual) {
+    if (raw[p] == ' ' || raw[p] == '\t' || raw[p] == '\r' || raw[p] == '\n') {
+      p++;
+      continue;
+    }
+    if (raw[p] == '\\' && p + 1 < len &&
+        (raw[p + 1] == '\n' || raw[p + 1] == '\r')) {
+      p += 2;
+      continue;
+    }
+    if (p + 1 < len && raw[p] == '/' && raw[p + 1] == '*') {
+      p += 2;
+      while (p + 1 < len && !(raw[p] == '*' && raw[p + 1] == '/'))
+        p++;
+      p = (p + 1 < len) ? (p + 2) : len;
+      continue;
+    }
+    if (p + 1 < len && raw[p] == '/' && raw[p + 1] == '/')
+      break;
+    if (isalpha((unsigned char)raw[p]) || raw[p] == '_') {
+      size_t ws = p;
+      size_t wl;
+      int matched = 0;
+      while (p < len && (isalnum((unsigned char)raw[p]) || raw[p] == '_'))
+        p++;
+      wl = p - ws;
+      for (k = 0; k < sizeof(k_qbody_paren) / sizeof(k_qbody_paren[0]); k++) {
+        if (strlen(k_qbody_paren[k]) == wl &&
+            memcmp(raw + ws, k_qbody_paren[k], wl) == 0) {
+          while (p < len && (raw[p] == ' ' || raw[p] == '\t'))
+            p++;
+          if (p < len && raw[p] == '(') {
+            int pd = 0;
+            while (p < len) {
+              if (raw[p] == '(')
+                pd++;
+              else if (raw[p] == ')' && --pd == 0) {
+                p++;
+                break;
+              }
+              p++;
+            }
+          }
+          matched = 1;
+          break;
+        }
+      }
+      if (!matched) {
+        for (k = 0; k < sizeof(k_qbody_words) / sizeof(k_qbody_words[0]); k++) {
+          if (strlen(k_qbody_words[k]) == wl &&
+              memcmp(raw + ws, k_qbody_words[k], wl) == 0) {
+            matched = 1;
+            break;
+          }
+        }
+      }
+      if (!matched) {
+        cdd_token_t synth_t;
+        int sub_qm = 0;
+        cdd_c_error_t qrc;
+        memset(&synth_t, 0, sizeof(synth_t));
+        synth_t.kind = CDD_TOKEN_IDENTIFIER;
+        synth_t.start = (const uint8_t *)(raw + ws);
+        synth_t.length = wl;
+        qrc = sem_check_qual_macro(env, &synth_t, 0, &sub_qm);
+        if (qrc != CDD_C_SUCCESS)
+          return qrc;
+        matched = sub_qm;
+      }
+      if (!matched) {
+        valid_qual = 0;
+        break;
+      }
+      saw_tok = 1;
+    } else {
+      valid_qual = 0;
+    }
+  }
+
+  if (!valid_qual)
+    return CDD_C_SUCCESS;
+  if (!saw_tok) {
+    if ((nlen >= 2 && strcmp(mname + nlen - 2, "_H") == 0) ||
+        (nlen >= 3 && strcmp(mname + nlen - 3, "_H_") == 0) ||
+        (nlen >= 9 && strcmp(mname + nlen - 9, "_INCLUDED") == 0)) {
+      return CDD_C_SUCCESS;
+    }
+    is_empty = 1;
+  }
+
+  for (k = 0; k < env->num_qual_macros; k++) {
+    if (strcmp(env->qual_macros[k], mname) == 0) {
+      env->qual_macro_empty[k] = env->qual_macro_empty[k] && is_empty;
+      return CDD_C_SUCCESS;
+    }
+  }
+
+  if (env->num_qual_macros == env->cap_qual_macros) {
+    size_t ncap =
+        (env->cap_qual_macros == 0) ? 16u : (env->cap_qual_macros * 2u);
+    char **narr =
+        (char **)C_CDD_REALLOC(env->qual_macros, ncap * sizeof(char *));
+    int *nemp;
+    if (!narr)
+      return CDD_C_ERROR_MEMORY;
+    env->qual_macros = narr;
+    nemp = (int *)C_CDD_REALLOC(env->qual_macro_empty, ncap * sizeof(int));
+    if (!nemp)
+      return CDD_C_ERROR_MEMORY;
+    env->qual_macro_empty = nemp;
+    env->cap_qual_macros = ncap;
+  }
+
+  {
+    char *dup_m = (char *)C_CDD_MALLOC(nlen + 1);
+    if (!dup_m)
+      return CDD_C_ERROR_MEMORY;
+    memcpy(dup_m, mname, nlen + 1);
+    env->qual_macros[env->num_qual_macros] = dup_m;
+    env->qual_macro_empty[env->num_qual_macros] = is_empty;
+    env->num_qual_macros++;
+  }
+  return CDD_C_SUCCESS;
+}
 
 static cdd_c_error_t analyze_node_ctx(cdd_cst_scope_env_t *env,
                                       cdd_cst_node_t *node,
@@ -184,7 +504,8 @@ static cdd_c_error_t sem_buf_append_tok(char *buf, size_t cap, size_t *io_len,
 }
 
 /**
- * @brief Skips `__attribute__((...))` or `__declspec(...)` at index `*io_idx`.
+ * @brief Skips `__attribute__((...))`, `__declspec(...)`, `_Pragma(...)`,
+ * `_Alignas(...)`, or `__aligned(...)` at index `*io_idx`.
  *
  * @param[in] toks Array of token pointers.
  * @param[in] n Number of tokens.
@@ -195,7 +516,8 @@ static cdd_c_error_t sem_buf_append_tok(char *buf, size_t cap, size_t *io_len,
 static cdd_c_error_t sem_skip_attr(const cdd_token_t *const *toks, size_t n,
                                    size_t *io_idx, int *out_skipped) {
   static const char *const k_attrs[] = {"__attribute__", "__attribute",
-                                        "__declspec"};
+                                        "__declspec",    "_Pragma",
+                                        "_Alignas",      "__aligned"};
   size_t i = *io_idx;
   int m = 0;
   cdd_c_error_t rc;
@@ -342,6 +664,10 @@ static cdd_c_error_t sem_register_typed_symbol(cdd_cst_scope_env_t *env,
   return CDD_C_SUCCESS;
 }
 
+static cdd_c_error_t
+sem_record_fn_param_types(cdd_cst_scope_env_t *env, cdd_cst_symbol_t *fn_sym,
+                          const cdd_token_t *const *param_toks, size_t n);
+
 /**
  * @brief Parses declarators following a base type string (e.g. `int *a, b[4];`)
  * and registers either struct/union fields or scope variables/typedefs.
@@ -379,9 +705,12 @@ sem_parse_declarator_list(cdd_cst_scope_env_t *env, const char *base_type,
 
     for (i = pos; i < n; i++) {
       enum cdd_token_kind_t k = toks[i]->kind;
-      if (k == CDD_TOKEN_LPAREN || k == CDD_TOKEN_LBRACKET)
+      if ((k == CDD_TOKEN_LPAREN) | (k == CDD_TOKEN_LBRACKET) |
+          (k == CDD_TOKEN_LBRACE))
         depth++;
-      else if ((k == CDD_TOKEN_RPAREN || k == CDD_TOKEN_RBRACKET) && depth > 0)
+      else if (((k == CDD_TOKEN_RPAREN) | (k == CDD_TOKEN_RBRACKET) |
+                (k == CDD_TOKEN_RBRACE)) &&
+               depth > 0)
         depth--;
       else if (depth == 0) {
         if (k == CDD_TOKEN_COMMA || k == CDD_TOKEN_SEMICOLON) {
@@ -401,9 +730,11 @@ sem_parse_declarator_list(cdd_cst_scope_env_t *env, const char *base_type,
       int ptr_count = 0;
       int last_ptr_const = 0;
       int is_func_decl = 0;
+      size_t fn_lp = 0;
       int is_fn_ptr = 0;
       size_t arr_len = 0;
       int has_arr = 0;
+      int is_fam_arr = 0;
       char arr_suffix[64];
       char id_name[128];
       char full_type[256];
@@ -430,15 +761,25 @@ sem_parse_declarator_list(cdd_cst_scope_env_t *env, const char *base_type,
           ptr_count++;
           last_ptr_const = 0;
         } else if (toks[k]->kind == CDD_TOKEN_LPAREN) {
-          if (k + 2 < decl_end && toks[k + 1]->kind == CDD_TOKEN_STAR &&
-              toks[k + 2]->kind == CDD_TOKEN_IDENTIFIER) {
-            size_t nl = toks[k + 2]->length < 127 ? toks[k + 2]->length : 127;
-            memcpy(id_name, toks[k + 2]->start, nl);
-            id_name[nl] = '\0';
-            is_fn_ptr = 1;
-            break;
+          if (k + 2 < decl_end && toks[k + 1]->kind == CDD_TOKEN_STAR) {
+            size_t fk = k + 2;
+            while (fk < decl_end && toks[fk]->kind == CDD_TOKEN_STAR)
+              fk++;
+            while (fk + 1 < decl_end &&
+                   toks[fk]->kind == CDD_TOKEN_IDENTIFIER &&
+                   toks[fk + 1]->kind == CDD_TOKEN_IDENTIFIER) {
+              fk++;
+            }
+            if (fk < decl_end && toks[fk]->kind == CDD_TOKEN_IDENTIFIER) {
+              size_t nl = toks[fk]->length < 127 ? toks[fk]->length : 127;
+              memcpy(id_name, toks[fk]->start, nl);
+              id_name[nl] = '\0';
+              is_fn_ptr = 1;
+              break;
+            }
           } else if (id_name[0] != '\0') {
             is_func_decl = 1;
+            fn_lp = k;
             break;
           }
         } else if (toks[k]->kind == CDD_TOKEN_LBRACKET) {
@@ -453,23 +794,37 @@ sem_parse_declarator_list(cdd_cst_scope_env_t *env, const char *base_type,
             if (arr_suffix[0] == '\0') {
               CDD_SNPRINTF(arr_suffix, sizeof(arr_suffix), "[%lu]",
                            (unsigned long)arr_len);
+              is_fam_arr = (arr_len == 0) ? 1 : 0;
             }
           } else if (arr_suffix[0] == '\0') {
             CDD_SNPRINTF(arr_suffix, sizeof(arr_suffix), "*");
+            is_fam_arr =
+                (k + 1 < decl_end && toks[k + 1]->kind == CDD_TOKEN_RBRACKET)
+                    ? 1
+                    : 0;
           }
           while (k < decl_end && toks[k]->kind != CDD_TOKEN_RBRACKET)
             k++;
         } else if (toks[k]->kind == CDD_TOKEN_IDENTIFIER) {
           int is_qual = 0;
+          int is_qm = 0;
           rc = sem_tok_in_table(toks[k], k_quals,
                                 sizeof(k_quals) / sizeof(k_quals[0]), &is_qual);
           if (rc != CDD_C_SUCCESS)
             return rc;
           if (!is_qual) {
+            int allow_emp = (k + 1 < decl_end &&
+                             (toks[k + 1]->kind == CDD_TOKEN_IDENTIFIER ||
+                              toks[k + 1]->kind == CDD_TOKEN_STAR));
+            rc = sem_check_qual_macro(env, toks[k], allow_emp, &is_qm);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+          }
+          if (!is_qual && !is_qm) {
             size_t nl = toks[k]->length < 127 ? toks[k]->length : 127;
             memcpy(id_name, toks[k]->start, nl);
             id_name[nl] = '\0';
-          } else if (ptr_count > 0 && id_name[0] == '\0' &&
+          } else if (is_qual && ptr_count > 0 && id_name[0] == '\0' &&
                      toks[k]->length == 5) {
             last_ptr_const = 1;
           }
@@ -512,6 +867,7 @@ sem_parse_declarator_list(cdd_cst_scope_env_t *env, const char *base_type,
           tfi = tag_owner->fields;
           while (tfi->next)
             tfi = tfi->next;
+          tfi->is_fam = is_fam_arr;
           if (!has_arr && !is_fn_ptr) {
             if (ptr_count > 0) {
               tfi->is_ptr_const = last_ptr_const;
@@ -521,14 +877,36 @@ sem_parse_declarator_list(cdd_cst_scope_env_t *env, const char *base_type,
             }
           }
         } else {
+          cdd_cst_symbol_t *nsym = NULL;
+          int rec_params = (is_func_decl && !is_typedef);
           enum cdd_cst_symbol_kind_t sk =
               is_typedef ? CDD_CST_SYMBOL_TYPEDEF
                          : (is_func_decl ? CDD_CST_SYMBOL_FUNCTION
                                          : CDD_CST_SYMBOL_VARIABLE);
           rc = sem_register_typed_symbol(env, id_name, sk, full_type, decl_node,
-                                         NULL);
+                                         rec_params ? &nsym : NULL);
           if (rc != CDD_C_SUCCESS)
             return rc;
+          if (rec_params) {
+            size_t fn_rp = fn_lp + 1;
+            int pd_f = 1;
+            while (fn_rp < decl_end) {
+              if (toks[fn_rp]->kind == CDD_TOKEN_LPAREN)
+                pd_f++;
+              else if (toks[fn_rp]->kind == CDD_TOKEN_RPAREN) {
+                pd_f--;
+                if (pd_f == 0)
+                  break;
+              }
+              fn_rp++;
+            }
+            if (pd_f == 0 && fn_rp > fn_lp + 1) {
+              rc = sem_record_fn_param_types(env, nsym, &toks[fn_lp + 1],
+                                             fn_rp - fn_lp - 1);
+              if (rc != CDD_C_SUCCESS)
+                return rc;
+            }
+          }
         }
       }
     }
@@ -679,21 +1057,185 @@ static cdd_c_error_t
 sem_extract_decl_specs(cdd_cst_scope_env_t *env, const cdd_token_t *const *toks,
                        size_t n, int *out_is_typedef, char *out_base_type,
                        size_t base_cap, size_t *out_decl_start) {
-  static const char *const k_storage[] = {
-      "extern",    "static",        "auto",          "register",
-      "inline",    "__inline",      "__inline__",    "__forceinline",
-      "_Noreturn", "__extension__", "_Thread_local", "thread_local",
-      "__thread",  "constexpr",     "_Atomic"};
+  static const char *const k_storage[] = {"extern",
+                                          "static",
+                                          "auto",
+                                          "register",
+                                          "inline",
+                                          "__inline",
+                                          "__inline__",
+                                          "__forceinline",
+                                          "_Noreturn",
+                                          "__extension__",
+                                          "_Thread_local",
+                                          "thread_local",
+                                          "__thread",
+                                          "constexpr",
+                                          "ALWAYS_INLINE",
+                                          "NOINLINE",
+                                          "FAST_FUNC",
+                                          "INLINE",
+                                          "EXTERNALLY_VISIBLE",
+                                          "MAIN_EXTERNALLY_VISIBLE",
+                                          "INIT_FUNC",
+                                          "RETURNS_MALLOC",
+                                          "WINAPI",
+                                          "WSAAPI",
+                                          "STDCALL",
+                                          "CDECL",
+                                          "__stdcall",
+                                          "__cdecl",
+                                          "__fastcall",
+                                          "C_CDD_EXPORT",
+                                          "REDISMODULE_API",
+                                          "LIBVALKEY_API",
+                                          "LUA_API",
+                                          "LUAI_FUNC",
+                                          "ffc_inline",
+                                          "EXTERN",
+                                          "STATIC",
+                                          "ARCHIVE_DECL",
+                                          "ZEXTERN",
+                                          "ZEXPORT",
+                                          "__pure",
+                                          "__pure2",
+                                          "__unused",
+                                          "__dead2",
+                                          "_GL_ATTRIBUTE_PURE",
+                                          "_GL_ATTRIBUTE_CONST",
+                                          "_GL_ATTRIBUTE_MALLOC",
+                                          "_GL_INLINE",
+                                          "_GL_EXTERN_INLINE",
+                                          "ATTRIBUTE_MALLOC"};
   static const char *const k_aggr[] = {"union", "enum"};
-  static const char *const k_quals[] = {"const", "volatile", "restrict",
-                                        "__restrict"};
+  static const char *const k_quals[] = {
+      "const",        "__const",  "__const__",  "volatile",     "__volatile",
+      "__volatile__", "restrict", "__restrict", "__restrict__", "_Atomic"};
   static const char *const k_multi_nouns[] = {"unsigned", "signed", "long",
                                               "short",    "char",   "double"};
-  static const char *const k_single_nouns[] = {
-      "void",     "float",     "_Bool",        "bool",         "size_t",
-      "ssize_t",  "ptrdiff_t", "intptr_t",     "uintptr_t",    "int8_t",
-      "int16_t",  "int32_t",   "int64_t",      "uint8_t",      "uint16_t",
-      "uint32_t", "uint64_t",  "cdd_int128_t", "cdd_uint128_t"};
+  static const char *const k_single_nouns[] = {"void",
+                                               "float",
+                                               "_Bool",
+                                               "bool",
+                                               "size_t",
+                                               "ssize_t",
+                                               "ptrdiff_t",
+                                               "intptr_t",
+                                               "uintptr_t",
+                                               "int8_t",
+                                               "int16_t",
+                                               "int32_t",
+                                               "int64_t",
+                                               "uint8_t",
+                                               "uint16_t",
+                                               "uint32_t",
+                                               "uint64_t",
+                                               "cdd_int128_t",
+                                               "cdd_uint128_t",
+                                               "FILE",
+                                               "fpos_t",
+                                               "va_list",
+                                               "time_t",
+                                               "clock_t",
+                                               "div_t",
+                                               "ldiv_t",
+                                               "jmp_buf",
+                                               "sig_atomic_t",
+                                               "wchar_t",
+                                               "wint_t",
+                                               "mbstate_t",
+                                               "wctype_t",
+                                               "wctrans_t",
+                                               "max_align_t",
+                                               "char8_t",
+                                               "char16_t",
+                                               "char32_t",
+                                               "intmax_t",
+                                               "uintmax_t",
+                                               "lldiv_t",
+                                               "imaxdiv_t",
+                                               "int_least8_t",
+                                               "int_least16_t",
+                                               "int_least32_t",
+                                               "int_least64_t",
+                                               "uint_least8_t",
+                                               "uint_least16_t",
+                                               "uint_least32_t",
+                                               "uint_least64_t",
+                                               "int_fast8_t",
+                                               "int_fast16_t",
+                                               "int_fast32_t",
+                                               "int_fast64_t",
+                                               "uint_fast8_t",
+                                               "uint_fast16_t",
+                                               "uint_fast32_t",
+                                               "uint_fast64_t",
+                                               "DIR",
+                                               "mode_t",
+                                               "off_t",
+                                               "off64_t",
+                                               "pid_t",
+                                               "uid_t",
+                                               "gid_t",
+                                               "id_t",
+                                               "dev_t",
+                                               "ino_t",
+                                               "nlink_t",
+                                               "blksize_t",
+                                               "blkcnt_t",
+                                               "fsblkcnt_t",
+                                               "fsfilcnt_t",
+                                               "useconds_t",
+                                               "suseconds_t",
+                                               "clockid_t",
+                                               "timer_t",
+                                               "key_t",
+                                               "sigjmp_buf",
+                                               "sigset_t",
+                                               "locale_t",
+                                               "nl_item",
+                                               "fd_set",
+                                               "socklen_t",
+                                               "sa_family_t",
+                                               "in_port_t",
+                                               "in_addr_t",
+                                               "pthread_t",
+                                               "pthread_mutex_t",
+                                               "pthread_cond_t",
+                                               "pthread_key_t",
+                                               "pthread_once_t",
+                                               "pthread_rwlock_t",
+                                               "sem_t",
+                                               "regex_t",
+                                               "regmatch_t",
+                                               "regoff_t",
+                                               "atomic_bool",
+                                               "atomic_char",
+                                               "atomic_schar",
+                                               "atomic_uchar",
+                                               "atomic_short",
+                                               "atomic_ushort",
+                                               "atomic_int",
+                                               "atomic_uint",
+                                               "atomic_long",
+                                               "atomic_ulong",
+                                               "atomic_llong",
+                                               "atomic_ullong",
+                                               "atomic_size_t",
+                                               "atomic_ptrdiff_t",
+                                               "atomic_intptr_t",
+                                               "atomic_uintptr_t",
+                                               "atomic_intmax_t",
+                                               "atomic_uintmax_t",
+                                               "atomic_int_least8_t",
+                                               "atomic_uint_least8_t",
+                                               "atomic_int_least16_t",
+                                               "atomic_uint_least16_t",
+                                               "atomic_int_least32_t",
+                                               "atomic_uint_least32_t",
+                                               "atomic_int_least64_t",
+                                               "atomic_uint_least64_t",
+                                               "atomic_flag"};
   size_t i = 0;
   size_t blen = 0;
   int have_type_noun = 0;
@@ -723,6 +1265,17 @@ sem_extract_decl_specs(cdd_cst_scope_env_t *env, const cdd_token_t *const *toks,
                           sizeof(k_storage) / sizeof(k_storage[0]), &m);
     if (rc != CDD_C_SUCCESS)
       return rc;
+    if (!m && t->kind == CDD_TOKEN_IDENTIFIER) {
+      int allow_emp =
+          (i + 1 < n && (toks[i + 1]->kind == CDD_TOKEN_IDENTIFIER ||
+                         toks[i + 1]->kind == CDD_TOKEN_STAR ||
+                         toks[i + 1]->kind == CDD_TOKEN_KEYWORD_INT ||
+                         toks[i + 1]->kind == CDD_TOKEN_KEYWORD_STRUCT ||
+                         toks[i + 1]->kind == CDD_TOKEN_LPAREN));
+      rc = sem_check_qual_macro(env, t, allow_emp, &m);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+    }
     if (m) {
       i++;
       if (t->length == 6 && memcmp(t->start, "extern", 6) == 0 && i < n &&
@@ -770,17 +1323,21 @@ sem_extract_decl_specs(cdd_cst_scope_env_t *env, const cdd_token_t *const *toks,
     }
 
     if (t->kind == CDD_TOKEN_IDENTIFIER) {
-      rc = sem_tok_in_table(t, k_quals, sizeof(k_quals) / sizeof(k_quals[0]),
-                            &m);
-      if (rc != CDD_C_SUCCESS)
-        return rc;
-      if (m) {
-        rc = sem_buf_append_tok(out_base_type, base_cap, &blen,
-                                (const char *)t->start, t->length);
+      int is_at_lp = (t->length == 7 && memcmp(t->start, "_Atomic", 7) == 0 &&
+                      i + 2 < n && toks[i + 1]->kind == CDD_TOKEN_LPAREN);
+      if (!is_at_lp) {
+        rc = sem_tok_in_table(t, k_quals, sizeof(k_quals) / sizeof(k_quals[0]),
+                              &m);
         if (rc != CDD_C_SUCCESS)
           return rc;
-        i++;
-        continue;
+        if (m) {
+          rc = sem_buf_append_tok(out_base_type, base_cap, &blen,
+                                  (const char *)t->start, t->length);
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          i++;
+          continue;
+        }
       }
       rc = sem_tok_in_table(t, k_multi_nouns,
                             sizeof(k_multi_nouns) / sizeof(k_multi_nouns[0]),
@@ -817,6 +1374,138 @@ sem_extract_decl_specs(cdd_cst_scope_env_t *env, const cdd_token_t *const *toks,
           if (rc != CDD_C_SUCCESS)
             return rc;
           have_type_noun = 1;
+          i++;
+          continue;
+        }
+      }
+
+      /* Parameterized attribute/wrapper macros (`ALIGNED(16) char *p`,
+         `LZMA_API(int) lzma_code(...)`, `NCURSES_EXPORT(char *) fn(...)`) */
+      if (!have_type_noun && i + 2 < n &&
+          toks[i + 1]->kind == CDD_TOKEN_LPAREN) {
+        size_t rp = i + 1;
+        int pd = 0;
+        for (; rp < n; rp++) {
+          if (toks[rp]->kind == CDD_TOKEN_LPAREN)
+            pd++;
+          else if (toks[rp]->kind == CDD_TOKEN_RPAREN) {
+            pd--;
+            if (pd == 0)
+              break;
+          }
+        }
+        if (rp < n) {
+          /* If another type noun follows `)`, `MACRO(...)` is an attribute like
+             `ALIGNED(16)` — skip it. Otherwise unwrap `MACRO(type)`! */
+          if (!is_at_lp && rp + 1 < n) {
+            int sub_td = 0;
+            char sub_ty[128];
+            size_t sub_ds = 0;
+            rc = sem_extract_decl_specs(env, &toks[rp + 1], n - (rp + 1),
+                                        &sub_td, sub_ty, sizeof(sub_ty),
+                                        &sub_ds);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+            if (sub_ty[0] != '\0') {
+              i = rp + 1;
+              continue;
+            }
+          }
+          {
+            int in_td = 0;
+            char in_ty[128];
+            size_t in_ds = 0;
+            size_t ik;
+            rc = sem_extract_decl_specs(env, &toks[i + 2], rp - (i + 2), &in_td,
+                                        in_ty, sizeof(in_ty), &in_ds);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+            if (in_ty[0] != '\0') {
+              if (is_at_lp) {
+                rc = sem_buf_append_tok(out_base_type, base_cap, &blen,
+                                        "_Atomic", 7);
+                if (rc != CDD_C_SUCCESS)
+                  return rc;
+              }
+              rc = sem_buf_append_tok(out_base_type, base_cap, &blen, in_ty,
+                                      strlen(in_ty));
+              if (rc != CDD_C_SUCCESS)
+                return rc;
+              for (ik = i + 2 + in_ds; ik < rp; ik++) {
+                if (toks[ik]->kind == CDD_TOKEN_STAR) {
+                  rc = sem_buf_append_tok(out_base_type, base_cap, &blen, "*",
+                                          1);
+                  if (rc != CDD_C_SUCCESS)
+                    return rc;
+                }
+              }
+              have_type_noun = 1;
+              i = rp + 1;
+              continue;
+            }
+          }
+        }
+      }
+
+      /* Multi-token lookahead: skip unknown leading macro qualifiers
+         (`MY_API const char *fn(...)`) when a valid type noun follows before
+         declarator punctuation. */
+      if (!have_type_noun && i + 1 < n &&
+          toks[i + 1]->kind != CDD_TOKEN_LPAREN &&
+          toks[i + 1]->kind != CDD_TOKEN_LBRACKET &&
+          toks[i + 1]->kind != CDD_TOKEN_ASSIGN &&
+          toks[i + 1]->kind != CDD_TOKEN_COMMA &&
+          toks[i + 1]->kind != CDD_TOKEN_SEMICOLON &&
+          toks[i + 1]->kind != CDD_TOKEN_STAR) {
+        size_t lk;
+        int later_noun = 0;
+        for (lk = i + 1; lk < n && !later_noun; lk++) {
+          const cdd_token_t *lt = toks[lk];
+          if (lt->kind == CDD_TOKEN_LPAREN || lt->kind == CDD_TOKEN_LBRACKET ||
+              lt->kind == CDD_TOKEN_ASSIGN || lt->kind == CDD_TOKEN_COMMA ||
+              lt->kind == CDD_TOKEN_SEMICOLON || lt->kind == CDD_TOKEN_STAR) {
+            break;
+          }
+          if (lt->kind == CDD_TOKEN_KEYWORD_STRUCT ||
+              lt->kind == CDD_TOKEN_KEYWORD_INT ||
+              lt->kind == CDD_TOKEN_KEYWORD___INT128) {
+            later_noun = 1;
+          } else if (lt->kind == CDD_TOKEN_IDENTIFIER) {
+            rc = sem_tok_in_table(
+                lt, k_aggr, sizeof(k_aggr) / sizeof(k_aggr[0]), &later_noun);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+            if (!later_noun) {
+              rc = sem_tok_in_table(lt, k_multi_nouns,
+                                    sizeof(k_multi_nouns) /
+                                        sizeof(k_multi_nouns[0]),
+                                    &later_noun);
+              if (rc != CDD_C_SUCCESS)
+                return rc;
+            }
+            if (!later_noun) {
+              rc = sem_tok_in_table(lt, k_single_nouns,
+                                    sizeof(k_single_nouns) /
+                                        sizeof(k_single_nouns[0]),
+                                    &later_noun);
+              if (rc != CDD_C_SUCCESS)
+                return rc;
+            }
+            if (!later_noun && lt->length < 120) {
+              char lnm[128];
+              cdd_cst_symbol_t *ltsym = NULL;
+              memcpy(lnm, lt->start, lt->length);
+              lnm[lt->length] = '\0';
+              rc = sem_try_lookup_symbol(env, lnm, CDD_CST_SYMBOL_TYPEDEF,
+                                         &ltsym);
+              if (rc != CDD_C_SUCCESS)
+                return rc;
+              if (ltsym)
+                later_noun = 1;
+            }
+          }
+        }
+        if (later_noun) {
           i++;
           continue;
         }
@@ -1152,6 +1841,122 @@ static cdd_c_error_t sem_analyze_aggregate_into(
 }
 
 /**
+ * @brief Records formal parameter canonical C types onto `fn_sym->fields` for
+ * both named and unnamed function prototype/definition parameter lists.
+ *
+ * @param[in,out] env Active scope environment.
+ * @param[in,out] fn_sym Function symbol receiving parameter entries.
+ * @param[in] param_toks Tokens inside outer `( ... )` of function signature.
+ * @param[in] n Number of tokens in `param_toks`.
+ * @return CDD_C_SUCCESS on success, or error code.
+ */
+static cdd_c_error_t
+sem_record_fn_param_types(cdd_cst_scope_env_t *env, cdd_cst_symbol_t *fn_sym,
+                          const cdd_token_t *const *param_toks, size_t n) {
+  static const char *const k_quals[] = {"const", "volatile", "restrict",
+                                        "__restrict"};
+  size_t pos = 0;
+  size_t comma = 0;
+  cdd_c_error_t rc;
+
+  if (n == 1 && param_toks[0]->length == 4 &&
+      memcmp(param_toks[0]->start, "void", 4) == 0) {
+    return CDD_C_SUCCESS;
+  }
+
+  for (pos = 0; pos < n; pos = comma + 1) {
+    size_t comma_pos = n;
+    int depth = 0;
+    size_t k;
+    int is_td = 0;
+    char btype[128];
+    char ptype[256];
+    char pname[128];
+    size_t dstart = 0;
+    size_t plen = 0;
+    int ptr_cnt = 0;
+
+    for (k = pos; k < n; k++) {
+      if (param_toks[k]->kind == CDD_TOKEN_LPAREN ||
+          param_toks[k]->kind == CDD_TOKEN_LBRACKET)
+        depth++;
+      else if ((param_toks[k]->kind == CDD_TOKEN_RPAREN ||
+                param_toks[k]->kind == CDD_TOKEN_RBRACKET) &&
+               depth > 0)
+        depth--;
+      else if (depth == 0 && param_toks[k]->kind == CDD_TOKEN_COMMA) {
+        comma_pos = k;
+        break;
+      }
+    }
+    comma = comma_pos;
+    if (param_toks[pos]->kind == CDD_TOKEN_DOT)
+      break;
+
+    rc = sem_extract_decl_specs(env, &param_toks[pos], comma - pos, &is_td,
+                                btype, sizeof(btype), &dstart);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    if (btype[0] == '\0' && param_toks[pos]->kind == CDD_TOKEN_IDENTIFIER) {
+      size_t bl = 0;
+      rc = sem_buf_append_tok(btype, sizeof(btype), &bl,
+                              (const char *)param_toks[pos]->start,
+                              param_toks[pos]->length);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      dstart = 1;
+    }
+    if (btype[0] != '\0') {
+      int p;
+      int pdep = 0;
+      pname[0] = '\0';
+      ptype[0] = '\0';
+      for (k = pos + dstart; k < comma; k++) {
+        enum cdd_token_kind_t tk = param_toks[k]->kind;
+        if (tk == CDD_TOKEN_LPAREN)
+          pdep++;
+        else if (tk == CDD_TOKEN_RPAREN && pdep > 0)
+          pdep--;
+        else if (pdep == 0) {
+          if (tk == CDD_TOKEN_STAR) {
+            ptr_cnt++;
+          } else if (tk == CDD_TOKEN_LBRACKET) {
+            ptr_cnt++;
+            while (k < comma && param_toks[k]->kind != CDD_TOKEN_RBRACKET)
+              k++;
+          } else if (tk == CDD_TOKEN_IDENTIFIER) {
+            int is_q = 0;
+            rc = sem_tok_in_table(param_toks[k], k_quals,
+                                  sizeof(k_quals) / sizeof(k_quals[0]), &is_q);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+            if (!is_q) {
+              size_t nl =
+                  param_toks[k]->length < 127 ? param_toks[k]->length : 127;
+              memcpy(pname, param_toks[k]->start, nl);
+              pname[nl] = '\0';
+            }
+          }
+        }
+      }
+      rc =
+          sem_buf_append_tok(ptype, sizeof(ptype), &plen, btype, strlen(btype));
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      for (p = 0; p < ptr_cnt; p++) {
+        rc = sem_buf_append_tok(ptype, sizeof(ptype), &plen, "*", 1);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+      }
+      rc = cdd_cst_symbol_add_field(fn_sym, pname, ptype, 0, 0);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+    }
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
  * @brief Parses parameter declarations inside `( ... )` of a function
  * definition into the active function scope.
  *
@@ -1227,13 +2032,14 @@ sem_scan_include_token(cdd_cst_scope_env_t *env, const cdd_token_t *inc_tok,
   size_t len;
   size_t s = 0;
   size_t e = 0;
+  int is_quoted = 0;
   char rel_hdr[256];
+  size_t use_cur;
+  size_t total_dirs;
   size_t d;
   cdd_c_error_t rc;
 
-  if (!ctx->include_dirs || ctx->num_include_dirs == 0 ||
-      ctx->depth >= CDD_SEMANTIC_MAX_INCLUDE_DEPTH ||
-      ctx->num_visited >= CDD_SEMANTIC_MAX_VISITED_HEADERS) {
+  if (ctx->depth >= CDD_SEMANTIC_MAX_INCLUDE_DEPTH) {
     return CDD_C_SUCCESS;
   }
 
@@ -1242,6 +2048,7 @@ sem_scan_include_token(cdd_cst_scope_env_t *env, const cdd_token_t *inc_tok,
   for (s = 0; s < len; s++) {
     if (raw[s] == '"' || raw[s] == '<') {
       char close_ch = (raw[s] == '"') ? '"' : '>';
+      is_quoted = (raw[s] == '"');
       s++;
       for (e = s; e < len; e++) {
         if (raw[e] == close_ch)
@@ -1253,27 +2060,40 @@ sem_scan_include_token(cdd_cst_scope_env_t *env, const cdd_token_t *inc_tok,
   if (e <= s || e - s >= sizeof(rel_hdr))
     return CDD_C_SUCCESS;
 
+  use_cur = (is_quoted && ctx->cur_dir != NULL) ? 1u : 0u;
+  total_dirs =
+      use_cur + (ctx->include_dirs != NULL ? ctx->num_include_dirs : 0u);
+  if (total_dirs == 0)
+    return CDD_C_SUCCESS;
+
   memcpy(rel_hdr, raw + s, e - s);
   rel_hdr[e - s] = '\0';
 
-  for (d = 0; d < ctx->num_include_dirs; d++) {
+  for (d = 0; d < total_dirs; d++) {
+    const char *cand_dir =
+        (use_cur && d == 0) ? ctx->cur_dir : ctx->include_dirs[d - use_cur];
+    char *raw_joined = NULL;
     char *joined = NULL;
     char *hdr_src = NULL;
     size_t hdr_sz = 0;
-    size_t v;
     int already = 0;
 
-    if (!ctx->include_dirs[d])
+    if (!cand_dir)
       continue;
-    rc = fs_path_join(ctx->include_dirs[d], rel_hdr, &joined);
+    rc = fs_path_join(cand_dir, rel_hdr, &raw_joined);
     if (rc != CDD_C_SUCCESS)
       return rc;
+    rc = fs_path_normalize(raw_joined, &joined);
+    if (rc != CDD_C_SUCCESS) {
+      C_CDD_FREE(raw_joined);
+      return rc;
+    }
+    C_CDD_FREE(raw_joined);
 
-    for (v = 0; v < ctx->num_visited; v++) {
-      if (strcmp(ctx->visited[v], joined) == 0) {
-        already = 1;
-        break;
-      }
+    rc = sem_visited_lookup_or_add(ctx, joined, 0, &already);
+    if (rc != CDD_C_SUCCESS) {
+      C_CDD_FREE(joined);
+      return rc;
     }
     if (already) {
       C_CDD_FREE(joined);
@@ -1287,16 +2107,33 @@ sem_scan_include_token(cdd_cst_scope_env_t *env, const cdd_token_t *inc_tok,
     }
     if (hdr_src) {
       cdd_cst_tree_t *hdr_tree = NULL;
+      char *hdr_dir = NULL;
+      const char *prev_cur_dir;
       int prev_ext;
       cdd_cst_scope_t *saved_scope;
-      ctx->visited[ctx->num_visited++] = joined;
-      rc = cdd_cst_parse(az_span_create_from_str(hdr_src), &hdr_tree);
+      rc = sem_visited_lookup_or_add(ctx, joined, 1, &already);
       if (rc != CDD_C_SUCCESS) {
+        C_CDD_FREE(hdr_src);
+        C_CDD_FREE(joined);
+        return rc;
+      }
+      rc = get_dirname(joined, &hdr_dir);
+      if (rc != CDD_C_SUCCESS) {
+        C_CDD_FREE(joined);
         C_CDD_FREE(hdr_src);
         return rc;
       }
+      C_CDD_FREE(joined);
+      rc = cdd_cst_parse(az_span_create_from_str(hdr_src), &hdr_tree);
+      if (rc != CDD_C_SUCCESS) {
+        C_CDD_FREE(hdr_dir);
+        C_CDD_FREE(hdr_src);
+        return rc;
+      }
+      prev_cur_dir = ctx->cur_dir;
       prev_ext = ctx->is_external;
       saved_scope = env->current_scope;
+      ctx->cur_dir = hdr_dir;
       ctx->depth++;
       ctx->is_external = 1;
       env->current_scope = env->global_scope;
@@ -1305,12 +2142,16 @@ sem_scan_include_token(cdd_cst_scope_env_t *env, const cdd_token_t *inc_tok,
         env->current_scope = saved_scope;
         ctx->is_external = prev_ext;
         ctx->depth--;
+        ctx->cur_dir = prev_cur_dir;
+        C_CDD_FREE(hdr_dir);
         C_CDD_FREE(hdr_src);
         return cdd_c_keep_err(rc, cdd_cst_tree_free(hdr_tree));
       }
       env->current_scope = saved_scope;
       ctx->is_external = prev_ext;
       ctx->depth--;
+      ctx->cur_dir = prev_cur_dir;
+      C_CDD_FREE(hdr_dir);
       C_CDD_FREE(hdr_src);
       return cdd_cst_tree_free(hdr_tree);
     }
@@ -1407,22 +2248,41 @@ sem_try_register_fn_tokens(cdd_cst_scope_env_t *env,
         has_eq = 1;
         break;
       }
-      if (ftoks[k]->kind == CDD_TOKEN_LPAREN && lparen_idx == 0 && k > 0) {
-        lparen_idx = k;
-      }
     }
-    if (!is_ctrl && !has_eq && lparen_idx > 0 &&
-        ftoks[lparen_idx - 1]->kind == CDD_TOKEN_IDENTIFIER) {
-      int depth = 0;
-      for (k = lparen_idx; k < fn; k++) {
-        if (ftoks[k]->kind == CDD_TOKEN_LPAREN)
-          depth++;
-        else if (ftoks[k]->kind == CDD_TOKEN_RPAREN) {
-          depth--;
-          if (depth == 0) {
-            rparen_idx = k;
-            is_real_fn = 1;
-            break;
+    if (!is_ctrl && !has_eq) {
+      for (k = 0; k < fn; k++) {
+        int is_sk = 0;
+        rc = sem_skip_attr(ftoks, fn, &k, &is_sk);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        if (is_sk) {
+          k--;
+          continue;
+        }
+        if (ftoks[k]->kind == CDD_TOKEN_LPAREN) {
+          int depth = 0;
+          size_t m;
+          size_t cand_rp = 0;
+          int prev_is_id =
+              (k > 0 && ftoks[k - 1]->kind == CDD_TOKEN_IDENTIFIER);
+          for (m = k; m < fn; m++) {
+            if (ftoks[m]->kind == CDD_TOKEN_LPAREN)
+              depth++;
+            else if (ftoks[m]->kind == CDD_TOKEN_RPAREN) {
+              depth--;
+              if (depth == 0) {
+                cand_rp = m;
+                break;
+              }
+            }
+          }
+          if (cand_rp > k) {
+            if (prev_is_id) {
+              lparen_idx = k;
+              rparen_idx = cand_rp;
+              is_real_fn = 1;
+            }
+            k = cand_rp;
           }
         }
       }
@@ -1445,21 +2305,59 @@ sem_try_register_fn_tokens(cdd_cst_scope_env_t *env,
       CDD_SNPRINTF(ret_type, sizeof(ret_type), "int");
     }
     rlen = strlen(ret_type);
-    for (k = dstart; k < lparen_idx - 1; k++) {
-      if (ftoks[k]->kind == CDD_TOKEN_STAR) {
-        rc = sem_buf_append_tok(ret_type, sizeof(ret_type), &rlen, "*", 1);
+    {
+      static const char *const k_post_cvr[] = {
+          "const",        "__const",  "__const__",  "volatile",    "__volatile",
+          "__volatile__", "restrict", "__restrict", "__restrict__"};
+      int saw_ptr = (strchr(ret_type, '*') != NULL);
+      for (k = dstart; k < lparen_idx - 1; k++) {
+        int is_sk = 0;
+        rc = sem_skip_attr(ftoks, lparen_idx - 1, &k, &is_sk);
         if (rc != CDD_C_SUCCESS)
           return rc;
+        if (is_sk) {
+          k--;
+          continue;
+        }
+        if (ftoks[k]->kind == CDD_TOKEN_STAR) {
+          rc = sem_buf_append_tok(ret_type, sizeof(ret_type), &rlen, "*", 1);
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          saw_ptr = 1;
+        } else if (saw_ptr && ftoks[k]->kind == CDD_TOKEN_IDENTIFIER) {
+          int is_cvr = 0;
+          rc = sem_tok_in_table(ftoks[k], k_post_cvr,
+                                sizeof(k_post_cvr) / sizeof(k_post_cvr[0]),
+                                &is_cvr);
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          if (is_cvr) {
+            rc = sem_buf_append_tok(ret_type, sizeof(ret_type), &rlen,
+                                    (const char *)ftoks[k]->start,
+                                    ftoks[k]->length);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+          }
+        }
       }
     }
     fnl = ftoks[lparen_idx - 1]->length < 127 ? ftoks[lparen_idx - 1]->length
                                               : 127;
     memcpy(fname, ftoks[lparen_idx - 1]->start, fnl);
     fname[fnl] = '\0';
-    rc = sem_register_typed_symbol(env, fname, CDD_CST_SYMBOL_FUNCTION,
-                                   ret_type, decl_node, NULL);
-    if (rc != CDD_C_SUCCESS)
-      return rc;
+    {
+      cdd_cst_symbol_t *fsym = NULL;
+      rc = sem_register_typed_symbol(env, fname, CDD_CST_SYMBOL_FUNCTION,
+                                     ret_type, decl_node, &fsym);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      if (rparen_idx > lparen_idx + 1) {
+        rc = sem_record_fn_param_types(env, fsym, &ftoks[lparen_idx + 1],
+                                       rparen_idx - lparen_idx - 1);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+      }
+    }
     *out_is_fn = 1;
     *out_lparen = lparen_idx;
     *out_rparen = rparen_idx;
@@ -1602,6 +2500,28 @@ static cdd_c_error_t analyze_node_ctx(cdd_cst_scope_env_t *env,
                                       &is_real_fn, &lparen_idx, &rparen_idx);
       if (rc != CDD_C_SUCCESS)
         return rc;
+      if (!is_real_fn && fn > 1 && ftoks[fn - 1]->kind == CDD_TOKEN_ASSIGN) {
+        int is_td = 0;
+        char btype[128];
+        size_t dstart = 0;
+        if (ftoks[0]->kind == CDD_TOKEN_COMMA &&
+            ctx->last_brace_btype[0] != '\0') {
+          return sem_parse_declarator_list(env, ctx->last_brace_btype, 0, NULL,
+                                           &ftoks[1], fn - 1,
+                                           ctx->is_external ? NULL : node);
+        }
+        rc = sem_extract_decl_specs(env, ftoks, fn, &is_td, btype,
+                                    sizeof(btype), &dstart);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        if (btype[0] != '\0') {
+          CDD_SNPRINTF(ctx->last_brace_btype, sizeof(ctx->last_brace_btype),
+                       "%s", btype);
+          return sem_parse_declarator_list(env, btype, is_td, NULL,
+                                           &ftoks[dstart], fn - dstart,
+                                           ctx->is_external ? NULL : node);
+        }
+      }
       if (!is_real_fn && fn > 3 && ftoks[0]->length == 3 &&
           memcmp(ftoks[0]->start, "for", 3) == 0 &&
           ftoks[1]->kind == CDD_TOKEN_LPAREN) {
@@ -1691,11 +2611,17 @@ static cdd_c_error_t analyze_node_ctx(cdd_cst_scope_env_t *env,
   }
   case CDD_CST_PREPROC_DIRECTIVE:
     if (ctx && node->num_children > 0 &&
-        node->children[0].kind == CDD_CST_CHILD_TOKEN &&
-        node->children[0].val.token->kind == CDD_TOKEN_PREPROC_INCLUDE) {
-      rc = sem_scan_include_token(env, node->children[0].val.token, ctx);
-      if (rc != CDD_C_SUCCESS)
-        return rc;
+        node->children[0].kind == CDD_CST_CHILD_TOKEN) {
+      const cdd_token_t *dt = node->children[0].val.token;
+      if (dt->kind == CDD_TOKEN_PREPROC_INCLUDE) {
+        rc = sem_scan_include_token(env, dt, ctx);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+      } else if (dt->kind == CDD_TOKEN_PREPROC_DEFINE) {
+        rc = sem_index_define_token(env, dt);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+      }
     }
     break;
   case CDD_CST_PREPROC_CONDITIONAL:
@@ -1707,6 +2633,13 @@ static cdd_c_error_t analyze_node_ctx(cdd_cst_scope_env_t *env,
           const cdd_token_t *ct = node->children[ci].val.token;
           if (ct->kind == CDD_TOKEN_PREPROC_INCLUDE) {
             rc = sem_scan_include_token(env, ct, ctx);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+            ci++;
+            continue;
+          }
+          if (ct->kind == CDD_TOKEN_PREPROC_DEFINE) {
+            rc = sem_index_define_token(env, ct);
             if (rc != CDD_C_SUCCESS)
               return rc;
             ci++;
@@ -1850,12 +2783,20 @@ static cdd_c_error_t analyze_node_ctx(cdd_cst_scope_env_t *env,
     if (ctx) {
       const cdd_token_t *utoks[128];
       size_t un = 0;
+      size_t ui;
+      int has_eq_u = 0;
       cdd_cst_node_t *ublk = NULL;
       int is_ctrl = 0;
+      memset((void *)utoks, 0, sizeof(utoks));
+      ctx->last_brace_btype[0] = '\0';
       rc = sem_collect_direct_tokens(node, utoks, 128, &un, &ublk);
       if (rc != CDD_C_SUCCESS)
         return rc;
-      if (un > 0 && !ublk) {
+      for (ui = 0; ui < un; ui++) {
+        if (utoks[ui]->kind == CDD_TOKEN_ASSIGN)
+          has_eq_u = 1;
+      }
+      if (un > 0 && (!ublk || has_eq_u)) {
         rc = sem_is_control_kw(utoks[0], &is_ctrl);
         if (rc != CDD_C_SUCCESS)
           return rc;
@@ -1897,6 +2838,25 @@ static cdd_c_error_t analyze_node_ctx(cdd_cst_scope_env_t *env,
   return CDD_C_SUCCESS;
 }
 
+/**
+ * @brief Analyzes a synthetic parent preprocessor CST `ptree` into `env` and
+ * deterministically frees `ptree` afterwards regardless of error outcome.
+ *
+ * @param[in,out] env Active semantic scope environment.
+ * @param[in] ptree Synthetic parent preprocessor CST to analyze and free.
+ * @param[in,out] ctx Semantic header-scanning context.
+ * @return CDD_C_SUCCESS on success, or error code from analysis/free.
+ */
+static NO_DISCARD cdd_c_error_t sem_analyze_and_free_preproc_tree(
+    cdd_cst_scope_env_t *env, cdd_cst_tree_t *ptree,
+    struct cdd_semantic_scan_ctx_t *ctx) {
+  cdd_c_error_t rc = analyze_node_ctx(env, ptree->root, ctx, 0);
+  if (rc != CDD_C_SUCCESS) {
+    return cdd_c_keep_err(rc, cdd_cst_tree_free(ptree));
+  }
+  return cdd_cst_tree_free(ptree);
+}
+
 /*
  * @brief Build semantic scope and symbol information from a CST with optional
  * `-I` include directory header pre-scanning.
@@ -1914,8 +2874,9 @@ cdd_c_error_t cdd_cst_build_semantic_info_ex(cdd_cst_tree_t *tree,
   cdd_cst_scope_env_t *env = NULL;
   struct cdd_semantic_scan_ctx_t ctx;
   struct cdd_semantic_scan_ctx_t *ctx_ptr = NULL;
-  const char *eff_inc_dirs[66];
+  const char **eff_inc_dirs = NULL;
   size_t num_eff_inc = 0;
+  size_t max_eff_inc;
   cdd_c_error_t rc;
   size_t v;
 
@@ -1926,16 +2887,29 @@ cdd_c_error_t cdd_cst_build_semantic_info_ex(cdd_cst_tree_t *tree,
   if (rc != CDD_C_SUCCESS)
     return rc;
 
-  if (tree->parent_preproc_dir)
-    eff_inc_dirs[num_eff_inc++] = tree->parent_preproc_dir;
-  if (tree->source_dir)
-    eff_inc_dirs[num_eff_inc++] = tree->source_dir;
-  for (v = 0; v < num_include_dirs && num_eff_inc < 66; v++)
-    eff_inc_dirs[num_eff_inc++] = include_dirs[v];
+  max_eff_inc = (include_dirs != NULL ? num_include_dirs : 0u) +
+                (tree->parent_preproc_dir != NULL ? 1u : 0u) +
+                (tree->source_dir != NULL ? 1u : 0u);
+  if (max_eff_inc > 0) {
+    eff_inc_dirs =
+        (const char **)C_CDD_MALLOC(max_eff_inc * sizeof(const char *));
+    if (!eff_inc_dirs) {
+      return cdd_c_keep_err(CDD_C_ERROR_MEMORY, cdd_cst_scope_env_free(env));
+    }
+    if (tree->parent_preproc_dir)
+      eff_inc_dirs[num_eff_inc++] = tree->parent_preproc_dir;
+    if (tree->source_dir)
+      eff_inc_dirs[num_eff_inc++] = tree->source_dir;
+    if (include_dirs != NULL) {
+      for (v = 0; v < num_include_dirs; v++)
+        eff_inc_dirs[num_eff_inc++] = include_dirs[v];
+    }
+  }
 
   memset(&ctx, 0, sizeof(ctx));
   ctx.include_dirs = num_eff_inc > 0 ? eff_inc_dirs : include_dirs;
   ctx.num_include_dirs = num_eff_inc;
+  ctx.cur_dir = tree->source_dir;
 
   if (tree->base_tokens != NULL) {
     ctx_ptr = &ctx;
@@ -1946,38 +2920,35 @@ cdd_c_error_t cdd_cst_build_semantic_info_ex(cdd_cst_tree_t *tree,
       rc = cdd_cst_parse(az_span_create_from_str(tree->parent_preproc_ctx),
                          &ptree);
       if (rc != CDD_C_SUCCESS) {
+        C_CDD_FREE((void *)eff_inc_dirs);
         return cdd_c_keep_err(rc, cdd_cst_scope_env_free(env));
       }
       ctx.is_external = 1;
-      rc = analyze_node_ctx(env, ptree->root, &ctx, 0);
+      ctx.cur_dir = tree->parent_preproc_dir ? tree->parent_preproc_dir
+                                             : tree->source_dir;
+      rc = sem_analyze_and_free_preproc_tree(env, ptree, &ctx);
       if (rc != CDD_C_SUCCESS) {
-        ctx.is_external = 0;
-        for (v = 0; v < ctx.num_visited; v++) {
-          C_CDD_FREE(ctx.visited[v]);
-        }
-        return cdd_c_keep_err(rc, cdd_c_keep_err(cdd_cst_tree_free(ptree),
+        C_CDD_FREE((void *)eff_inc_dirs);
+        return cdd_c_keep_err(rc, cdd_c_keep_err(sem_visited_free(&ctx),
                                                  cdd_cst_scope_env_free(env)));
       }
       ctx.is_external = 0;
-      rc = cdd_cst_tree_free(ptree);
+      ctx.cur_dir = tree->source_dir;
     }
   }
 
   rc = analyze_node_ctx(env, tree->root, ctx_ptr, tree->base_tokens != NULL);
   if (rc != CDD_C_SUCCESS) {
-    for (v = 0; v < ctx.num_visited; v++) {
-      C_CDD_FREE(ctx.visited[v]);
-    }
-    return cdd_c_keep_err(rc, cdd_cst_scope_env_free(env));
+    C_CDD_FREE((void *)eff_inc_dirs);
+    return cdd_c_keep_err(rc, cdd_c_keep_err(sem_visited_free(&ctx),
+                                             cdd_cst_scope_env_free(env)));
   }
-  for (v = 0; v < ctx.num_visited; v++) {
-    C_CDD_FREE(ctx.visited[v]);
-  }
+  C_CDD_FREE((void *)eff_inc_dirs);
 
   env->bound_tree = tree;
   tree->active_sem_env = env;
   *out_env = env;
-  return CDD_C_SUCCESS;
+  return sem_visited_free(&ctx);
 }
 
 /*

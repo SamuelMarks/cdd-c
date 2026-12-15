@@ -132,8 +132,7 @@ cleanup: {
     struct OpenAPI_LinkParam *lp = &(*out)[j];
     if (lp->name)
       C_CDD_FREE(lp->name);
-    rc_free =
-        (cdd_c_error_t)((int)rc_free | (int)any_value_local_free(&lp->value));
+    rc_free = CDD_C_FIRST_ERR(rc_free, any_value_local_free(&lp->value));
   }
   C_CDD_FREE(*out);
   *out = NULL;
@@ -340,7 +339,8 @@ static cdd_c_error_t header_fields_free(struct OpenAPI_Header *hdr) {
     C_CDD_FREE(hdr->schema.format);
     hdr->schema.format = NULL;
   }
-  return CDD_C_SUCCESS;
+  hdr->example_set = 0;
+  return any_value_local_free(&hdr->example);
 }
 
 /**
@@ -509,13 +509,15 @@ cdd_c_error_t cleanup_link_fields(struct OpenAPI_Link *link) {
     for (p = 0; p < link->n_parameters; ++p) {
       if (link->parameters[p].name)
         C_CDD_FREE(link->parameters[p].name);
-      rc = (cdd_c_error_t)((int)rc | (int)any_value_local_free(
-                                         &link->parameters[p].value));
+      rc =
+          CDD_C_FIRST_ERR(rc, any_value_local_free(&link->parameters[p].value));
     }
     C_CDD_FREE(link->parameters);
     link->parameters = NULL;
     link->n_parameters = 0;
   }
+  rc = CDD_C_FIRST_ERR(rc, any_value_local_free(&link->request_body));
+  link->request_body_set = 0;
   if (link->server) {
     if (link->server->name)
       C_CDD_FREE(link->server->name);
@@ -523,6 +525,7 @@ cdd_c_error_t cleanup_link_fields(struct OpenAPI_Link *link) {
       C_CDD_FREE(link->server->url);
     if (link->server->description)
       C_CDD_FREE(link->server->description);
+    rc = CDD_C_FIRST_ERR(rc, openapi_server_variables_op_free(link->server));
     C_CDD_FREE(link->server);
     link->server = NULL;
     link->server_set = 0;

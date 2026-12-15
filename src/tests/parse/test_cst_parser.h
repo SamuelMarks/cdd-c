@@ -20,7 +20,6 @@ extern "C" {
 
 #include "functions/parse/cst.h"
 #include "functions/parse/tokenizer.h"
-/* clang-format on */
 
 #ifdef CDD_BUILD_TESTS
 extern C_CDD_EXPORT int g_cdd_cst_realloc_fail;
@@ -749,6 +748,7 @@ TEST parse_simple_array_init(void) {
 #include "parse/test_cst_parser_coverage.h"
 #include "parse/test_cst_parser_coverage_statements.h"
 #include "parse/test_cst_parser_expressions.h"
+/* clang-format on */
 
 /**
  * @brief Executes the cst_parser_suite test suite.

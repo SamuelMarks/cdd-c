@@ -1,5 +1,3 @@
-#include "cdd_test_helpers_export.h"
-CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
 /**
  * @file test_cst_printer.h
  * @brief Unit tests for CST non-destructive printing.
@@ -14,6 +12,7 @@ extern "C" {
 
 /* clang-format off */
 #include "c_cdd_export.h"
+#include "cdd_test_helpers_export.h"
 #include <greatest.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,6 +21,8 @@ extern "C" {
 #include "functions/emit/cst_printer.h"
 #include "functions/parse/tokenizer.h"
 /* clang-format on */
+
+CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
 
 /**
  * @brief Tests exact CST printing.

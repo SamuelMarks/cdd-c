@@ -263,24 +263,29 @@ write_standalone_array_from_json(FILE *fp, const struct StructField *f) {
           f->name, f->name, f->name, f->name);
   if (strcmp(elem, "integer") == 0) {
     fprintf(fp,
-            "              ret->%s[_idx] = (int)strtol(p, (char **)&p, 10);\n",
-            f->name);
+            "              ret->%s[_idx] = (int)strtol(p, (char **)&p, 10);\n"
+            "              ret->n_%s++;\n",
+            f->name, f->name);
   } else if (strcmp(elem, "number") == 0) {
-    fprintf(fp, "              ret->%s[_idx] = strtod(p, (char **)&p);\n",
-            f->name);
+    fprintf(fp,
+            "              ret->%s[_idx] = strtod(p, (char **)&p);\n"
+            "              ret->n_%s++;\n",
+            f->name, f->name);
   } else if (strcmp(elem, "boolean") == 0) {
     fprintf(fp,
             "              ret->%s[_idx] = (strncmp(p, \"true\", 4) == 0) ? 1 "
             ": 0;\n"
             "              if (_cdd_json_skip_value(&p) != CDD_C_SUCCESS) goto "
-            "err;\n",
-            f->name);
+            "err;\n"
+            "              ret->n_%s++;\n",
+            f->name, f->name);
   } else if (strcmp(elem, "string") == 0) {
     fprintf(fp,
             "              ret->%s[_idx] = NULL;\n"
             "              if (_cdd_json_unescape_str(&p, &ret->%s[_idx]) != "
-            "CDD_C_SUCCESS) goto err;\n",
-            f->name, f->name);
+            "CDD_C_SUCCESS) goto err;\n"
+            "              ret->n_%s++;\n",
+            f->name, f->name, f->name);
   } else if (f->is_enum_array) {
     const char *tn = NULL;
     const char *er = f->enum_array_ref[0] ? f->enum_array_ref : elem;
@@ -295,8 +300,9 @@ write_standalone_array_from_json(FILE *fp, const struct StructField *f) {
             "                if (%s_from_str(_es, &ret->%s[_idx]) != "
             "CDD_C_SUCCESS) { free(_es); goto err; }\n"
             "                free(_es);\n"
-            "              }\n",
-            tn, f->name);
+            "              }\n"
+            "              ret->n_%s++;\n",
+            tn, f->name, f->name);
   } else {
     const char *tn = NULL;
     cdd_c_error_t rc_ref = get_type_from_ref(elem, &tn);
@@ -304,17 +310,15 @@ write_standalone_array_from_json(FILE *fp, const struct StructField *f) {
       return rc_ref;
     fprintf(fp,
             "              ret->%s[_idx] = NULL;\n"
+            "              ret->n_%s++;\n"
             "              if (%s_parse_json(p, &ret->%s[_idx]) != "
             "CDD_C_SUCCESS) goto err;\n"
             "              if (_cdd_json_skip_value(&p) != CDD_C_SUCCESS) goto "
             "err;\n",
-            f->name, tn, f->name);
+            f->name, f->name, tn, f->name);
   }
-  fprintf(fp,
-          "              ret->n_%s++;\n"
-          "            }\n"
-          "          }\n",
-          f->name);
+  fprintf(fp, "            }\n"
+              "          }\n");
   if (f->has_min_items) {
     fprintf(fp, "          if (ret->n_%s < %lu) goto err;\n", f->name,
             (unsigned long)f->min_items);
@@ -406,7 +410,8 @@ write_standalone_array_to_json(FILE *fp, const struct StructField *f) {
         fp,
         "      { char *_es = NULL;\n"
         "        _rc = %s_to_str(obj->%s[_i], &_es);\n"
-        "        if (_rc != CDD_C_SUCCESS) { free(_b.data); return _rc; }\n"
+        "        if (_rc != CDD_C_SUCCESS) { free(_es); free(_b.data); return "
+        "_rc; }\n"
         "        _rc = _cdd_json_buf_append_escaped(&_b, _es);\n"
         "        free(_es);\n"
         "        if (_rc != CDD_C_SUCCESS) { free(_b.data); return _rc; }\n"
@@ -700,11 +705,13 @@ write_struct_from_json_standalone_func(FILE *fp, const char *struct_name,
           if (rc_ref != CDD_C_SUCCESS)
             return rc_ref;
           fprintf(fp,
+                  "        if (ret->%s) { %s_cleanup(ret->%s); ret->%s = NULL; "
+                  "}\n"
                   "        if (%s_parse_json(p, &ret->%s) != CDD_C_SUCCESS) "
                   "goto err;\n"
                   "        if (_cdd_json_skip_value(&p) != CDD_C_SUCCESS) goto "
                   "err;\n",
-                  tn, f->name);
+                  f->name, tn, f->name, f->name, tn, f->name);
         } else {
           rc = write_standalone_array_from_json(fp, f);
           if (rc != CDD_C_SUCCESS)
@@ -862,7 +869,8 @@ write_struct_to_json_standalone_func(FILE *fp, const char *struct_name,
           fp,
           "  { char *_es = NULL;\n"
           "    _rc = %s_to_str(obj->%s, &_es);\n"
-          "    if (_rc != CDD_C_SUCCESS) { free(_b.data); return _rc; }\n"
+          "    if (_rc != CDD_C_SUCCESS) { free(_es); free(_b.data); return "
+          "_rc; }\n"
           "    _rc = _cdd_json_buf_append_escaped(&_b, _es);\n"
           "    free(_es);\n"
           "    if (_rc != CDD_C_SUCCESS) { free(_b.data); return _rc; }\n"

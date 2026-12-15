@@ -77,6 +77,7 @@ write_struct_cleanup_func(FILE *fp, const char *struct_name,
 
   CHECK_IO(FPRINTF_HOOK(fp,
                         "cdd_c_error_t %s_cleanup(struct %s *obj) {\n"
+                        "  cdd_c_error_t rc = CDD_C_SUCCESS;\n"
                         "  if (!obj) return CDD_C_SUCCESS;\n",
                         struct_name, struct_name));
 
@@ -104,7 +105,7 @@ write_struct_cleanup_func(FILE *fp, const char *struct_name,
         CHECK_IO(FPRINTF_HOOK(
             fp,
             "  if (obj->%s) { cdd_c_error_t _rc = %s_cleanup(obj->%s); if (_rc "
-            "!= CDD_C_SUCCESS) return _rc; }\n",
+            "!= CDD_C_SUCCESS && rc == CDD_C_SUCCESS) rc = _rc; }\n",
             n, tn, n));
       }
     } else if (strcmp(t, "array") == 0) {
@@ -128,16 +129,19 @@ write_struct_cleanup_func(FILE *fp, const char *struct_name,
               fp,
               "  for (i = 0; i < %lu; ++i) {\n"
               "    if (obj->%s[i]) { cdd_c_error_t _rc = "
-              "%s_cleanup(obj->%s[i]); if (_rc != CDD_C_SUCCESS) return _rc; "
-              "}\n"
+              "%s_cleanup(obj->%s[i]); if (_rc != CDD_C_SUCCESS && rc == "
+              "CDD_C_SUCCESS) rc = _rc; }\n"
               "  }\n",
               flen, n, tn, n));
         }
         continue;
       }
-      CHECK_IO(FPRINTF_HOOK(fp, "  for (i = 0; i < obj->n_%s; ++i) {\n", n));
+      CHECK_IO(FPRINTF_HOOK(fp,
+                            "  if (obj->%s) {\n"
+                            "    for (i = 0; i < obj->n_%s; ++i) {\n",
+                            n, n));
       if (strcmp(r, "string") == 0) {
-        CHECK_IO(FPRINTF_HOOK(fp, "    free(obj->%s[i]);\n", n));
+        CHECK_IO(FPRINTF_HOOK(fp, "      free(obj->%s[i]);\n", n));
       } else if (strcmp(r, "object") == 0 ||
                  (strcmp(r, "integer") != 0 && strcmp(r, "boolean") != 0 &&
                   strcmp(r, "number") != 0 && strcmp(r, "enum") != 0)) {
@@ -150,22 +154,22 @@ write_struct_cleanup_func(FILE *fp, const char *struct_name,
           }
           io_rc = FPRINTF_HOOK(
               fp,
-              "    if (obj->%s[i]) { cdd_c_error_t _rc = "
-              "%s_cleanup(obj->%s[i]); if (_rc != CDD_C_SUCCESS) return _rc; "
-              "}\n",
+              "      if (obj->%s[i]) { cdd_c_error_t _rc = "
+              "%s_cleanup(obj->%s[i]); if (_rc != CDD_C_SUCCESS && rc == "
+              "CDD_C_SUCCESS) rc = _rc; }\n",
               n, tn, n);
           CHECK_IO(io_rc);
         }
       }
-      CHECK_IO(FPRINTF_HOOK(fp, "  }\n"));
-      CHECK_IO(FPRINTF_HOOK(fp, "  free(obj->%s);\n", n));
+      CHECK_IO(FPRINTF_HOOK(fp, "    }\n"));
+      CHECK_IO(FPRINTF_HOOK(fp, "    free(obj->%s);\n  }\n", n));
     }
   }
 
   if (iter_needed)
     CHECK_IO(FPRINTF_HOOK(fp, "  }\n"));
 
-  CHECK_IO(FPRINTF_HOOK(fp, "  free(obj);\n  return CDD_C_SUCCESS;\n}\n"));
+  CHECK_IO(FPRINTF_HOOK(fp, "  free(obj);\n  return rc;\n}\n"));
 
   if (config && config->guard_macro)
     CHECK_IO(FPRINTF_HOOK(fp, "#endif /* %s */\n\n", config->guard_macro));
@@ -783,10 +787,10 @@ write_struct_debug_func(FILE *fp, const char *struct_name,
     } else if (strcmp(t, "enum") == 0 && r[0] != '\0') {
       CHECK_IO(FPRINTF_HOOK(
           fp,
-          "  { const char *_es = NULL; if (%s_to_str(obj->%s, &_es) == "
+          "  { char *_es = NULL; if (%s_to_str(obj->%s, &_es) == "
           "CDD_C_SUCCESS && _es) fprintf_rc = fprintf(fp, \"  %s: %%s\\n\", "
           "_es); else fprintf_rc = fprintf(fp, \"  %s: %%d\\n\", "
-          "(int)obj->%s); }\n",
+          "(int)obj->%s); free(_es); }\n",
           r, n, n, n, n));
       CHECK_IO(
           FPRINTF_HOOK(fp, "  if (fprintf_rc < 0) return CDD_C_ERROR_IO;\n"));

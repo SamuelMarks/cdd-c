@@ -362,7 +362,7 @@ TEST test_code2schema_exhaustive_100_percent_coverage_part1(void) {
     /* dest is valid json, src is invalid */
     g_cdd_last_alloc_err = c_cdd_strdup("{\"x\":1}", &dest);
     rc = c2s_merge_schema_extras_strings(&dest, "invalid_json");
-    ASSERT_EQ(CDD_C_SUCCESS, rc);
+    ASSERT_EQ(CDD_C_ERROR_PARSE, rc);
     C_CDD_FREE(dest);
 
     g_cdd_last_alloc_err = json_value_free(val);

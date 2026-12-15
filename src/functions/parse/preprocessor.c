@@ -377,8 +377,7 @@ cdd_c_error_t pp_context_free(struct PreprocessorContext *ctx) {
 
   if (ctx->macros) {
     for (i = 0; i < ctx->macro_count; ++i) {
-      rc_free = (cdd_c_error_t)((int)rc_free |
-                                (int)pp_macro_def_free(&ctx->macros[i]));
+      rc_free = CDD_C_FIRST_ERR(rc_free, pp_macro_def_free(&ctx->macros[i]));
     }
     C_CDD_FREE(ctx->macros);
   }
@@ -1034,9 +1033,8 @@ cdd_c_error_t pp_scan_includes(const char *filename,
                       }
 
                       if (is_embed) {
-                        rc_free = (cdd_c_error_t)((int)rc_free |
-                                                  (int)pp_embed_params_free(
-                                                      &info.params));
+                        rc_free = CDD_C_FIRST_ERR(
+                            rc_free, pp_embed_params_free(&info.params));
                       }
                     }
                     C_CDD_FREE(resolved);

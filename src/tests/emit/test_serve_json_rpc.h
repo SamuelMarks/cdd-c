@@ -1,11 +1,3 @@
-#include "cdd_test_helpers_export.h"
-CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
-#ifdef _MSC_VER
-#define dup2 _dup2
-#define close _close
-#define fileno _fileno
-#define dup _dup
-#endif
 /**
  * @file test_serve_json_rpc.h
  * @brief Unit tests for JSON RPC server functionality.
@@ -23,6 +15,7 @@ extern "C" {
 
 /* clang-format off */
 #include "c_cdd_export.h"
+#include "cdd_test_helpers_export.h"
 #include <greatest.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -129,6 +122,14 @@ typedef pthread_t cdd_test_thread_t;
 #define CDD_TEST_THREAD_JOIN(th) pthread_join((th), NULL)
 #endif
 /* clang-format on */
+
+CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
+#ifdef _MSC_VER
+#define dup2 _dup2
+#define close _close
+#define fileno _fileno
+#define dup _dup
+#endif
 
 /**
  * @brief Tests binding failure scenario for the JSON RPC server.

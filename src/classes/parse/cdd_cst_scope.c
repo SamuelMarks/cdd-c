@@ -77,8 +77,7 @@ static cdd_c_error_t scope_symbols_free(cdd_cst_symbol_t *sym) {
   cdd_c_error_t rc_free = CDD_C_SUCCESS;
   while (sym) {
     cdd_cst_symbol_t *next = sym->next;
-    rc_free =
-        (cdd_c_error_t)((int)rc_free | (int)scope_fields_free(sym->fields));
+    rc_free = CDD_C_FIRST_ERR(rc_free, scope_fields_free(sym->fields));
     C_CDD_FREE(sym->type_str);
     C_CDD_FREE(sym->name);
     C_CDD_FREE(sym);
@@ -99,11 +98,9 @@ static cdd_c_error_t scope_node_free(cdd_cst_scope_t *scope) {
   cdd_c_error_t rc_free = CDD_C_SUCCESS;
   if (!scope)
     return CDD_C_SUCCESS;
-  rc_free =
-      (cdd_c_error_t)((int)rc_free | (int)scope_symbols_free(scope->symbols));
+  rc_free = CDD_C_FIRST_ERR(rc_free, scope_symbols_free(scope->symbols));
   for (i = 0; i < scope->num_children; i++) {
-    rc_free = (cdd_c_error_t)((int)rc_free |
-                              (int)scope_node_free(scope->children[i]));
+    rc_free = CDD_C_FIRST_ERR(rc_free, scope_node_free(scope->children[i]));
   }
   if (scope->children)
     C_CDD_FREE(scope->children);
@@ -119,11 +116,17 @@ static cdd_c_error_t scope_node_free(cdd_cst_scope_t *scope) {
  */
 cdd_c_error_t cdd_cst_scope_env_free(cdd_cst_scope_env_t *env) {
   cdd_c_error_t rc_free;
+  size_t i;
   if (!env)
     return CDD_C_SUCCESS;
   if (env->bound_tree && env->bound_tree->active_sem_env == env) {
     env->bound_tree->active_sem_env = NULL;
   }
+  for (i = 0; i < env->num_qual_macros; i++) {
+    C_CDD_FREE(env->qual_macros[i]);
+  }
+  C_CDD_FREE(env->qual_macros);
+  C_CDD_FREE(env->qual_macro_empty);
   rc_free = scope_node_free(env->global_scope);
   C_CDD_FREE(env);
   return rc_free;

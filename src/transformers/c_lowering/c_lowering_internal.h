@@ -5,10 +5,6 @@
 #ifndef CDD_TRANSFORMERS_C_LOWERING_INTERNAL_H
 #define CDD_TRANSFORMERS_C_LOWERING_INTERNAL_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
-
 /* clang-format off */
 #include "c_cdd/safe_crt_msvc.h"
 #include "c_cdd/memory.h"
@@ -22,6 +18,8 @@ extern "C" {
 #include "classes/parse/cdd_cst_scope.h"
 #include "classes/parse/cdd_cst_semantic.h"
 #include "classes/parse/cdd_cst_type_eval.h"
+#include "classes/parse/cdd_lexer.h"
+#include "functions/parse/fs.h"
 #include "transformers/gnu_standardizer/gnu_standardizer_internal.h"
 #include <ctype.h>
 #include <stdarg.h>
@@ -29,6 +27,10 @@ extern "C" {
 #include <stdlib.h>
 #include <string.h>
 /* clang-format on */
+
+#ifdef __cplusplus
+extern "C" {
+#endif /* __cplusplus */
 
 /**
  * @brief Checks whether token kind `k` is a C++ / C23 keyword that is a valid
@@ -282,6 +284,28 @@ struct c_low_strbuf_t {
 };
 
 /**
+ * @brief Parsed translation-unit or block-local `#define` macro entry.
+ */
+struct c_low_tu_macro_t {
+  char *name;         /**< Macro identifier name */
+  int is_func;        /**< 1 if function-like `NAME(...)`, 0 if object-like */
+  int is_variadic;    /**< 1 if parameter list ends with `...` */
+  char **params;      /**< Formal parameter names (`num_params` entries) */
+  size_t num_params;  /**< Number of formal parameters */
+  char *body;         /**< Trimmed replacement body text */
+  size_t def_tok_idx; /**< Token index of the `#define` directive */
+};
+
+/**
+ * @brief Dynamic collection of `#define` macros active in a TU or block.
+ */
+struct c_low_macro_tab_t {
+  struct c_low_tu_macro_t *items; /**< Heap array of parsed macro entries */
+  size_t count;                   /**< Number of active entries */
+  size_t cap;                     /**< Allocated capacity */
+};
+
+/**
  * @brief Shared per-TU state for C99/C11/C23 -> MSVC/C89 CST lowering passes.
  */
 struct c_lowering_ctx_t {
@@ -304,11 +328,20 @@ struct c_lowering_ctx_t {
   int used_atomic_cas;  /**< 1 if `atomic_compare_exchange_*` shim is used */
   int used_alloca_shim; /**< 1 if `<alloca.h>` + `<stdlib.h>` shim is needed */
   int used_fdiv_zero;   /**< 1 if float literal `/ 0.0` shim is emitted */
-  char atomic_vars[64][96];  /**< Legacy `_Atomic` variable name cache */
+  int used_stdbool_shim; /**< 1 if C89 `<stdbool.h>` / `bool` shim is needed */
+  int used_max_align_shim;   /**< 1 if `cdd_max_align_t` union shim is needed */
+  char (*atomic_vars)[96];   /**< Dynamically grown `_Atomic` variable cache */
   size_t num_atomic_vars;    /**< Number of entries in `atomic_vars` */
+  size_t cap_atomic_vars;    /**< Allocated capacity of `atomic_vars` */
   char complex_vars[64][96]; /**< Lowered `_Complex` variable identifiers */
   int complex_is_float[64];  /**< 1 if corresponding complex var is float */
   size_t num_complex_vars;   /**< Number of entries in `complex_vars` */
+  struct c_low_macro_tab_t tu_macro_store;    /**< Active TU `#define` store */
+  struct c_low_macro_tab_t local_macro_store; /**< Block `#define` store */
+  const struct c_low_macro_tab_t *active_tu_macros; /**< Active TU `#define`s */
+  const struct c_low_macro_tab_t
+      *active_local_macros; /**< Active block `#define`s */
+  size_t active_tok_idx;    /**< Active token index for lexical scope lookup */
 };
 
 /**
@@ -493,6 +526,109 @@ C_CDD_EXPORT cdd_c_error_t c_low_insert_after_lbrace(cdd_cst_tree_t *tree,
                                                      const char *ins);
 
 /**
+ * @brief Lowers a `noreturn` attribute/keyword token span
+ * `[start_idx..end_idx]` to `lead_kw`, moving postfix specifiers to leading
+ * declaration position and omitting `__declspec(noreturn)` on non-`void` MSVC
+ * functions (`C4646`).
+ *
+ * @param[in,out] ctx Lowering context.
+ * @param[in] start_idx Inclusive start token index of the noreturn specifier.
+ * @param[in] end_idx Inclusive end token index of the noreturn specifier.
+ * @param[in] lead_kw Desired leading keyword (`"__declspec(noreturn)"`,
+ * `"_Noreturn"`, or `""`).
+ * @return CDD_C_SUCCESS or error code.
+ */
+C_CDD_EXPORT cdd_c_error_t
+c_low_apply_noreturn_span(struct c_lowering_ctx_t *ctx, size_t start_idx,
+                          size_t end_idx, const char *lead_kw);
+
+/**
+ * @brief Collects all `#define` directives from reachable `-I` / local headers
+ * and `toks[0..limit)` into `tab` (with in-TU definitions overriding headers).
+ *
+ * @param[in] ctx Lowering context providing `tree->source_dir` and `config`.
+ * @param[in] toks Token array.
+ * @param[in] limit Exclusive end index.
+ * @param[out] tab Initialized macro table.
+ * @return CDD_C_SUCCESS or CDD_C_ERROR_MEMORY.
+ */
+C_CDD_EXPORT cdd_c_error_t c_low_collect_tu_macros_ctx(
+    const struct c_lowering_ctx_t *ctx, const cdd_token_t *toks, size_t limit,
+    struct c_low_macro_tab_t *tab);
+
+/**
+ * @brief Frees all heap allocations inside a `c_low_macro_tab_t`.
+ *
+ * @param[in,out] tab Macro table to release.
+ * @return CDD_C_SUCCESS.
+ */
+C_CDD_EXPORT cdd_c_error_t c_low_macro_tab_free(struct c_low_macro_tab_t *tab);
+
+/**
+ * @brief Rebuilds `ctx->sem_env` after in-place CST token reparsing so scopes,
+ * types, and `ast_node` pointers match `ctx->tree`.
+ *
+ * @param[in,out] ctx Lowering context.
+ * @return CDD_C_SUCCESS or error code.
+ */
+C_CDD_EXPORT cdd_c_error_t
+c_low_refresh_anon_sem_env(struct c_lowering_ctx_t *ctx);
+
+/**
+ * @brief Finds the innermost lexical scope in `ctx->sem_env` spanning
+ * `tok_idx`.
+ *
+ * @param[in] ctx Lowering context.
+ * @param[in] scope Candidate scope node (start at `global_scope`).
+ * @param[in] tok_idx Target token index in `ctx->tree->base_tokens`.
+ * @param[out] out_scope Receives innermost `cdd_cst_scope_t *` containing
+ * `tok_idx`.
+ * @return CDD_C_SUCCESS or error code on fault injection.
+ */
+C_CDD_EXPORT cdd_c_error_t c_low_scope_at_tok(
+    const struct c_lowering_ctx_t *ctx, const cdd_cst_scope_t *scope,
+    size_t tok_idx, const cdd_cst_scope_t **out_scope);
+
+/**
+ * @brief Resolves a `struct` or `union` type specifier (following `typedef`
+ * aliases and ignoring storage/CV qualifiers) to its `cdd_cst_symbol_t` tag
+ * entry in `ctx->sem_env`.
+ *
+ * @param[in] ctx Lowering context.
+ * @param[in] raw_type Type specifier string (e.g. `"struct Pt"` or `"ctx_t"`).
+ * @param[out] out_sym Resolved struct/union tag symbol, or NULL if not an
+ * aggregate.
+ * @param[out] out_is_union Set to 1 if resolved aggregate is a `union`.
+ * @return CDD_C_SUCCESS or error code on fault injection.
+ */
+C_CDD_EXPORT cdd_c_error_t
+c_low_lookup_agg_sym(const struct c_lowering_ctx_t *ctx, const char *raw_type,
+                     cdd_cst_symbol_t **out_sym, int *out_is_union);
+
+/**
+ * @brief Evaluates an integer constant expression slice `toks[s..e_excl)`
+ * resolving integer/char literals, `true`/`false`, lexical `enum` constants,
+ * object-like `#define` macros, and full C arithmetic/logical/ternary
+ * operators.
+ *
+ * @param[in] ctx Lowering context.
+ * @param[in] mac_tab Optional TU macro table for `#define` expansion.
+ * @param[in] scope Optional lexical scope for `enum` constant lookup.
+ * @param[in] toks Base token array.
+ * @param[in] s Inclusive start token index.
+ * @param[in] e_excl Exclusive end token index.
+ * @param[in] depth Recursion depth (pass 0 at top level).
+ * @param[out] out_val Receives evaluated signed integer value when `*out_ok`.
+ * @param[out] out_ok Set to 1 if `toks[s..e_excl)` is a constant integer
+ * expression, 0 otherwise.
+ * @return CDD_C_SUCCESS or error code.
+ */
+C_CDD_EXPORT cdd_c_error_t c_low_eval_const_int_expr(
+    const struct c_lowering_ctx_t *ctx, const struct c_low_macro_tab_t *mac_tab,
+    const cdd_cst_scope_t *scope, const cdd_token_t *toks, size_t s,
+    size_t e_excl, int depth, long *out_val, int *out_ok);
+
+/**
  * @brief Executes Phase 3.1 C99/C11/C23 lowering passes required on both Legacy
  * and Modern MSVC (hygiene, `__has_include`, C23 keywords/attributes/digits/
  * stdckdint, array param qualifiers, VLAs with hybrid/malloc/alloca +
@@ -513,6 +649,42 @@ C_CDD_EXPORT cdd_c_error_t c_lower_modern_passes(struct c_lowering_ctx_t *ctx);
  * @return CDD_C_SUCCESS or error code.
  */
 C_CDD_EXPORT cdd_c_error_t c_lower_legacy_passes(struct c_lowering_ctx_t *ctx);
+
+/**
+ * @brief Eliminates label-free constant-zero dead branches (`if (0)`,
+ * `if (!ENABLE_FOO)`, `if (1) ... else ...`, standalone `while (0)`, and
+ * constant ternary `0 ? dead : live` / `1 ? live : dead`) for non-optimizing
+ * compilers (`MSVC /Od`, `/RTC1`, `OpenWatcom -od`).
+ *
+ * @param[in,out] ctx Lowering context.
+ * @return CDD_C_SUCCESS or error code.
+ */
+C_CDD_EXPORT NO_DISCARD cdd_c_error_t
+c_lower_const_zero_dce(struct c_lowering_ctx_t *ctx);
+
+/**
+ * @brief Structurally wraps by-value stack instantiations of FAM-bearing
+ * structs (`hnswNode query;`) in an aligned union/padded storage wrapper on
+ * MSVC to eliminate `/W4` `warning C4815` without `#pragma warning`.
+ *
+ * @param[in,out] ctx Lowering context.
+ * @param[in,out] io_mutated Set to 1 if any stack FAM declaration was wrapped.
+ * @return CDD_C_SUCCESS or error code.
+ */
+C_CDD_EXPORT NO_DISCARD cdd_c_error_t
+c_lower_msvc_stack_fam(struct c_lowering_ctx_t *ctx, int *io_mutated);
+
+/**
+ * @brief Sanitizes preprocessor directives on MSVC targets to eliminate
+ * `C4067` (extra tokens after `#ifdef`, `#ifndef`, `#else`, `#endif`, or
+ * trailing `;` on `#if`/`#elif`) and `C5106`/`C5105` (macro expansion producing
+ * `defined` under `/std:c11` `/Zc:preprocessor`).
+ *
+ * @param[in,out] tree Owning CST tree.
+ * @return CDD_C_SUCCESS or error code.
+ */
+C_CDD_EXPORT NO_DISCARD cdd_c_error_t
+c_low_sanitize_msvc_preproc_c4067_c5106(cdd_cst_tree_t *tree);
 
 #ifdef __cplusplus
 }

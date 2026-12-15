@@ -20,7 +20,6 @@ extern "C" {
 #include "functions/emit/rewriter_body.h"
 #include "functions/parse/analysis.h"
 #include "functions/parse/tokenizer.h"
-/* clang-format on */
 
 /* Moved extern declarations for C89 compliance */
 
@@ -845,6 +844,7 @@ TEST test_realloc_safety_injection(void) {
 #include "emit/test_rewriter_body_branches.h"
 #include "emit/test_rewriter_body_corner.h"
 #include "emit/test_rewriter_body_oom.h"
+/* clang-format on */
 
 SUITE(rewriter_body_suite) {
   RUN_TEST(test_run_body_rewrite_coverage);

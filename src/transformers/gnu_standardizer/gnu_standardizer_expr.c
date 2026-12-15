@@ -27,6 +27,7 @@ static cdd_c_error_t gnu_scan_scope_types(const cdd_cst_scope_t *sc,
     return CDD_C_ERROR_UNKNOWN;
 #endif
   for (sym = sc->symbols; sym; sym = sym->next) {
+    const cdd_cst_field_info_t *fld;
     if (sym->type_str) {
       if (strstr(sym->type_str, "void *") != NULL ||
           strstr(sym->type_str, "(*)") != NULL) {
@@ -36,6 +37,12 @@ static cdd_c_error_t gnu_scan_scope_types(const cdd_cst_scope_t *sc,
         *io_has_i128 = 1;
       }
     }
+    for (fld = sym->fields; fld; fld = fld->next) {
+      if (strstr(fld->type_str, "void *") != NULL ||
+          strstr(fld->type_str, "(*)") != NULL) {
+        *io_has_vptr = 1;
+      }
+    }
   }
   for (i = 0; i < sc->num_children; i++) {
     rc = gnu_scan_scope_types(sc->children[i], io_has_vptr, io_has_i128);
@@ -43,89 +50,6 @@ static cdd_c_error_t gnu_scan_scope_types(const cdd_cst_scope_t *sc,
       return rc;
   }
   return CDD_C_SUCCESS;
-}
-
-/**
- * @brief Checks if an unnamed `struct { ... }` or `union { ... }` has no
- * declarator after its closing brace (i.e. `}` is immediately followed by `;`).
- *
- * @param[in] tokens Token list.
- * @param[in] lbrace_idx Index of `{` starting the aggregate body.
- * @param[out] out_is_unnamed_member Receives 1 if `}` is followed by `;`.
- * @return CDD_C_SUCCESS.
- */
-static cdd_c_error_t expr_check_unnamed_member(const cdd_token_list_t *tokens,
-                                               size_t lbrace_idx,
-                                               int *out_is_unnamed_member) {
-  size_t k;
-  int depth = 0;
-#ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
-    return CDD_C_ERROR_UNKNOWN;
-#endif
-  *out_is_unnamed_member = 0;
-  for (k = lbrace_idx; k < tokens->size; k++) {
-    if (tokens->tokens[k].kind == CDD_TOKEN_LBRACE)
-      depth++;
-    else if (tokens->tokens[k].kind == CDD_TOKEN_RBRACE) {
-      depth--;
-      if (depth == 0) {
-        if (k + 1 < tokens->size &&
-            tokens->tokens[k + 1].kind == CDD_TOKEN_SEMICOLON) {
-          *out_is_unnamed_member = 1;
-        }
-        return CDD_C_SUCCESS;
-      }
-    }
-  }
-  return CDD_C_SUCCESS;
-}
-
-/**
- * @brief Prepends `#pragma warning(disable: 4201)` once at the top of a CST
- * translation unit for MSVC unnamed struct/union compatibility.
- *
- * @param[in,out] tree Target CST tree.
- * @param[in,out] gctx GNU standardizer context.
- * @return CDD_C_SUCCESS on success, or error code.
- */
-static cdd_c_error_t
-expr_emit_msvc_4201_once(cdd_cst_tree_t *tree,
-                         struct gnu_standardizer_ctx_t *gctx) {
-  cdd_cst_node_t *pragma_node = NULL;
-  cdd_cst_builder_t bld;
-  cdd_c_error_t rc;
-
-  if (gctx->emitted_msvc_4201)
-    return CDD_C_SUCCESS;
-
-  rc = gnu_alloc_node(CDD_CST_PREPROC_DIRECTIVE, &pragma_node);
-  if (rc != CDD_C_SUCCESS)
-    return rc;
-
-  rc = cdd_cst_builder_init(&bld, tree, pragma_node);
-  if (rc != CDD_C_SUCCESS) {
-    return cdd_c_keep_err(rc, cdd_cst_free_node_only(pragma_node));
-  }
-  rc = cdd_cst_bld_token(&bld, CDD_TOKEN_PREPROC_PRAGMA,
-                         "#pragma warning(disable: 4201)");
-  if (rc != CDD_C_SUCCESS)
-    goto err_pragma;
-  rc = cdd_cst_bld_newline(&bld);
-  if (rc != CDD_C_SUCCESS)
-    goto err_pragma;
-  rc = cdd_cst_splice_children(tree, &tree->root, 0, 0, pragma_node->children,
-                               pragma_node->num_children);
-  if (rc != CDD_C_SUCCESS)
-    goto err_pragma;
-
-  gctx->emitted_msvc_4201 = 1;
-  return cdd_c_keep_err(cdd_cst_builder_free(&bld),
-                        cdd_cst_free_node_only(pragma_node));
-
-err_pragma:;
-  return cdd_c_keep_err(rc, cdd_c_keep_err(cdd_cst_builder_free(&bld),
-                                           cdd_cst_free_node(pragma_node)));
 }
 
 /**
@@ -455,15 +379,18 @@ static cdd_c_error_t expr_known_ptr_return_fn(const cdd_token_t *tok,
   static const char *const k_voidp[] = {
       "newlocale", "duplocale", "uselocale", "fopen",  "fdopen",  "freopen",
       "tmpfile",   "opendir",   "readdir",   "dlopen", "dlsym",   "mmap",
-      "malloc",    "calloc",    "realloc",   "memchr", "memrchr", "memcpy",
-      "memmove",   "memset",    "bsearch"};
+      "malloc",    "calloc",    "realloc",   "memchr", "memrchr", "memmem",
+      "memcpy",    "mempcpy",   "memmove",   "memset", "bsearch"};
   static const char *const k_charp[] = {
-      "setlocale", "getenv",   "secure_getenv", "strdup",   "strndup",
-      "strchr",    "strrchr",  "strchrnul",     "strstr",   "strcasestr",
-      "strpbrk",   "strtok",   "strtok_r",      "strsep",   "strcpy",
-      "strncpy",   "strcat",   "strncat",       "strerror", "dlerror",
-      "fgets",     "realpath", "getcwd",        "ttyname",  "dirname",
-      "basename",  "mkdtemp",  "mktemp"};
+      "setlocale", "getenv",    "secure_getenv", "strdup",  "strndup",
+      "strchr",    "strrchr",   "strchrnul",     "strstr",  "strcasestr",
+      "strpbrk",   "strtok",    "strtok_r",      "strsep",  "stpcpy",
+      "stpncpy",   "strcpy",    "strncpy",       "strcat",  "strncat",
+      "strerror",  "strsignal", "dlerror",       "fgets",   "fgetln",
+      "realpath",  "getcwd",    "ttyname",       "dirname", "basename",
+      "mkdtemp",   "mktemp"};
+  static const char *const k_wcharp[] = {"wcschr", "wcsrchr", "wcsstr",
+                                         "wmemchr"};
   size_t k;
 #ifdef CDD_BUILD_TESTS
   if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
@@ -481,6 +408,13 @@ static cdd_c_error_t expr_known_ptr_return_fn(const cdd_token_t *tok,
     size_t l = strlen(k_charp[k]);
     if (tok->length == l && memcmp(tok->start, k_charp[k], l) == 0) {
       *out_ret_ty = "char *";
+      return CDD_C_SUCCESS;
+    }
+  }
+  for (k = 0; k < sizeof(k_wcharp) / sizeof(k_wcharp[0]); k++) {
+    size_t l = strlen(k_wcharp[k]);
+    if (tok->length == l && memcmp(tok->start, k_wcharp[k], l) == 0) {
+      *out_ret_ty = "wchar_t *";
       return CDD_C_SUCCESS;
     }
   }
@@ -532,6 +466,45 @@ static cdd_c_error_t expr_extract_leading_ptr_cast(const cdd_token_t *toks,
 }
 
 /**
+ * @brief Recovers a `"void *"` / pointer type from a leading pointer cast
+ * `(T *)expr` or well-known standard C/POSIX pointer-returning call `fn(...)`
+ * when semantic evaluation fails on unparsed macro arguments.
+ *
+ * @param[in] toks Operand token slice.
+ * @param[in] cnt Number of tokens in `toks`.
+ * @param[out] out_ty Destination type string buffer.
+ * @param[in] cap Capacity of `out_ty`.
+ * @param[in,out] io_ok Set to 1 if a pointer type was recovered.
+ * @return CDD_C_SUCCESS or error code.
+ */
+static cdd_c_error_t expr_fallback_ptr_operand_type(const cdd_token_t *toks,
+                                                    size_t cnt, char *out_ty,
+                                                    size_t cap, int *io_ok) {
+  int c_found = 0;
+  cdd_c_error_t rc =
+      expr_extract_leading_ptr_cast(toks, cnt, out_ty, cap, &c_found);
+  if (rc != CDD_C_SUCCESS)
+    return rc;
+  if (c_found) {
+    *io_ok = 1;
+    return CDD_C_SUCCESS;
+  }
+  if (cnt >= 3 && toks[0].kind == CDD_TOKEN_IDENTIFIER &&
+      toks[1].kind == CDD_TOKEN_LPAREN &&
+      toks[cnt - 1].kind == CDD_TOKEN_RPAREN) {
+    const char *k_ret = NULL;
+    rc = expr_known_ptr_return_fn(&toks[0], &k_ret);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    if (k_ret != NULL) {
+      CDD_SNPRINTF(out_ty, cap, "%s", k_ret);
+      *io_ok = 1;
+    }
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
  * @brief Infers the temporary declaration type for GNU Elvis `lhs ?: rhs`
  * (`5`), inspecting semantic types, pointer casts, string literals, enclosing
  * variable declarations/assignments, return types, and POSIX calls.
@@ -564,8 +537,10 @@ static cdd_c_error_t expr_infer_elvis_type(struct gnu_standardizer_ctx_t *ctx_p,
                                 cond_type, cond_cap, NULL, &ev_ok);
   if (rc != CDD_C_SUCCESS)
     return rc;
-  if (ev_ok && strcmp(cond_type, "int") != 0)
+  if (ev_ok && strcmp(cond_type, "int") != 0 &&
+      strcmp(cond_type, "int *") != 0) {
     return CDD_C_SUCCESS;
+  }
 
   if (ev_ok && ctx_p->sem_env) {
     if (tokens[lhs_start].kind == CDD_TOKEN_IDENTIFIER &&
@@ -598,19 +573,67 @@ static cdd_c_error_t expr_infer_elvis_type(struct gnu_standardizer_ctx_t *ctx_p,
       return CDD_C_SUCCESS;
   }
 
-  if (lhs_start >= 2 && tokens[lhs_start - 1].kind == CDD_TOKEN_ASSIGN &&
-      tokens[lhs_start - 2].kind == CDD_TOKEN_IDENTIFIER) {
-    size_t ds = lhs_start - 2;
-    size_t ts = ds;
+  if (lhs_start >= 2 && tokens[lhs_start - 1].kind == CDD_TOKEN_ASSIGN) {
+    size_t eq_idx = lhs_start - 1;
+    size_t ts = eq_idx;
+    int b_pd = 0;
+    int has_lv_op = 0;
     while (ts > 0) {
       const cdd_token_t *dt = &tokens[ts - 1];
-      if (dt->kind == CDD_TOKEN_SEMICOLON || dt->kind == CDD_TOKEN_LBRACE ||
-          dt->kind == CDD_TOKEN_RBRACE) {
+      if (dt->kind == CDD_TOKEN_RPAREN || dt->kind == CDD_TOKEN_RBRACKET) {
+        b_pd++;
+        has_lv_op = 1;
+      } else if (dt->kind == CDD_TOKEN_LPAREN ||
+                 dt->kind == CDD_TOKEN_LBRACKET) {
+        if (b_pd == 0)
+          break;
+        b_pd--;
+      } else if (b_pd == 0 &&
+                 (dt->kind == CDD_TOKEN_SEMICOLON ||
+                  dt->kind == CDD_TOKEN_LBRACE ||
+                  dt->kind == CDD_TOKEN_RBRACE || dt->kind == CDD_TOKEN_COLON ||
+                  dt->kind == CDD_TOKEN_KEYWORD_ELSE ||
+                  (dt->length == 2 && memcmp(dt->start, "do", 2) == 0))) {
         break;
+      } else if (b_pd == 0 &&
+                 (dt->kind == CDD_TOKEN_DOT || dt->kind == CDD_TOKEN_ARROW ||
+                  dt->kind == CDD_TOKEN_ASSIGN)) {
+        has_lv_op = 1;
       }
       ts--;
     }
-    if (ts < ds) {
+    while (ts < eq_idx && tokens[ts].length == 0)
+      ts++;
+    /* Skip unbraced `if (cond)` / `while (cond)` / `for (...)` header before
+       assignment lvalue */
+    if (ts < eq_idx &&
+        (tokens[ts].kind == CDD_TOKEN_KEYWORD_IF ||
+         (tokens[ts].length == 5 &&
+          memcmp(tokens[ts].start, "while", 5) == 0) ||
+         (tokens[ts].length == 3 && memcmp(tokens[ts].start, "for", 3) == 0)) &&
+        ts + 1 < eq_idx && tokens[ts + 1].kind == CDD_TOKEN_LPAREN) {
+      size_t h_rp = ts + 1;
+      int h_pd = 0;
+      for (;; h_rp++) {
+        if (tokens[h_rp].kind == CDD_TOKEN_LPAREN)
+          h_pd++;
+        else if (tokens[h_rp].kind == CDD_TOKEN_RPAREN) {
+          h_pd--;
+          if (h_pd == 0) {
+            ts = h_rp + 1;
+            break;
+          }
+        }
+      }
+      while (ts < eq_idx && tokens[ts].length == 0)
+        ts++;
+    }
+    if (ts < eq_idx && tokens[ts].kind == CDD_TOKEN_STAR)
+      has_lv_op = 1;
+
+    if (!has_lv_op && eq_idx >= ts + 2 &&
+        tokens[eq_idx - 1].kind == CDD_TOKEN_IDENTIFIER) {
+      size_t ds = eq_idx - 1;
       size_t fk = ts;
       char decl_ty[160];
       while (fk < ds && (tokens[fk].length == 0 ||
@@ -631,15 +654,16 @@ static cdd_c_error_t expr_infer_elvis_type(struct gnu_standardizer_ctx_t *ctx_p,
           return CDD_C_SUCCESS;
         }
       }
-    } else {
+    } else if (ts < eq_idx) {
       char aty[160];
       int aok = 0;
-      rc = gnu_opt_eval_type_scoped(ctx_p, owning_node, &tokens[ds], 1,
-                                    CDD_CST_TYPE_MODE_RVALUE, aty, sizeof(aty),
-                                    NULL, &aok);
+      rc = gnu_opt_eval_type_scoped(ctx_p, owning_node, &tokens[ts],
+                                    eq_idx - ts, CDD_CST_TYPE_MODE_RVALUE, aty,
+                                    sizeof(aty), NULL, &aok);
       if (rc != CDD_C_SUCCESS)
         return rc;
-      if (aok && strcmp(aty, "int") != 0) {
+      if (aok && strcmp(aty, "int") != 0 &&
+          !(strcmp(cond_type, "int *") == 0 && strchr(aty, '*') == NULL)) {
         CDD_SNPRINTF(cond_type, cond_cap, "%s", aty);
         return CDD_C_SUCCESS;
       }
@@ -671,6 +695,12 @@ static cdd_c_error_t expr_infer_elvis_type(struct gnu_standardizer_ctx_t *ctx_p,
       CDD_SNPRINTF(cond_type, cond_cap, "const char *");
       return CDD_C_SUCCESS;
     }
+    if (rhs_s + 1 < rhs_e && tokens[rhs_s].kind == CDD_TOKEN_IDENTIFIER &&
+        tokens[rhs_s].length == 1 && tokens[rhs_s].start[0] == 'L' &&
+        tokens[rhs_s + 1].kind == CDD_TOKEN_STRING) {
+      CDD_SNPRINTF(cond_type, cond_cap, "const wchar_t *");
+      return CDD_C_SUCCESS;
+    }
     rc = expr_extract_leading_ptr_cast(&tokens[rhs_s], rhs_e - rhs_s, cond_type,
                                        cond_cap, &found_rcast);
     if (rc != CDD_C_SUCCESS)
@@ -682,7 +712,9 @@ static cdd_c_error_t expr_infer_elvis_type(struct gnu_standardizer_ctx_t *ctx_p,
                                   sizeof(rty), NULL, &rok);
     if (rc != CDD_C_SUCCESS)
       return rc;
-    if (rok && strcmp(rty, "int") != 0) {
+    if (rok && strcmp(rty, "int") != 0 &&
+        !(strcmp(cond_type, "int *") == 0 &&
+          (strchr(rty, '*') == NULL || strcmp(rty, "void *") == 0))) {
       CDD_SNPRINTF(cond_type, cond_cap, "%s", rty);
       return CDD_C_SUCCESS;
     }
@@ -1032,64 +1064,6 @@ cdd_c_error_t gnu_standardize_expr_ctx(cdd_cst_tree_t *tree,
           if (rc != CDD_C_SUCCESS)
             return rc;
         }
-      } else if (tok->length == 5 && memcmp(tok->start, "union", 5) == 0) {
-        if (i + 1 < tree->base_tokens->size &&
-            tree->base_tokens->tokens[i + 1].kind == CDD_TOKEN_LBRACE) {
-          int is_unnamed = 0;
-          rc = expr_check_unnamed_member(tree->base_tokens, i + 1, &is_unnamed);
-          if (rc != CDD_C_SUCCESS)
-            return rc;
-          if (!is_unnamed)
-            continue;
-          if (is_msvc) {
-            rc = expr_emit_msvc_4201_once(tree, ctx_p);
-            if (rc != CDD_C_SUCCESS)
-              return rc;
-            continue;
-          }
-          {
-            size_t child_idx;
-            cdd_cst_node_t *owning_node = NULL;
-            char tb2[128];
-            rc = gnu_find_node(tree->root, tok, &child_idx, &owning_node);
-            if (rc != CDD_C_SUCCESS)
-              return rc;
-            CDD_SNPRINTF(tb2, sizeof(tb2), "union _cdd_anon_%d",
-                         ctx_p->anon_idx++);
-            rc = gnu_splice_snippet_at(tree, &owning_node, child_idx, 1, tb2);
-            if (rc != CDD_C_SUCCESS)
-              return rc;
-          }
-        }
-      }
-    } else if (tok->kind == CDD_TOKEN_KEYWORD_STRUCT) {
-      if (i + 1 < tree->base_tokens->size &&
-          tree->base_tokens->tokens[i + 1].kind == CDD_TOKEN_LBRACE) {
-        int is_unnamed = 0;
-        rc = expr_check_unnamed_member(tree->base_tokens, i + 1, &is_unnamed);
-        if (rc != CDD_C_SUCCESS)
-          return rc;
-        if (!is_unnamed)
-          continue;
-        if (is_msvc) {
-          rc = expr_emit_msvc_4201_once(tree, ctx_p);
-          if (rc != CDD_C_SUCCESS)
-            return rc;
-          continue;
-        }
-        {
-          size_t child_idx;
-          cdd_cst_node_t *owning_node = NULL;
-          char tb2[128];
-          rc = gnu_find_node(tree->root, tok, &child_idx, &owning_node);
-          if (rc != CDD_C_SUCCESS)
-            return rc;
-          CDD_SNPRINTF(tb2, sizeof(tb2), "struct _cdd_anon_%d",
-                       ctx_p->anon_idx++);
-          rc = gnu_splice_snippet_at(tree, &owning_node, child_idx, 1, tb2);
-          if (rc != CDD_C_SUCCESS)
-            return rc;
-        }
       }
     } else if (tok->kind == CDD_TOKEN_LPAREN) {
       size_t k;
@@ -1292,10 +1266,16 @@ cdd_c_error_t gnu_standardize_expr_ctx(cdd_cst_tree_t *tree,
             char tmp_name[64];
             char q_repl[96];
             char *decl_snip = NULL;
+            char *lhs_repl = NULL;
             const char *pooled_tmp = NULL;
             const char *pooled_q = NULL;
             size_t wipe;
             int cidx = ctx_p->cond_idx++;
+            int defer_eval = 0;
+            cdd_cst_node_t *st_n = blk_node->children[stmt_idx].val.node;
+            size_t ins_after = 0;
+            int wrap_case = 0;
+            cdd_token_t *st_semi = NULL;
 
             rc = expr_infer_elvis_type(ctx_p, owning_node,
                                        tree->base_tokens->tokens,
@@ -1309,77 +1289,190 @@ cdd_c_error_t gnu_standardize_expr_ctx(cdd_cst_tree_t *tree,
             CDD_SNPRINTF(q_repl, sizeof(q_repl),
                          tok->trailing_trivia ? "? %s" : "? %s ", tmp_name);
 
-            rc = gnu_malloc(strlen(cond_type) + strlen(tmp_name) + len + 20,
-                            (void **)&decl_snip);
-            if (rc != CDD_C_SUCCESS) {
-              C_CDD_FREE(lhs_str);
-              return rc;
-            }
-            CDD_SNPRINTF(decl_snip,
-                         strlen(cond_type) + strlen(tmp_name) + len + 20,
-                         "%s %s = (%s); ", cond_type, tmp_name, lhs_str);
-            C_CDD_FREE(lhs_str);
-            lhs_str = NULL;
-
+            /* Inspect `st_n` tokens up to `lhs_start` to detect:
+               1) unbraced `if (...)`, `else if (...)`, `else`, `while (...)`,
+                  `for (...)`, `do`, `case:`, and `label:` bodies requiring
+                  `{ decl; stmt; }` wrapping;
+               2) short-circuit (`&&`, `||`, `?`, `:`) or loop-condition
+                  (`while (...)`, `for (...; cond; step)`) deferred evaluation.
+             */
             {
-              cdd_cst_node_t *st_n = blk_node->children[stmt_idx].val.node;
-              size_t ins_after = 0;
-              int wrap_case = 0;
-              cdd_token_t *st_semi = NULL;
-              if (st_n->children[st_n->num_children - 1].kind ==
-                  CDD_CST_CHILD_TOKEN) {
-                size_t sk;
-                st_semi = st_n->children[st_n->num_children - 1].val.token;
-                for (sk = 0; sk < st_n->num_children; sk++) {
-                  if (st_n->children[sk].kind == CDD_CST_CHILD_TOKEN) {
-                    const cdd_token_t *stk = st_n->children[sk].val.token;
-                    if (stk == &tree->base_tokens->tokens[lhs_start])
+              size_t sk;
+              int ternary_q = 0;
+              for (sk = 0; sk < st_n->num_children; sk++) {
+                if (st_n->children[sk].kind == CDD_CST_CHILD_TOKEN) {
+                  const cdd_token_t *stk = st_n->children[sk].val.token;
+                  int is_if_kw, is_wh_kw, is_for_kw, is_el_kw, is_do_kw;
+                  if (stk == &tree->base_tokens->tokens[lhs_start])
+                    break;
+                  is_if_kw = (stk->kind == CDD_TOKEN_KEYWORD_IF);
+                  is_wh_kw =
+                      (stk->length == 5 && memcmp(stk->start, "while", 5) == 0);
+                  is_for_kw =
+                      (stk->length == 3 && memcmp(stk->start, "for", 3) == 0);
+                  is_el_kw = (stk->kind == CDD_TOKEN_KEYWORD_ELSE);
+                  is_do_kw =
+                      (stk->length == 2 && memcmp(stk->start, "do", 2) == 0);
+
+                  if ((is_if_kw || is_wh_kw || is_for_kw) &&
+                      st_n->children[sk + 1].kind == CDD_CST_CHILD_TOKEN &&
+                      st_n->children[sk + 1].val.token->kind ==
+                          CDD_TOKEN_LPAREN) {
+                    size_t hk;
+                    int hpd = 0;
+                    int lhs_in_hdr = 0;
+                    int hdr_sc = 0;
+                    int semi_in_for = 0;
+                    size_t rp_sk = st_n->num_children;
+                    for (hk = sk + 1; hk < st_n->num_children; hk++) {
+                      if (st_n->children[hk].kind == CDD_CST_CHILD_TOKEN) {
+                        const cdd_token_t *htk = st_n->children[hk].val.token;
+                        if (htk == &tree->base_tokens->tokens[lhs_start])
+                          lhs_in_hdr = 1;
+                        if (!lhs_in_hdr) {
+                          if (hpd == 1 && htk->kind == CDD_TOKEN_SEMICOLON)
+                            semi_in_for++;
+                          if (htk->kind == CDD_TOKEN_OTHER && htk->length > 0 &&
+                              (htk->start[0] == '?' ||
+                               ((htk->start[0] == '&' ||
+                                 htk->start[0] == '|') &&
+                                htk[1].start[0] == htk->start[0]))) {
+                            hdr_sc = 1;
+                          }
+                        }
+                        if (htk->kind == CDD_TOKEN_LPAREN)
+                          hpd++;
+                        else if (htk->kind == CDD_TOKEN_RPAREN) {
+                          hpd--;
+                          if (hpd == 0) {
+                            rp_sk = hk;
+                            break;
+                          }
+                        }
+                      }
+                    }
+                    if (lhs_in_hdr) {
+                      if (is_wh_kw || (is_for_kw && semi_in_for > 0) || hdr_sc)
+                        defer_eval = 1;
                       break;
-                    if (stk->kind == CDD_TOKEN_COLON ||
-                        stk->kind == CDD_TOKEN_KEYWORD_ELSE) {
+                    }
+                    if (rp_sk < st_n->num_children) {
+                      ins_after = rp_sk + 1;
+                      wrap_case = 1;
+                      defer_eval = 0;
+                      sk = rp_sk;
+                      continue;
+                    }
+                  }
+                  if (is_el_kw || is_do_kw) {
+                    ins_after = sk + 1;
+                    wrap_case = 1;
+                    defer_eval = 0;
+                    continue;
+                  }
+                  if (stk->kind == CDD_TOKEN_OTHER && stk->length > 0 &&
+                      stk->start[0] == '?') {
+                    ternary_q++;
+                    defer_eval = 1;
+                  } else if (stk->kind == CDD_TOKEN_COLON) {
+                    if (ternary_q > 0) {
+                      ternary_q--;
+                      defer_eval = 1;
+                    } else {
                       ins_after = sk + 1;
                       wrap_case = 1;
+                      defer_eval = 0;
                     }
+                  } else if (stk->kind == CDD_TOKEN_OTHER && stk->length > 0 &&
+                             (stk->start[0] == '&' || stk->start[0] == '|') &&
+                             stk[1].start[0] == stk->start[0]) {
+                    defer_eval = 1;
                   }
                 }
               }
-              if (wrap_case) {
-                char *wrap_snip = NULL;
-                rc = gnu_malloc(strlen(decl_snip) + 8, (void **)&wrap_snip);
-                if (rc != CDD_C_SUCCESS) {
-                  C_CDD_FREE(decl_snip);
-                  return rc;
-                }
-                CDD_SNPRINTF(wrap_snip, strlen(decl_snip) + 8, "{ %s",
-                             decl_snip);
-                rc =
-                    gnu_splice_snippet_at(tree, &st_n, ins_after, 0, wrap_snip);
-                if (rc != CDD_C_SUCCESS) {
-                  C_CDD_FREE(wrap_snip);
-                  C_CDD_FREE(decl_snip);
-                  return rc;
-                }
-                C_CDD_FREE(wrap_snip);
-                rc = replace_token_with_text(tree, st_semi, CDD_TOKEN_SEMICOLON,
-                                             "; }", 3);
-                if (rc != CDD_C_SUCCESS) {
-                  C_CDD_FREE(decl_snip);
-                  return rc;
-                }
+              if (wrap_case &&
+                  st_n->children[st_n->num_children - 1].kind ==
+                      CDD_CST_CHILD_TOKEN &&
+                  st_n->children[st_n->num_children - 1].val.token->kind ==
+                      CDD_TOKEN_SEMICOLON) {
+                st_semi = st_n->children[st_n->num_children - 1].val.token;
               } else {
-                rc = gnu_splice_snippet_at(tree, &blk_node, stmt_idx, 0,
-                                           decl_snip);
-                if (rc != CDD_C_SUCCESS) {
-                  C_CDD_FREE(decl_snip);
-                  return rc;
-                }
+                wrap_case = 0;
+              }
+            }
+
+            if (defer_eval) {
+              size_t dcap = strlen(cond_type) + strlen(tmp_name) + 8;
+              size_t lcap = strlen(tmp_name) + len + 24;
+              rc = gnu_malloc(dcap, (void **)&decl_snip);
+              if (rc != CDD_C_SUCCESS) {
+                C_CDD_FREE(lhs_str);
+                return rc;
+              }
+              CDD_SNPRINTF(decl_snip, dcap, "%s %s; ", cond_type, tmp_name);
+              rc = gnu_malloc(lcap, (void **)&lhs_repl);
+              if (rc != CDD_C_SUCCESS) {
+                C_CDD_FREE(decl_snip);
+                C_CDD_FREE(lhs_str);
+                return rc;
+              }
+              CDD_SNPRINTF(lhs_repl, lcap, "((%s = (%s)) != 0)", tmp_name,
+                           lhs_str);
+            } else {
+              size_t dcap = strlen(cond_type) + strlen(tmp_name) + len + 20;
+              rc = gnu_malloc(dcap, (void **)&decl_snip);
+              if (rc != CDD_C_SUCCESS) {
+                C_CDD_FREE(lhs_str);
+                return rc;
+              }
+              CDD_SNPRINTF(decl_snip, dcap, "%s %s = (%s); ", cond_type,
+                           tmp_name, lhs_str);
+            }
+            C_CDD_FREE(lhs_str);
+            lhs_str = NULL;
+
+            if (wrap_case) {
+              char *wrap_snip = NULL;
+              rc = gnu_malloc(strlen(decl_snip) + 8, (void **)&wrap_snip);
+              if (rc != CDD_C_SUCCESS) {
+                C_CDD_FREE(lhs_repl);
+                C_CDD_FREE(decl_snip);
+                return rc;
+              }
+              CDD_SNPRINTF(wrap_snip, strlen(decl_snip) + 8, "{ %s", decl_snip);
+              rc = gnu_splice_snippet_at(tree, &st_n, ins_after, 0, wrap_snip);
+              if (rc != CDD_C_SUCCESS) {
+                C_CDD_FREE(wrap_snip);
+                C_CDD_FREE(lhs_repl);
+                C_CDD_FREE(decl_snip);
+                return rc;
+              }
+              C_CDD_FREE(wrap_snip);
+              rc = replace_token_with_text(tree, st_semi, CDD_TOKEN_SEMICOLON,
+                                           "; }", 3);
+              if (rc != CDD_C_SUCCESS) {
+                C_CDD_FREE(lhs_repl);
+                C_CDD_FREE(decl_snip);
+                return rc;
+              }
+            } else {
+              rc = gnu_splice_snippet_at(tree, &blk_node, stmt_idx, 0,
+                                         decl_snip);
+              if (rc != CDD_C_SUCCESS) {
+                C_CDD_FREE(lhs_repl);
+                C_CDD_FREE(decl_snip);
+                return rc;
               }
             }
             C_CDD_FREE(decl_snip);
 
-            rc = cdd_pool_string_safe(tree, tmp_name, &pooled_tmp);
-            if (rc != CDD_C_SUCCESS)
+            rc = cdd_pool_string_safe(tree, lhs_repl ? lhs_repl : tmp_name,
+                                      &pooled_tmp);
+            if (rc != CDD_C_SUCCESS) {
+              C_CDD_FREE(lhs_repl);
               return rc;
+            }
+            C_CDD_FREE(lhs_repl);
             rc = cdd_pool_string_safe(tree, q_repl, &pooled_q);
             if (rc != CDD_C_SUCCESS)
               return rc;
@@ -1517,9 +1610,12 @@ cdd_c_error_t gnu_standardize_expr_ctx(cdd_cst_tree_t *tree,
     }
     if (!has_vptr) {
       for (i = 0; i + 1 < tree->base_tokens->size; i++) {
+        const char *k_fn_ty = NULL;
         if ((tree->base_tokens->tokens[i].length == 4 &&
              memcmp(tree->base_tokens->tokens[i].start, "void", 4) == 0 &&
-             tree->base_tokens->tokens[i + 1].kind == CDD_TOKEN_STAR) ||
+             (tree->base_tokens->tokens[i + 1].kind == CDD_TOKEN_STAR ||
+              (i + 2 < tree->base_tokens->size &&
+               tree->base_tokens->tokens[i + 2].kind == CDD_TOKEN_STAR))) ||
             (tree->base_tokens->tokens[i].length >= 9 &&
              memcmp(tree->base_tokens->tokens[i].start, "((void *)", 9) == 0) ||
             (tree->base_tokens->tokens[i].length >= 15 &&
@@ -1527,6 +1623,17 @@ cdd_c_error_t gnu_standardize_expr_ctx(cdd_cst_tree_t *tree,
                     15) == 0)) {
           has_vptr = 1;
           break;
+        }
+        if (tree->base_tokens->tokens[i].kind == CDD_TOKEN_IDENTIFIER &&
+            tree->base_tokens->tokens[i + 1].kind == CDD_TOKEN_LPAREN) {
+          rc =
+              expr_known_ptr_return_fn(&tree->base_tokens->tokens[i], &k_fn_ty);
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          if (k_fn_ty != NULL && strcmp(k_fn_ty, "void *") == 0) {
+            has_vptr = 1;
+            break;
+          }
         }
       }
     }
@@ -2062,8 +2169,20 @@ cdd_c_error_t gnu_standardize_expr_ctx(cdd_cst_tree_t *tree,
                       lk == CDD_TOKEN_LBRACE || lk == CDD_TOKEN_RBRACE ||
                       lk == CDD_TOKEN_ASSIGN || lk == CDD_TOKEN_COLON ||
                       lk == CDD_TOKEN_KEYWORD_RETURN ||
-                      (ltok->length == 1 && ltok->start[0] == '?')) {
+                      (ltok->length == 1 &&
+                       (ltok->start[0] == '?' || ltok->start[0] == '|' ||
+                        ltok->start[0] == '^'))) {
                     break;
+                  }
+                  if (ltok->length == 1 && ltok->start[0] == '&') {
+                    const cdd_token_t *plt = &tree->base_tokens->tokens[ls - 2];
+                    if ((plt->length == 1 && plt->start[0] == '&') ||
+                        plt->kind == CDD_TOKEN_IDENTIFIER ||
+                        plt->kind == CDD_TOKEN_NUMBER ||
+                        plt->kind == CDD_TOKEN_RPAREN ||
+                        plt->kind == CDD_TOKEN_RBRACKET) {
+                      break;
+                    }
                   }
                   if (cmp_sym == NULL &&
                       (lk == CDD_TOKEN_EQ || lk == CDD_TOKEN_NEQ ||
@@ -2087,8 +2206,21 @@ cdd_c_error_t gnu_standardize_expr_ctx(cdd_cst_tree_t *tree,
                 } else if (pd == 0) {
                   if (rk == CDD_TOKEN_SEMICOLON || rk == CDD_TOKEN_COMMA ||
                       rk == CDD_TOKEN_RBRACE || rk == CDD_TOKEN_COLON ||
-                      (rtok->length == 1 && rtok->start[0] == '?')) {
+                      rk == CDD_TOKEN_ASSIGN ||
+                      (rtok->length == 1 &&
+                       (rtok->start[0] == '?' || rtok->start[0] == '|' ||
+                        rtok->start[0] == '^'))) {
                     break;
+                  }
+                  if (re > i + bop_len && rtok->length == 1 &&
+                      rtok->start[0] == '&') {
+                    enum cdd_token_kind_t prk =
+                        tree->base_tokens->tokens[re - 1].kind;
+                    if (prk == CDD_TOKEN_IDENTIFIER ||
+                        prk == CDD_TOKEN_NUMBER || prk == CDD_TOKEN_RPAREN ||
+                        prk == CDD_TOKEN_RBRACKET) {
+                      break;
+                    }
                   }
                   if (cmp_sym == NULL &&
                       (rk == CDD_TOKEN_EQ || rk == CDD_TOKEN_NEQ ||
@@ -2133,38 +2265,54 @@ cdd_c_error_t gnu_standardize_expr_ctx(cdd_cst_tree_t *tree,
                         &ok_l);
                     if (rc != CDD_C_SUCCESS)
                       return rc;
+                    if (!ok_l || strcmp(lty, "int") == 0) {
+                      rc = expr_fallback_ptr_operand_type(
+                          &tree->base_tokens->tokens[ls], i - ls, lty,
+                          sizeof(lty), &ok_l);
+                      if (rc != CDD_C_SUCCESS)
+                        return rc;
+                    }
                   }
-                  if (ok_l) {
-                    rc = gnu_opt_eval_type_scoped(
-                        ctx_p, owner, &tree->base_tokens->tokens[i + bop_len],
-                        re - (i + bop_len), CDD_CST_TYPE_MODE_RVALUE, rty,
-                        sizeof(rty), &r_tn, &ok_r);
+                  rc = gnu_opt_eval_type_scoped(
+                      ctx_p, owner, &tree->base_tokens->tokens[i + bop_len],
+                      re - (i + bop_len), CDD_CST_TYPE_MODE_RVALUE, rty,
+                      sizeof(rty), &r_tn, &ok_r);
+                  if (rc != CDD_C_SUCCESS)
+                    return rc;
+                  if (!ok_r || strcmp(rty, "int") == 0) {
+                    rc = expr_fallback_ptr_operand_type(
+                        &tree->base_tokens->tokens[i + bop_len],
+                        re - (i + bop_len), rty, sizeof(rty), &ok_r);
                     if (rc != CDD_C_SUCCESS)
                       return rc;
                   }
                 }
-                if (ok_l && ok_r && !l_tn && !r_tn) {
+                if ((ok_l || ok_r) && !l_tn && !r_tn) {
                   char lhs_s[192];
                   char rhs_s[192];
                   int l_vptr = 0;
                   int r_vptr = 0;
-                  int l_i128 = (strstr(lty, "int128") != NULL);
-                  int r_i128 = (strstr(rty, "int128") != NULL);
+                  int l_i128 = (ok_l && strstr(lty, "int128") != NULL);
+                  int r_i128 = (ok_r && strstr(rty, "int128") != NULL);
 
-                  rc = expr_is_vptr_or_fnptr(
-                      lty, &tree->base_tokens->tokens[ls], i - ls, &l_vptr);
-                  if (rc != CDD_C_SUCCESS)
-                    return rc;
-                  rc = expr_is_vptr_or_fnptr(
-                      rty, &tree->base_tokens->tokens[i + bop_len],
-                      re - (i + bop_len), &r_vptr);
-                  if (rc != CDD_C_SUCCESS)
-                    return rc;
+                  if (ok_l) {
+                    rc = expr_is_vptr_or_fnptr(
+                        lty, &tree->base_tokens->tokens[ls], i - ls, &l_vptr);
+                    if (rc != CDD_C_SUCCESS)
+                      return rc;
+                  }
+                  if (ok_r) {
+                    rc = expr_is_vptr_or_fnptr(
+                        rty, &tree->base_tokens->tokens[i + bop_len],
+                        re - (i + bop_len), &r_vptr);
+                    if (rc != CDD_C_SUCCESS)
+                      return rc;
+                  }
 
                   lhs_s[0] = '\0';
                   rhs_s[0] = '\0';
                   if ((has_vptr && v_addsub != 0 && (l_vptr || r_vptr)) ||
-                      (has_i128 && (l_i128 || r_i128))) {
+                      (has_i128 && ok_l && ok_r && (l_i128 || r_i128))) {
                     rc = gnu_tokens_to_str(&tree->base_tokens->tokens[ls],
                                            i - ls, lhs_s, sizeof(lhs_s));
                     if (rc != CDD_C_SUCCESS)
@@ -2180,13 +2328,18 @@ cdd_c_error_t gnu_standardize_expr_ctx(cdd_cst_tree_t *tree,
                   if (has_vptr && v_addsub != 0 && (l_vptr || r_vptr)) {
                     char repl[512];
                     const char *pooled_r = NULL;
+                    int r_any_ptr =
+                        ok_r && (r_vptr || strchr(rty, '*') != NULL);
+                    int l_any_ptr =
+                        ok_l && (l_vptr || strchr(lty, '*') != NULL);
                     size_t w;
                     repl[0] = '\0';
-                    if (l_vptr && r_vptr && v_addsub == '-') {
+                    if (v_addsub == '-' &&
+                        ((l_vptr && r_any_ptr) || (r_vptr && l_any_ptr))) {
                       CDD_SNPRINTF(repl, sizeof(repl),
                                    "((const char *)(%s) - (const char *)(%s))",
                                    lhs_s, rhs_s);
-                    } else if (l_vptr && !r_vptr && strchr(rty, '*') == NULL) {
+                    } else if (l_vptr && !r_vptr && !r_any_ptr) {
                       const char *vp = (strstr(lty, "const ") != NULL)
                                            ? "const void *"
                                            : "void *";
@@ -2197,7 +2350,7 @@ cdd_c_error_t gnu_standardize_expr_ctx(cdd_cst_tree_t *tree,
                                    "((%s)((%s)(%s) %c (%s)))", vp, cp, lhs_s,
                                    v_addsub, rhs_s);
                     } else if (r_vptr && !l_vptr && v_addsub == '+' &&
-                               strchr(lty, '*') == NULL) {
+                               !l_any_ptr) {
                       const char *vp = (strstr(rty, "const ") != NULL)
                                            ? "const void *"
                                            : "void *";
@@ -2230,7 +2383,7 @@ cdd_c_error_t gnu_standardize_expr_ctx(cdd_cst_tree_t *tree,
                   }
 
                   /* 2. `__int128` binary & comparison operators */
-                  if (has_i128 && (l_i128 || r_i128)) {
+                  if (has_i128 && ok_l && ok_r && (l_i128 || r_i128)) {
                     rc = expr_find_enclosing_block_stmt(owner, &blk_node,
                                                         &stmt_idx);
                     if (rc != CDD_C_SUCCESS)
@@ -2313,7 +2466,8 @@ cdd_c_error_t gnu_standardize_expr_ctx(cdd_cst_tree_t *tree,
     }
   }
 
-  return CDD_C_SUCCESS;
+  return c_lower_anon_aggregates_standalone(tree, ctx_p->config,
+                                            &ctx_p->sem_env);
 }
 
 /**

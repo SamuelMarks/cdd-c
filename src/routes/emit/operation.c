@@ -18,6 +18,7 @@
 #include "c_cdd/memory.h"
 #include "classes/parse/mapping.h"
 #include "functions/parse/str.h"
+#include "openapi/parse/openapi_internal.h"
 #include "routes/emit/operation.h"
 /* clang-format on */
 
@@ -47,6 +48,7 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
   size_t i;
   cdd_c_error_t rc = CDD_C_SUCCESS;
   cdd_c_error_t rc_fn = CDD_C_SUCCESS;
+  cdd_c_error_t rc_clean = CDD_C_SUCCESS;
 
   if (!ctx || !out_op || !ctx->sig)
     return CDD_C_ERROR_INVALID_ARGUMENT;
@@ -73,7 +75,7 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
     for (vi = 0; vi < sizeof(verb_map) / sizeof(verb_map[0]); ++vi) {
       rc = c_cdd_stricmp(doc->verb, verb_map[vi].name, &diff);
       if (rc != CDD_C_SUCCESS)
-        return rc;
+        goto cleanup;
       if (diff == 0) {
         out_op->verb = verb_map[vi].verb;
         matched_verb = 1;
@@ -86,7 +88,7 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
       rc = c_cdd_strdup(doc->verb, &out_op->method);
       if (rc != CDD_C_SUCCESS) {
         C_CDD_LOG_DEBUG("ENOMEM: OOM\n");
-        return rc;
+        goto cleanup;
       }
     }
   } else {
@@ -106,7 +108,7 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
         rc = c_cdd_str_starts_with(ctx->func_name, pfx_map[pi].prefix,
                                    &is_prefix);
         if (rc != CDD_C_SUCCESS)
-          return rc;
+          goto cleanup;
         if (is_prefix || strstr(ctx->func_name, pfx_map[pi].substr)) {
           out_op->verb = pfx_map[pi].verb;
           break;
@@ -122,20 +124,20 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
                     &out_op->operation_id);
   if (rc != CDD_C_SUCCESS) {
     C_CDD_LOG_DEBUG("ENOMEM: OOM\n");
-    return rc;
+    goto cleanup;
   }
   if (doc && doc->summary) {
     rc = c_cdd_strdup(doc->summary, &out_op->summary);
     if (rc != CDD_C_SUCCESS) {
       C_CDD_LOG_DEBUG("ENOMEM: OOM\n");
-      return rc;
+      goto cleanup;
     }
   }
   if (doc && doc->description) {
     rc = c_cdd_strdup(doc->description, &out_op->description);
     if (rc != CDD_C_SUCCESS) {
       C_CDD_LOG_DEBUG("ENOMEM: OOM\n");
-      return rc;
+      goto cleanup;
     }
   }
   if (doc && doc->deprecated_set) {
@@ -144,12 +146,12 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
   if (doc && doc->external_docs_url) {
     rc = c_cdd_strdup(doc->external_docs_url, &out_op->external_docs.url);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
     if (doc->external_docs_description) {
       rc = c_cdd_strdup(doc->external_docs_description,
                         &out_op->external_docs.description);
       if (rc != CDD_C_SUCCESS)
-        return rc;
+        goto cleanup;
     }
   }
   if (doc && doc->n_tags > 0) {
@@ -157,13 +159,14 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
     out_op->tags = (char **)C_CDD_CALLOC(doc->n_tags, sizeof(char *));
     if (!out_op->tags) {
       C_CDD_LOG_DEBUG("ENOMEM: OOM\n");
-      return CDD_C_ERROR_MEMORY;
+      rc = CDD_C_ERROR_MEMORY;
+      goto cleanup;
     }
     out_op->n_tags = doc->n_tags;
     for (t = 0; t < doc->n_tags; ++t) {
       rc = c_cdd_strdup(doc->tags[t], &out_op->tags[t]);
       if (rc != CDD_C_SUCCESS)
-        return rc;
+        goto cleanup;
     }
   }
 
@@ -173,7 +176,8 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
         doc->n_security, sizeof(struct OpenAPI_SecurityRequirementSet));
     if (!out_op->security) {
       C_CDD_LOG_DEBUG("ENOMEM: OOM\n");
-      return CDD_C_ERROR_MEMORY;
+      rc = CDD_C_ERROR_MEMORY;
+      goto cleanup;
     }
     out_op->n_security = doc->n_security;
     out_op->security_set = 1;
@@ -184,23 +188,26 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
           1, sizeof(struct OpenAPI_SecurityRequirement));
       if (!set->requirements) {
         C_CDD_LOG_DEBUG("ENOMEM: OOM\n");
-        return CDD_C_ERROR_MEMORY;
+        rc = CDD_C_ERROR_MEMORY;
+        goto cleanup;
       }
       set->n_requirements = 1;
       rc = c_cdd_strdup(src->scheme, &set->requirements[0].scheme);
       if (rc != CDD_C_SUCCESS)
-        return rc;
+        goto cleanup;
       if (src->n_scopes > 0) {
         size_t k;
         set->requirements[0].scopes =
             (char **)C_CDD_CALLOC(src->n_scopes, sizeof(char *));
-        if (!set->requirements[0].scopes)
-          return CDD_C_ERROR_MEMORY;
+        if (!set->requirements[0].scopes) {
+          rc = CDD_C_ERROR_MEMORY;
+          goto cleanup;
+        }
         set->requirements[0].n_scopes = src->n_scopes;
         for (k = 0; k < src->n_scopes; ++k) {
           rc = c_cdd_strdup(src->scopes[k], &set->requirements[0].scopes[k]);
           if (rc != CDD_C_SUCCESS)
-            return rc;
+            goto cleanup;
         }
       }
     }
@@ -212,7 +219,8 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
         doc->n_servers, sizeof(struct OpenAPI_Server));
     if (!out_op->servers) {
       C_CDD_LOG_DEBUG("ENOMEM: OOM\n");
-      return CDD_C_ERROR_MEMORY;
+      rc = CDD_C_ERROR_MEMORY;
+      goto cleanup;
     }
     out_op->n_servers = doc->n_servers;
     for (s = 0; s < doc->n_servers; ++s) {
@@ -220,23 +228,22 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
       if (src->url) {
         rc = c_cdd_strdup(src->url, &out_op->servers[s].url);
         if (rc != CDD_C_SUCCESS)
-          return rc;
+          goto cleanup;
       }
       if (src->name) {
         rc = c_cdd_strdup(src->name, &out_op->servers[s].name);
         if (rc != CDD_C_SUCCESS)
-          return rc;
+          goto cleanup;
       }
       if (src->description) {
         rc = c_cdd_strdup(src->description, &out_op->servers[s].description);
         if (rc != CDD_C_SUCCESS)
-          return rc;
+          goto cleanup;
       }
       if (src->n_variables > 0) {
-        cdd_c_error_t vrc =
-            copy_doc_server_variables_op(&out_op->servers[s], src);
-        if (vrc != CDD_C_SUCCESS)
-          return vrc;
+        rc = copy_doc_server_variables_op(&out_op->servers[s], src);
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup;
       }
     }
   }
@@ -257,10 +264,11 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
     memset(&curr_param, 0, sizeof(curr_param));
     rc = c_mapping_init(&type_map);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
     rc = find_doc_param(doc, arg->name, &dp);
     if (rc != CDD_C_SUCCESS) {
-      return cdd_c_keep_err(rc, c_mapping_free(&type_map));
+      rc_clean = CDD_C_FIRST_ERR(rc_clean, c_mapping_free(&type_map));
+      goto cleanup;
     }
 
     /* --- Heuristic: Role Detection --- */
@@ -280,7 +288,8 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
       if (doc && doc->route) {
         rc = is_path_param(doc->route, arg->name, &_is_path_param);
         if (rc != CDD_C_SUCCESS) {
-          return cdd_c_keep_err(rc, c_mapping_free(&type_map));
+          rc_clean = CDD_C_FIRST_ERR(rc_clean, c_mapping_free(&type_map));
+          goto cleanup;
         }
         if (_is_path_param)
           is_path = 1;
@@ -291,7 +300,8 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
         int _is_struct_ptr = 0;
         rc = is_struct_pointer(arg->type, &is_double, &_is_struct_ptr);
         if (rc != CDD_C_SUCCESS) {
-          return cdd_c_keep_err(rc, c_mapping_free(&type_map));
+          rc_clean = CDD_C_FIRST_ERR(rc_clean, c_mapping_free(&type_map));
+          goto cleanup;
         }
         if (_is_struct_ptr) {
           if (is_double) {
@@ -321,7 +331,8 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
     /* Analyze Type using C Mapper */
     rc = c_mapping_map_type(arg->type, arg->name, &type_map);
     if (rc != CDD_C_SUCCESS) {
-      return rc;
+      rc_clean = CDD_C_FIRST_ERR(rc_clean, c_mapping_free(&type_map));
+      goto cleanup;
     }
 
     if (is_out_ptr) {
@@ -334,21 +345,24 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
               out_op->responses,
               (out_op->n_responses + 1) * sizeof(struct OpenAPI_Response));
       if (!new_resps) {
-        return (cdd_c_error_t)((int)CDD_C_ERROR_MEMORY |
-                               (int)c_mapping_free(&type_map));
+        rc = CDD_C_ERROR_MEMORY;
+        rc_clean = CDD_C_FIRST_ERR(rc_clean, c_mapping_free(&type_map));
+        goto cleanup;
       }
       out_op->responses = new_resps;
       r = &out_op->responses[r_idx];
       memset(r, 0, sizeof(*r));
       rc = c_cdd_strdup("200", &r->code);
       if (rc != CDD_C_SUCCESS) {
-        return (cdd_c_error_t)((int)rc | (int)c_mapping_free(&type_map));
+        rc_clean = CDD_C_FIRST_ERR(rc_clean, c_mapping_free(&type_map));
+        goto cleanup;
       }
       rc = c_cdd_strdup("Success", &r->description);
       if (rc != CDD_C_SUCCESS) {
         C_CDD_FREE(r->code);
         r->code = NULL;
-        return (cdd_c_error_t)((int)rc | (int)c_mapping_free(&type_map));
+        rc_clean = CDD_C_FIRST_ERR(rc_clean, c_mapping_free(&type_map));
+        goto cleanup;
       }
       out_op->n_responses++;
 
@@ -357,12 +371,14 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
       if (type_map.ref_name) {
         rc = c_cdd_strdup(type_map.ref_name, &r->schema.ref_name);
         if (rc != CDD_C_SUCCESS) {
-          return (cdd_c_error_t)((int)rc | (int)c_mapping_free(&type_map));
+          rc_clean = CDD_C_FIRST_ERR(rc_clean, c_mapping_free(&type_map));
+          goto cleanup;
         }
       } else {
         rc = c_cdd_strdup(type_map.oa_type, &r->schema.inline_type);
         if (rc != CDD_C_SUCCESS) {
-          return (cdd_c_error_t)((int)rc | (int)c_mapping_free(&type_map));
+          rc_clean = CDD_C_FIRST_ERR(rc_clean, c_mapping_free(&type_map));
+          goto cleanup;
         }
       }
       {
@@ -370,31 +386,37 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
         rc = apply_format_to_schema_ref(&r->schema, &type_map, NULL,
                                         &fmt_applied);
         if (rc != CDD_C_SUCCESS) {
-          return (cdd_c_error_t)((int)rc | (int)c_mapping_free(&type_map));
+          rc_clean = CDD_C_FIRST_ERR(rc_clean, c_mapping_free(&type_map));
+          goto cleanup;
         }
       }
 
-      rc_fn = (cdd_c_error_t)((int)rc_fn | (int)c_mapping_free(&type_map));
+      rc_fn = CDD_C_FIRST_ERR(rc_fn, c_mapping_free(&type_map));
       continue; /* Done with this arg */
     }
 
     if (is_body) {
       /* Request Body Population */
+      rc_fn = CDD_C_FIRST_ERR(
+          rc_fn, openapi_schema_ref_content_free(&out_op->req_body));
       rc = c_cdd_strdup("application/json", &out_op->req_body.content_type);
       if (rc != CDD_C_SUCCESS) {
-        return (cdd_c_error_t)((int)rc | (int)c_mapping_free(&type_map));
+        rc_clean = CDD_C_FIRST_ERR(rc_clean, c_mapping_free(&type_map));
+        goto cleanup;
       }
       out_op->req_body.is_array = (type_map.kind == OA_TYPE_ARRAY);
       /* Use ref_name if object, or type if primitive */
       if (type_map.ref_name) {
         rc = c_cdd_strdup(type_map.ref_name, &out_op->req_body.ref_name);
         if (rc != CDD_C_SUCCESS) {
-          return (cdd_c_error_t)((int)rc | (int)c_mapping_free(&type_map));
+          rc_clean = CDD_C_FIRST_ERR(rc_clean, c_mapping_free(&type_map));
+          goto cleanup;
         }
       } else {
         rc = c_cdd_strdup(type_map.oa_type, &out_op->req_body.inline_type);
         if (rc != CDD_C_SUCCESS) {
-          return (cdd_c_error_t)((int)rc | (int)c_mapping_free(&type_map));
+          rc_clean = CDD_C_FIRST_ERR(rc_clean, c_mapping_free(&type_map));
+          goto cleanup;
         }
       }
       out_op->req_body_required = 1;
@@ -404,15 +426,12 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
         rc = apply_format_to_schema_ref(&out_op->req_body, &type_map, NULL,
                                         &fmt_applied);
         if (rc != CDD_C_SUCCESS) {
-          C_CDD_FREE(out_op->req_body.content_type);
-          out_op->req_body.content_type = NULL;
-          C_CDD_FREE(out_op->req_body.inline_type);
-          out_op->req_body.inline_type = NULL;
-          return (cdd_c_error_t)((int)rc | (int)c_mapping_free(&type_map));
+          rc_clean = CDD_C_FIRST_ERR(rc_clean, c_mapping_free(&type_map));
+          goto cleanup;
         }
       }
 
-      rc_fn = (cdd_c_error_t)((int)rc_fn | (int)c_mapping_free(&type_map));
+      rc_fn = CDD_C_FIRST_ERR(rc_fn, c_mapping_free(&type_map));
       continue;
     }
 
@@ -420,7 +439,8 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
 
     rc = c_cdd_strdup(arg->name, &curr_param.name);
     if (rc != CDD_C_SUCCESS) {
-      return (cdd_c_error_t)((int)rc | (int)c_mapping_free(&type_map));
+      rc_clean = CDD_C_FIRST_ERR(rc_clean, c_mapping_free(&type_map));
+      goto cleanup;
     }
     curr_param.required = is_path; /* Path params always required */
     if (dp && dp->required)
@@ -428,8 +448,9 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
     if (dp && dp->description) {
       rc = c_cdd_strdup(dp->description, &curr_param.description);
       if (rc != CDD_C_SUCCESS) {
-        return cdd_c_keep_err(rc, cdd_c_keep_err(param_fields_free(&curr_param),
-                                                 c_mapping_free(&type_map)));
+        rc_clean = CDD_C_FIRST_ERR(rc_clean, param_fields_free(&curr_param));
+        rc_clean = CDD_C_FIRST_ERR(rc_clean, c_mapping_free(&type_map));
+        goto cleanup;
       }
     }
 
@@ -444,13 +465,13 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
     if (curr_param.in == OA_PARAM_IN_HEADER) {
       rc = is_reserved_header_name(curr_param.name, &_is_reserved);
       if (rc != CDD_C_SUCCESS) {
-        return cdd_c_keep_err(rc, cdd_c_keep_err(param_fields_free(&curr_param),
-                                                 c_mapping_free(&type_map)));
+        rc_clean = CDD_C_FIRST_ERR(rc_clean, param_fields_free(&curr_param));
+        rc_clean = CDD_C_FIRST_ERR(rc_clean, c_mapping_free(&type_map));
+        goto cleanup;
       }
       if (_is_reserved) {
-        rc_fn =
-            (cdd_c_error_t)((int)rc_fn | (int)param_fields_free(&curr_param));
-        rc_fn = (cdd_c_error_t)((int)rc_fn | (int)c_mapping_free(&type_map));
+        rc_fn = CDD_C_FIRST_ERR(rc_fn, param_fields_free(&curr_param));
+        rc_fn = CDD_C_FIRST_ERR(rc_fn, c_mapping_free(&type_map));
         continue;
       }
     }
@@ -460,13 +481,15 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
       rc = c_cdd_strdup("application/x-www-form-urlencoded",
                         &curr_param.content_type);
       if (rc != CDD_C_SUCCESS) {
-        return cdd_c_keep_err(rc, cdd_c_keep_err(param_fields_free(&curr_param),
-                                                 c_mapping_free(&type_map)));
+        rc_clean = CDD_C_FIRST_ERR(rc_clean, param_fields_free(&curr_param));
+        rc_clean = CDD_C_FIRST_ERR(rc_clean, c_mapping_free(&type_map));
+        goto cleanup;
       }
       rc = set_querystring_schema_from_type_map(&curr_param, &type_map);
       if (rc != CDD_C_SUCCESS) {
-        return cdd_c_keep_err(rc, cdd_c_keep_err(param_fields_free(&curr_param),
-                                                 c_mapping_free(&type_map)));
+        rc_clean = CDD_C_FIRST_ERR(rc_clean, param_fields_free(&curr_param));
+        rc_clean = CDD_C_FIRST_ERR(rc_clean, c_mapping_free(&type_map));
+        goto cleanup;
       }
     } else if (type_map.kind == OA_TYPE_ARRAY) {
       curr_param.is_array = 1;
@@ -475,23 +498,24 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
       if (type_map.oa_type) {
         rc = c_cdd_strdup(type_map.oa_type, &curr_param.items_type);
         if (rc != CDD_C_SUCCESS) {
-          return cdd_c_keep_err(rc,
-                                cdd_c_keep_err(param_fields_free(&curr_param),
-                                               c_mapping_free(&type_map)));
+          rc_clean = CDD_C_FIRST_ERR(rc_clean, param_fields_free(&curr_param));
+          rc_clean = CDD_C_FIRST_ERR(rc_clean, c_mapping_free(&type_map));
+          goto cleanup;
         }
       } else {
         rc = c_cdd_strdup(type_map.ref_name, &curr_param.items_type);
         if (rc != CDD_C_SUCCESS) {
-          return cdd_c_keep_err(rc,
-                                cdd_c_keep_err(param_fields_free(&curr_param),
-                                               c_mapping_free(&type_map)));
+          rc_clean = CDD_C_FIRST_ERR(rc_clean, param_fields_free(&curr_param));
+          rc_clean = CDD_C_FIRST_ERR(rc_clean, c_mapping_free(&type_map));
+          goto cleanup;
         }
       }
 
       rc = c_cdd_strdup("array", &curr_param.type);
       if (rc != CDD_C_SUCCESS) {
-        return cdd_c_keep_err(rc, cdd_c_keep_err(param_fields_free(&curr_param),
-                                                 c_mapping_free(&type_map)));
+        rc_clean = CDD_C_FIRST_ERR(rc_clean, param_fields_free(&curr_param));
+        rc_clean = CDD_C_FIRST_ERR(rc_clean, c_mapping_free(&type_map));
+        goto cleanup;
       }
     } else {
       /* Primitive / Object (if scalar param is allowed object??) usually string
@@ -501,8 +525,9 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
       rc = c_cdd_strdup(type_map.oa_type ? type_map.oa_type : "string",
                         &curr_param.type);
       if (rc != CDD_C_SUCCESS) {
-        return cdd_c_keep_err(rc, cdd_c_keep_err(param_fields_free(&curr_param),
-                                                 c_mapping_free(&type_map)));
+        rc_clean = CDD_C_FIRST_ERR(rc_clean, param_fields_free(&curr_param));
+        rc_clean = CDD_C_FIRST_ERR(rc_clean, c_mapping_free(&type_map));
+        goto cleanup;
       }
     }
 
@@ -512,8 +537,9 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
       rc = apply_format_to_schema_ref(&curr_param.schema, &type_map,
                                       fmt_override, &fmt_applied);
       if (rc != CDD_C_SUCCESS) {
-        return cdd_c_keep_err(rc, cdd_c_keep_err(param_fields_free(&curr_param),
-                                                 c_mapping_free(&type_map)));
+        rc_clean = CDD_C_FIRST_ERR(rc_clean, param_fields_free(&curr_param));
+        rc_clean = CDD_C_FIRST_ERR(rc_clean, c_mapping_free(&type_map));
+        goto cleanup;
       }
       if (fmt_applied) {
         if (dp && dp->item_schema)
@@ -525,13 +551,13 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
 
     if (dp) {
       if (dp->content_type) {
-        if (curr_param.content_type)
-          C_CDD_FREE(curr_param.content_type);
+        C_CDD_FREE(curr_param.content_type);
+        curr_param.content_type = NULL;
         rc = c_cdd_strdup(dp->content_type, &curr_param.content_type);
         if (rc != CDD_C_SUCCESS) {
-          return cdd_c_keep_err(rc,
-                                cdd_c_keep_err(param_fields_free(&curr_param),
-                                               c_mapping_free(&type_map)));
+          rc_clean = CDD_C_FIRST_ERR(rc_clean, param_fields_free(&curr_param));
+          rc_clean = CDD_C_FIRST_ERR(rc_clean, c_mapping_free(&type_map));
+          goto cleanup;
         }
       }
       if (!curr_param.content_type) {
@@ -539,9 +565,10 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
           enum OpenAPI_Style style = OA_STYLE_UNKNOWN;
           rc = doc_style_to_openapi(dp->style, &style);
           if (rc != CDD_C_SUCCESS) {
-            return cdd_c_keep_err(rc,
-                                  cdd_c_keep_err(param_fields_free(&curr_param),
-                                                 c_mapping_free(&type_map)));
+            rc_clean =
+                CDD_C_FIRST_ERR(rc_clean, param_fields_free(&curr_param));
+            rc_clean = CDD_C_FIRST_ERR(rc_clean, c_mapping_free(&type_map));
+            goto cleanup;
           }
           if (style != OA_STYLE_UNKNOWN)
             curr_param.style = style;
@@ -566,9 +593,9 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
       if (dp->collection_format) {
         rc = c_cdd_strdup(dp->collection_format, &curr_param.collection_format);
         if (rc != CDD_C_SUCCESS) {
-          return cdd_c_keep_err(rc,
-                                cdd_c_keep_err(param_fields_free(&curr_param),
-                                               c_mapping_free(&type_map)));
+          rc_clean = CDD_C_FIRST_ERR(rc_clean, param_fields_free(&curr_param));
+          rc_clean = CDD_C_FIRST_ERR(rc_clean, c_mapping_free(&type_map));
+          goto cleanup;
         }
       }
     }
@@ -583,8 +610,9 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
     if (dp && dp->example) {
       rc = parse_example_any(dp->example, &curr_param.example);
       if (rc != CDD_C_SUCCESS) {
-        return cdd_c_keep_err(rc, cdd_c_keep_err(param_fields_free(&curr_param),
-                                                 c_mapping_free(&type_map)));
+        rc_clean = CDD_C_FIRST_ERR(rc_clean, param_fields_free(&curr_param));
+        rc_clean = CDD_C_FIRST_ERR(rc_clean, c_mapping_free(&type_map));
+        goto cleanup;
       }
       curr_param.example_set = 1;
       if (curr_param.content_type) {
@@ -596,10 +624,11 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
 
     rc = add_param_to_op(out_op, &curr_param);
     if (rc != CDD_C_SUCCESS) {
-      return cdd_c_keep_err(rc, cdd_c_keep_err(param_fields_free(&curr_param),
-                                               c_mapping_free(&type_map)));
+      rc_clean = CDD_C_FIRST_ERR(rc_clean, param_fields_free(&curr_param));
+      rc_clean = CDD_C_FIRST_ERR(rc_clean, c_mapping_free(&type_map));
+      goto cleanup;
     }
-    rc_fn = (cdd_c_error_t)((int)rc_fn | (int)c_mapping_free(&type_map));
+    rc_fn = CDD_C_FIRST_ERR(rc_fn, c_mapping_free(&type_map));
   }
 
   if (doc) {
@@ -610,26 +639,26 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
         const char *rb_content_type =
             rb->content_type ? rb->content_type : "application/json";
         if (rb_idx == 0) {
-          if (out_op->req_body.content_type)
-            C_CDD_FREE(out_op->req_body.content_type);
+          C_CDD_FREE(out_op->req_body.content_type);
+          out_op->req_body.content_type = NULL;
           rc = c_cdd_strdup(rb_content_type, &out_op->req_body.content_type);
           if (rc != CDD_C_SUCCESS)
-            return rc;
+            goto cleanup;
         }
         rc = add_request_body_media_type(out_op, rb_content_type,
                                          rb->item_schema);
         if (rc != CDD_C_SUCCESS)
-          return rc;
+          goto cleanup;
         if (rb->example) {
           struct OpenAPI_MediaType *mt = NULL;
           rc = find_media_type_op(out_op->req_body_media_types,
                                   out_op->n_req_body_media_types,
                                   rb_content_type, &mt);
           if (rc != CDD_C_SUCCESS)
-            return rc;
+            goto cleanup;
           rc = apply_example_to_media_type(mt, rb->example);
           if (rc != CDD_C_SUCCESS)
-            return rc;
+            goto cleanup;
         }
 
         if (doc->n_encodings > 0) {
@@ -639,7 +668,7 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
                                   out_op->n_req_body_media_types,
                                   rb_content_type, &mt);
           if (rc != CDD_C_SUCCESS)
-            return rc;
+            goto cleanup;
           for (enc_i = 0; enc_i < doc->n_encodings; ++enc_i) {
             const struct DocEncoding *d_enc = &doc->encodings[enc_i];
             struct OpenAPI_Encoding enc;
@@ -648,18 +677,22 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
             if (d_enc->name) {
               rc = c_cdd_strdup(d_enc->name, &enc.name);
               if (rc != CDD_C_SUCCESS)
-                return rc;
+                goto cleanup;
             }
             if (d_enc->content_type) {
               rc = c_cdd_strdup(d_enc->content_type, &enc.content_type);
               if (rc != CDD_C_SUCCESS) {
-                return cdd_c_keep_err(rc, encoding_fields_free(&enc));
+                rc_clean =
+                    CDD_C_FIRST_ERR(rc_clean, encoding_fields_free(&enc));
+                goto cleanup;
               }
             }
             if (d_enc->style) {
               rc = doc_style_to_openapi(d_enc->style, &enc.style);
               if (rc != CDD_C_SUCCESS) {
-                return cdd_c_keep_err(rc, encoding_fields_free(&enc));
+                rc_clean =
+                    CDD_C_FIRST_ERR(rc_clean, encoding_fields_free(&enc));
+                goto cleanup;
               }
             }
 
@@ -673,8 +706,10 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
                   mt->prefix_encoding, (mt->n_prefix_encoding + 1) *
                                            sizeof(struct OpenAPI_Encoding));
               if (!new_encs) {
-                return cdd_c_keep_err(CDD_C_ERROR_MEMORY,
-                                      encoding_fields_free(&enc));
+                rc = CDD_C_ERROR_MEMORY;
+                rc_clean =
+                    CDD_C_FIRST_ERR(rc_clean, encoding_fields_free(&enc));
+                goto cleanup;
               }
               mt->prefix_encoding = new_encs;
               mt->prefix_encoding[mt->n_prefix_encoding++] = enc;
@@ -683,18 +718,24 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
                 mt->item_encoding =
                     C_CDD_CALLOC(1, sizeof(struct OpenAPI_Encoding));
                 if (!mt->item_encoding) {
-                  return cdd_c_keep_err(CDD_C_ERROR_MEMORY,
-                                        encoding_fields_free(&enc));
+                  rc = CDD_C_ERROR_MEMORY;
+                  rc_clean =
+                      CDD_C_FIRST_ERR(rc_clean, encoding_fields_free(&enc));
+                  goto cleanup;
                 }
               }
+              rc_fn = CDD_C_FIRST_ERR(rc_fn,
+                                      encoding_fields_free(mt->item_encoding));
               *mt->item_encoding = enc;
             } else {
               struct OpenAPI_Encoding *new_encs = C_CDD_REALLOC(
                   mt->encoding,
                   (mt->n_encoding + 1) * sizeof(struct OpenAPI_Encoding));
               if (!new_encs) {
-                return cdd_c_keep_err(CDD_C_ERROR_MEMORY,
-                                      encoding_fields_free(&enc));
+                rc = CDD_C_ERROR_MEMORY;
+                rc_clean =
+                    CDD_C_FIRST_ERR(rc_clean, encoding_fields_free(&enc));
+                goto cleanup;
               }
               mt->encoding = new_encs;
               mt->encoding[mt->n_encoding++] = enc;
@@ -704,11 +745,13 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
       }
     }
     if (doc->request_body_description) {
+      C_CDD_FREE(out_op->req_body_description);
+      out_op->req_body_description = NULL;
       rc = c_cdd_strdup(doc->request_body_description,
                         &out_op->req_body_description);
       if (rc != CDD_C_SUCCESS) {
         C_CDD_LOG_DEBUG("ENOMEM: OOM\n");
-        return rc;
+        goto cleanup;
       }
     }
     if (doc->request_body_required_set) {
@@ -716,12 +759,12 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
       out_op->req_body_required = doc->request_body_required ? 1 : 0;
     }
     if (doc->request_body_content_type && doc->n_request_bodies == 0) {
-      if (out_op->req_body.content_type)
-        C_CDD_FREE(out_op->req_body.content_type);
+      C_CDD_FREE(out_op->req_body.content_type);
+      out_op->req_body.content_type = NULL;
       rc = c_cdd_strdup(doc->request_body_content_type,
                         &out_op->req_body.content_type);
       if (rc != CDD_C_SUCCESS)
-        return rc;
+        goto cleanup;
     }
   }
 
@@ -742,27 +785,27 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
             rc = c_cdd_strdup(doc->returns[i].summary,
                               &out_op->responses[k].summary);
             if (rc != CDD_C_SUCCESS)
-              return rc;
+              goto cleanup;
           }
           if (doc->returns[i].description) {
-            if (out_op->responses[k].description)
-              C_CDD_FREE(out_op->responses[k].description);
+            C_CDD_FREE(out_op->responses[k].description);
+            out_op->responses[k].description = NULL;
             rc = c_cdd_strdup(doc->returns[i].description,
                               &out_op->responses[k].description);
             if (rc != CDD_C_SUCCESS)
-              return rc;
+              goto cleanup;
           }
           if (doc->returns[i].content_type) {
             rc = add_response_media_type(&out_op->responses[k],
                                          doc->returns[i].content_type,
                                          doc->returns[i].item_schema);
             if (rc != CDD_C_SUCCESS)
-              return rc;
+              goto cleanup;
             if (!out_op->responses[k].content_type) {
               rc = c_cdd_strdup(doc->returns[i].content_type,
                                 &out_op->responses[k].content_type);
               if (rc != CDD_C_SUCCESS)
-                return rc;
+                goto cleanup;
             }
           }
           if (doc->returns[i].example) {
@@ -770,7 +813,7 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
                                            doc->returns[i].example,
                                            doc->returns[i].content_type);
             if (rc != CDD_C_SUCCESS)
-              return rc;
+              goto cleanup;
           }
           break;
         }
@@ -784,44 +827,45 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
         struct OpenAPI_Response *r;
         if (!new_resps) {
           C_CDD_LOG_DEBUG("ENOMEM: OOM\n");
-          return CDD_C_ERROR_MEMORY;
+          rc = CDD_C_ERROR_MEMORY;
+          goto cleanup;
         }
         out_op->responses = new_resps;
         r = &out_op->responses[out_op->n_responses++];
         memset(r, 0, sizeof(*r));
         rc = c_cdd_strdup(doc->returns[i].code, &r->code);
         if (rc != CDD_C_SUCCESS)
-          return rc;
+          goto cleanup;
         if (doc->returns[i].summary) {
           rc = c_cdd_strdup(doc->returns[i].summary, &r->summary);
           if (rc != CDD_C_SUCCESS) {
             C_CDD_LOG_DEBUG("ENOMEM: OOM\n");
-            return rc;
+            goto cleanup;
           }
         }
         if (doc->returns[i].description) {
           rc = c_cdd_strdup(doc->returns[i].description, &r->description);
           if (rc != CDD_C_SUCCESS) {
             C_CDD_LOG_DEBUG("ENOMEM: OOM\n");
-            return rc;
+            goto cleanup;
           }
         }
         if (doc->returns[i].content_type) {
           rc = add_response_media_type(r, doc->returns[i].content_type,
                                        doc->returns[i].item_schema);
           if (rc != CDD_C_SUCCESS)
-            return rc;
+            goto cleanup;
           rc = c_cdd_strdup(doc->returns[i].content_type, &r->content_type);
           if (rc != CDD_C_SUCCESS) {
             C_CDD_LOG_DEBUG("ENOMEM: OOM\n");
-            return rc;
+            goto cleanup;
           }
         }
         if (doc->returns[i].example) {
           rc = apply_example_to_response(r, doc->returns[i].example,
                                          doc->returns[i].content_type);
           if (rc != CDD_C_SUCCESS)
-            return rc;
+            goto cleanup;
         }
         /* Schema for error is usually generic Error struct, logic outside scope
          * here, leaves NULL */
@@ -835,14 +879,15 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
       rc = ensure_response_for_code(out_op, doc->response_headers[i].code,
                                     &resp);
       if (rc != CDD_C_SUCCESS)
-        return rc;
+        goto cleanup;
       if (!resp) {
         C_CDD_LOG_DEBUG("ENOMEM: OOM\n");
-        return CDD_C_ERROR_MEMORY;
+        rc = CDD_C_ERROR_MEMORY;
+        goto cleanup;
       }
       rc = add_header_to_response(resp, &doc->response_headers[i]);
       if (rc != CDD_C_SUCCESS)
-        return rc;
+        goto cleanup;
     }
   }
 
@@ -851,14 +896,15 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
       struct OpenAPI_Response *resp = NULL;
       rc = ensure_response_for_code(out_op, doc->links[i].code, &resp);
       if (rc != CDD_C_SUCCESS)
-        return rc;
+        goto cleanup;
       if (!resp) {
         C_CDD_LOG_DEBUG("ENOMEM: OOM\n");
-        return CDD_C_ERROR_MEMORY;
+        rc = CDD_C_ERROR_MEMORY;
+        goto cleanup;
       }
       rc = add_link_to_response(resp, &doc->links[i]);
       if (rc != CDD_C_SUCCESS)
-        return rc;
+        goto cleanup;
     }
   }
 
@@ -869,7 +915,8 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
     struct OpenAPI_Response *r;
     if (!new_resps) {
       C_CDD_LOG_DEBUG("ENOMEM: OOM\n");
-      return CDD_C_ERROR_MEMORY;
+      rc = CDD_C_ERROR_MEMORY;
+      goto cleanup;
     }
     out_op->responses = new_resps;
     r = &out_op->responses[out_op->n_responses++];
@@ -877,12 +924,12 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
     rc = c_cdd_strdup("200", &r->code);
     if (rc != CDD_C_SUCCESS) {
       C_CDD_LOG_DEBUG("ENOMEM: OOM\n");
-      return rc;
+      goto cleanup;
     }
     rc = c_cdd_strdup("Success", &r->description);
     if (rc != CDD_C_SUCCESS) {
       C_CDD_LOG_DEBUG("ENOMEM: OOM\n");
-      return rc;
+      goto cleanup;
     }
   }
 
@@ -892,7 +939,7 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
     char *dup_name = NULL;
     rc = c_cdd_strdup(ctx->func_name, &dup_name);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
     {
       char *token;
       char *ctx_ptr = NULL;
@@ -915,7 +962,7 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
             C_CDD_FREE(out_op->tags);
             out_op->tags = NULL;
             C_CDD_FREE(dup_name);
-            return rc;
+            goto cleanup;
           }
           out_op->tags[0][0] =
               (char)toupper((unsigned char)out_op->tags[0][0]); /* Capitalize */
@@ -927,4 +974,10 @@ cdd_c_error_t c2openapi_build_operation(const struct OpBuilderContext *ctx,
   }
 
   return rc_fn;
+
+cleanup: {
+  return cdd_c_keep_err(
+      rc, cdd_c_keep_err(
+              rc_clean, cdd_c_keep_err(openapi_operation_free(out_op), rc_fn)));
+}
 }

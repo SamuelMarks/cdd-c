@@ -1,5 +1,3 @@
-#include "cdd_test_helpers_export.h"
-CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
 /**
  * @file test_codegen_build.h
  * @brief Unit tests for CMakeLists generator logic.
@@ -15,6 +13,7 @@ extern "C" {
 
 /* clang-format off */
 #include "c_cdd_export.h"
+#include "cdd_test_helpers_export.h"
 #include <greatest.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,6 +22,8 @@ extern "C" {
 #include "functions/emit/build.h"
 #include "functions/emit/build_system.h"
 /* clang-format on */
+
+CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
 
 /* Moved extern declarations for C89 compliance */
 /** @brief Test definition g_fail_io_after. */

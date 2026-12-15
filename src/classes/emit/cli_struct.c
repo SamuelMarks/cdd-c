@@ -461,14 +461,12 @@ cdd_c_error_t cdd_cli_expand_response_files(int argc, char **argv,
     if (i > 0 && arg[0] == '@' && arg[1] != '\0') {
       rc = cli_expand_rsp_file(arg + 1, 1, &new_argc, &cap, &new_argv);
       if (rc != CDD_C_SUCCESS) {
-        return (cdd_c_error_t)((int)rc |
-                               (int)cdd_cli_free_argv(new_argc, new_argv));
+        return cdd_c_keep_err(rc, cdd_cli_free_argv(new_argc, new_argv));
       }
     } else {
       rc = cli_argv_push(&new_argc, &cap, &new_argv, arg);
       if (rc != CDD_C_SUCCESS) {
-        return (cdd_c_error_t)((int)rc |
-                               (int)cdd_cli_free_argv(new_argc, new_argv));
+        return cdd_c_keep_err(rc, cdd_cli_free_argv(new_argc, new_argv));
       }
     }
   }

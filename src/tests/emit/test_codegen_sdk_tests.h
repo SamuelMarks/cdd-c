@@ -1,5 +1,3 @@
-#include "cdd_test_helpers_export.h"
-CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
 /**
  * @file test_codegen_sdk_tests.h
  * @brief Unit tests for SDK Test Generator.
@@ -14,6 +12,7 @@ extern "C" {
 
 /* clang-format off */
 #include "c_cdd_export.h"
+#include "cdd_test_helpers_export.h"
 #include <greatest.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,6 +22,8 @@ extern "C" {
 #include "c_cdd/memory.h"
 #include "tests/emit/sdk_tests.h"
 /* clang-format on */
+
+CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
 
 /**
  * @brief Unit test test_gen_sdk_test_basic.

@@ -48,12 +48,10 @@ static cdd_c_error_t cst_consumed_child_free(cdd_cst_tree_t *tree,
   } else if (ch->val.node) {
     size_t k;
     for (k = 0; k < ch->val.node->num_children; k++) {
-      rc_free =
-          (cdd_c_error_t)((int)rc_free | (int)cst_consumed_child_free(
-                                             tree, &ch->val.node->children[k]));
+      rc_free = CDD_C_FIRST_ERR(
+          rc_free, cst_consumed_child_free(tree, &ch->val.node->children[k]));
     }
-    rc_free =
-        (cdd_c_error_t)((int)rc_free | (int)cst_node_only_free(ch->val.node));
+    rc_free = CDD_C_FIRST_ERR(rc_free, cst_node_only_free(ch->val.node));
   }
   return rc_free;
 }
@@ -166,15 +164,21 @@ cdd_c_error_t cdd_cst_splice_children(cdd_cst_tree_t *tree,
   }
 
   for (i = start_idx; i < start_idx + consume_count; i++) {
-    rc_free = (cdd_c_error_t)((int)rc_free | (int)cst_consumed_child_free(
-                                                 tree, &node->children[i]));
+    rc_free = CDD_C_FIRST_ERR(
+        rc_free, cst_consumed_child_free(tree, &node->children[i]));
   }
-  rc_free = (cdd_c_error_t)((int)rc_free | (int)cst_node_only_free(node));
+  rc_free = CDD_C_FIRST_ERR(rc_free, cst_node_only_free(node));
   *node_ptr = new_node;
   return rc_free;
 
 fail: {
-  cdd_c_error_t rc_f = cst_node_only_free(new_node);
+  cdd_c_error_t rc_f;
+  for (i = 0; i < node->num_children; i++) {
+    if (node->children[i].kind == CDD_CST_CHILD_NODE) {
+      node->children[i].val.node->parent = node;
+    }
+  }
+  rc_f = cst_node_only_free(new_node);
   return cdd_c_keep_err(rc, rc_f);
 }
 }

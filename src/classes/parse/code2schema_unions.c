@@ -263,6 +263,7 @@ cdd_c_error_t apply_union_to_struct_fields_ex_mut(
     if (rc_top != CDD_C_SUCCESS)
       return rc_top;
     if (prop && *prop) {
+      C_CDD_FREE(dest->union_discriminator);
       dest->union_discriminator = NULL;
       rc_top = c_cdd_strdup(prop, &dest->union_discriminator);
       if (rc_top != CDD_C_SUCCESS)

@@ -13,16 +13,16 @@
 #ifndef C_CDD_CONTEXT_H
 #define C_CDD_CONTEXT_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
-
 /* clang-format off */
 #include "c_cdd_export.h"
 #include "cdd_c_error.h"
 #include <stddef.h>
 #include <stdio.h>
 /* clang-format on */
+
+#ifdef __cplusplus
+extern "C" {
+#endif /* __cplusplus */
 
 /**
  * @brief Virtual function table for memory allocation operations.

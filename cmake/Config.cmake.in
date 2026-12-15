@@ -3,3 +3,13 @@
 include(CMakeFindDependencyMacro)
 @_C_CDD_PACKAGE_FIND_DEPS@
 include("${CMAKE_CURRENT_LIST_DIR}/c_cddTargets.cmake")
+
+if(TARGET c_cdd AND NOT TARGET c_cdd::c_cdd)
+    add_library(c_cdd::c_cdd ALIAS c_cdd)
+endif()
+if(TARGET c_cdd_transform AND NOT TARGET c_cdd::c_cdd_transform)
+    add_library(c_cdd::c_cdd_transform ALIAS c_cdd_transform)
+endif()
+if(TARGET c_cdd_compiler_flags AND NOT TARGET c_cdd::compiler_flags)
+    add_library(c_cdd::compiler_flags ALIAS c_cdd_compiler_flags)
+endif()

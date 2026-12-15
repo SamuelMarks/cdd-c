@@ -319,7 +319,14 @@ static cdd_c_error_t deepcopy_single_field(const void *src, void *dest,
       const void *src_child =
           (const void *)((const unsigned char *)src + f->offset);
       void *dst_child = (void *)((unsigned char *)dest + f->offset);
-      return deepcopy_struct_in_place(src_child, dst_child, child_ti);
+      rc = deepcopy_struct_in_place(src_child, dst_child, child_ti);
+      if (rc != CDD_C_SUCCESS) {
+        return zero_and_return_err(
+            dst_child, f->size,
+            cdd_c_keep_err(rc,
+                           cdd_reflect_struct_cleanup(dst_child, child_ti)));
+      }
+      return CDD_C_SUCCESS;
     }
     return CDD_C_SUCCESS;
   }
@@ -428,6 +435,32 @@ static cdd_c_error_t deepcopy_single_field(const void *src, void *dest,
 }
 
 /**
+ * @brief Clears un-copied heap pointer state or inline aggregate storage for
+ * field `fj` on `dest` so subsequent cleanup never frees shallow-copied `src`
+ * pointers.
+ *
+ * @param[in,out] dest Destination struct/union buffer.
+ * @param[in] fj Field descriptor to clear.
+ * @return CDD_C_SUCCESS.
+ */
+static cdd_c_error_t
+uncopied_field_heap_state_free(void *dest, const struct cdd_field_info *fj) {
+  if (fj->is_pointer) {
+    memset((unsigned char *)dest + fj->offset, 0, fj->size);
+    if (fj->kind == CDD_FIELD_KIND_ARRAY) {
+      *(size_t *)((void *)((unsigned char *)dest + fj->array_len_offset)) = 0;
+    }
+  } else if (fj->kind == CDD_FIELD_KIND_ARRAY && fj->fixed_array_len > 0 &&
+             (fj->elem_kind == CDD_FIELD_KIND_STRING ||
+              fj->elem_kind == CDD_FIELD_KIND_OBJECT)) {
+    memset((unsigned char *)dest + fj->offset, 0, fj->size);
+  } else if (fj->kind == CDD_FIELD_KIND_OBJECT) {
+    memset((unsigned char *)dest + fj->offset, 0, fj->size);
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
  * @brief Deep-copies `src` into an already allocated buffer `dest` of size
  * `ti->size`.
  *
@@ -446,35 +479,21 @@ static cdd_c_error_t deepcopy_struct_in_place(const void *src, void *dest,
                                                    ti->tag_offset));
     if (active_tag > 0 && (size_t)active_tag <= ti->n_fields) {
       const struct cdd_field_info *f = &ti->fields[(size_t)(active_tag - 1)];
-      if (f->is_pointer) {
-        *(void **)((void *)((unsigned char *)dest + f->offset)) = NULL;
-      }
-      return deepcopy_single_field(src, dest, f);
+      cdd_c_error_t rc_zero = uncopied_field_heap_state_free(dest, f);
+      return cdd_c_keep_err(deepcopy_single_field(src, dest, f), rc_zero);
     }
     return CDD_C_SUCCESS;
   }
   for (i = 0; i < ti->n_fields; ++i) {
     rc = deepcopy_single_field(src, dest, &ti->fields[i]);
     if (rc != CDD_C_SUCCESS) {
+      cdd_c_error_t z_rc = CDD_C_SUCCESS;
       /* Zero remaining un-copied heap pointers in `dest` before cleanup */
       for (j = i; j < ti->n_fields; ++j) {
-        const struct cdd_field_info *fj = &ti->fields[j];
-        if (fj->is_pointer) {
-          *(void **)((void *)((unsigned char *)dest + fj->offset)) = NULL;
-          if (fj->kind == CDD_FIELD_KIND_ARRAY) {
-            *(size_t *)((void *)((unsigned char *)dest +
-                                 fj->array_len_offset)) = 0;
-          }
-        } else if (fj->kind == CDD_FIELD_KIND_ARRAY &&
-                   fj->fixed_array_len > 0 &&
-                   (fj->elem_kind == CDD_FIELD_KIND_STRING ||
-                    fj->elem_kind == CDD_FIELD_KIND_OBJECT)) {
-          memset((unsigned char *)dest + fj->offset, 0, fj->size);
-        } else if (fj->kind == CDD_FIELD_KIND_OBJECT) {
-          memset((unsigned char *)dest + fj->offset, 0, fj->size);
-        }
+        z_rc = CDD_C_FIRST_ERR(
+            z_rc, uncopied_field_heap_state_free(dest, &ti->fields[j]));
       }
-      return rc;
+      return cdd_c_keep_err(rc, z_rc);
     }
   }
   return CDD_C_SUCCESS;

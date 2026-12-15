@@ -19,7 +19,6 @@ extern "C" {
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-/* clang-format on */
 
 #ifndef CDD_TEST_CLI_C2OPENAPI_HELPERS_DEFINED
 #define CDD_TEST_CLI_C2OPENAPI_HELPERS_DEFINED
@@ -874,6 +873,7 @@ TEST test_c2openapi_helpers_load_base_and_walker(void) {
 #include "parse/test_cli_c2openapi_helpers.h"
 #include "parse/test_cli_c2openapi_oom.h"
 #include "parse/test_cli_c2openapi_reach.h"
+/* clang-format on */
 
 /**
  * @brief Executes the cli_c2openapi_suite test suite.

@@ -150,8 +150,9 @@ cdd_c_error_t openapi_doc_registry_add(struct OpenAPI_DocRegistry *registry,
   {
     size_t len = 0;
     cdd_c_error_t rc = uri_base_len(base_src, &len);
-    if (len == 0)
-      return (cdd_c_error_t)(CDD_C_ERROR_INVALID_ARGUMENT + (int)rc);
+    if (len == 0) {
+      return cdd_c_keep_err(rc, CDD_C_ERROR_INVALID_ARGUMENT);
+    }
     rc = dup_substr(base_src, len, &base);
     if (rc != CDD_C_SUCCESS)
       return rc;

@@ -293,9 +293,8 @@ parse_security_requirements(const JSON_Array *arr,
 fail: {
   cdd_c_error_t f_rc = CDD_C_SUCCESS;
   for (i = 0; i < count; ++i) {
-    f_rc =
-        (cdd_c_error_t)((int)f_rc |
-                        (int)openapi_security_requirement_set_free(&(*out)[i]));
+    f_rc = CDD_C_FIRST_ERR(f_rc,
+                           openapi_security_requirement_set_free(&(*out)[i]));
   }
   C_CDD_FREE(*out);
   *out = NULL;

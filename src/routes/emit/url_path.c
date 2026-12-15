@@ -618,12 +618,16 @@ cdd_c_error_t codegen_url_write_builder(FILE *fp, const char *path_template,
           }
 
           if (strcmp(p->type, "string") == 0) {
-            CHECK_IO(fprintf(fp, "  {\n    char *enc = NULL; %s(%s, &enc);\n",
-                             encode_fn, name));
+            CHECK_IO(fprintf(
+                fp,
+                "  {\n    char *enc = NULL; %s(%s, &enc);\n"
+                "    if (!enc) { rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n",
+                encode_fn, name));
             CHECK_IO(fprintf(fp,
                              "    if (asprintf(&path_%s, \"%s%%s\", enc) == "
-                             "-1) { free(enc); return CDD_C_ERROR_MEMORY; }\n",
-                             name, prefix));
+                             "-1) { free(enc); path_%s = NULL; rc = "
+                             "CDD_C_ERROR_MEMORY; goto cleanup; }\n",
+                             name, prefix, name));
             CHECK_IO(fprintf(fp, "    free(enc);\n  }\n"));
           } else if (strcmp(p->type, "integer") == 0) {
             CHECK_IO(fprintf(fp, "  {\n    char num_buf[32];\n"));
@@ -633,8 +637,9 @@ cdd_c_error_t codegen_url_write_builder(FILE *fp, const char *path_template,
                              name));
             CHECK_IO(fprintf(fp,
                              "    if (asprintf(&path_%s, \"%s%%s\", num_buf) "
-                             "== -1) return CDD_C_ERROR_MEMORY;\n",
-                             name, prefix));
+                             "== -1) { path_%s = NULL; rc = "
+                             "CDD_C_ERROR_MEMORY; goto cleanup; }\n",
+                             name, prefix, name));
             CHECK_IO(fprintf(fp, "  }\n"));
           } else if (strcmp(p->type, "number") == 0) {
             CHECK_IO(fprintf(fp, "  {\n    char num_buf[64];\n"));
@@ -644,20 +649,23 @@ cdd_c_error_t codegen_url_write_builder(FILE *fp, const char *path_template,
                              name));
             CHECK_IO(fprintf(fp,
                              "    if (asprintf(&path_%s, \"%s%%s\", num_buf) "
-                             "== -1) return CDD_C_ERROR_MEMORY;\n",
-                             name, prefix));
+                             "== -1) { path_%s = NULL; rc = "
+                             "CDD_C_ERROR_MEMORY; goto cleanup; }\n",
+                             name, prefix, name));
             CHECK_IO(fprintf(fp, "  }\n"));
           } else if (strcmp(p->type, "boolean") == 0) {
-            CHECK_IO(fprintf(
-                fp,
-                "  if (asprintf(&path_%s, \"%s%%s\", %s ? "
-                "\"true\" : \"false\") == -1) return CDD_C_ERROR_MEMORY;\n",
-                name, prefix, name));
+            CHECK_IO(
+                fprintf(fp,
+                        "  if (asprintf(&path_%s, \"%s%%s\", %s ? "
+                        "\"true\" : \"false\") == -1) { path_%s = NULL; rc = "
+                        "CDD_C_ERROR_MEMORY; goto cleanup; }\n",
+                        name, prefix, name, name));
           } else {
             CHECK_IO(fprintf(fp,
                              "  if (asprintf(&path_%s, \"%s%%s\", %s) == -1) "
-                             "return CDD_C_ERROR_MEMORY;\n",
-                             name, prefix, name));
+                             "{ path_%s = NULL; rc = CDD_C_ERROR_MEMORY; goto "
+                             "cleanup; }\n",
+                             name, prefix, name, name));
           }
         }
       }
@@ -698,11 +706,15 @@ cdd_c_error_t codegen_url_write_builder(FILE *fp, const char *path_template,
       if (rc != CDD_C_SUCCESS)
         goto cleanup_segs;
       if (p) {
-        CHECK_IO(fprintf(fp, "    free(path_%s);\n", p->name));
+        CHECK_IO(fprintf(fp, "    free(path_%s);\n    path_%s = NULL;\n",
+                         p->name, p->name));
       }
     }
   }
-  CHECK_IO(fprintf(fp, "    return CDD_C_ERROR_MEMORY;\n  }\n"));
+  CHECK_IO(fprintf(fp,
+                   "    %s = NULL;\n    rc = CDD_C_ERROR_MEMORY;\n"
+                   "    goto cleanup;\n  }\n",
+                   out_var));
 
   for (i = 0; i < n_segs; ++i) {
     if (segs[i].is_var) {
@@ -711,7 +723,8 @@ cdd_c_error_t codegen_url_write_builder(FILE *fp, const char *path_template,
       if (rc != CDD_C_SUCCESS)
         goto cleanup_segs;
       if (p) {
-        CHECK_IO(fprintf(fp, "  free(path_%s);\n", p->name));
+        CHECK_IO(fprintf(fp, "  free(path_%s);\n  path_%s = NULL;\n", p->name,
+                         p->name));
       }
     }
   }

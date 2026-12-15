@@ -85,7 +85,7 @@ cdd_c_error_t write_query_json_param(FILE *fp,
       CHECK_IO(fprintf(
           fp, "    if (!q_val) { rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"));
       CHECK_IO(fprintf(fp, "    cdd_json_value_get_array(q_val, &q_arr);\n"));
-      CHECK_IO(fprintf(fp, "    if (!q_arr) { rc = "
+      CHECK_IO(fprintf(fp, "    if (!q_arr) { cdd_json_value_free(q_val); rc = "
                            "CDD_C_ERROR_INVALID_ARGUMENT; goto cleanup; }\n"));
       CHECK_IO(fprintf(fp, "    for (i = 0; i < %s_len; ++i) {\n", name));
       if (strcmp(item_type, "string") == 0) {
@@ -93,31 +93,36 @@ cdd_c_error_t write_query_json_param(FILE *fp,
         CHECK_IO(fprintf(
             fp,
             "        if (cdd_json_array_append_null(q_arr) != CDD_C_SUCCESS) "
-            "{ rc = ENOMEM; goto cleanup; }\n"));
+            "{ cdd_json_value_free(q_val); rc = CDD_C_ERROR_MEMORY; goto "
+            "cleanup; }\n"));
         CHECK_IO(fprintf(fp, "      } else {\n"));
         CHECK_IO(fprintf(fp,
                          "        if (cdd_json_array_append_string(q_arr, "
                          "%s[i]) != CDD_C_SUCCESS) "
-                         "{ rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n",
+                         "{ cdd_json_value_free(q_val); rc = "
+                         "CDD_C_ERROR_MEMORY; goto cleanup; }\n",
                          name));
         CHECK_IO(fprintf(fp, "      }\n"));
       } else if (strcmp(item_type, "integer") == 0) {
         CHECK_IO(fprintf(
             fp,
             "      if (cdd_json_array_append_number(q_arr, (double)%s[i]) != "
-            "CDD_C_SUCCESS) { rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n",
+            "CDD_C_SUCCESS) { cdd_json_value_free(q_val); rc = "
+            "CDD_C_ERROR_MEMORY; goto cleanup; }\n",
             name));
       } else if (strcmp(item_type, "number") == 0) {
-        CHECK_IO(fprintf(
-            fp,
-            "      if (cdd_json_array_append_number(q_arr, %s[i]) != "
-            "CDD_C_SUCCESS) { rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n",
-            name));
+        CHECK_IO(
+            fprintf(fp,
+                    "      if (cdd_json_array_append_number(q_arr, %s[i]) != "
+                    "CDD_C_SUCCESS) { cdd_json_value_free(q_val); rc = "
+                    "CDD_C_ERROR_MEMORY; goto cleanup; }\n",
+                    name));
       } else {
         CHECK_IO(fprintf(
             fp,
             "      if (cdd_json_array_append_boolean(q_arr, %s[i] ? 1 : 0) != "
-            "CDD_C_SUCCESS) { rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n",
+            "CDD_C_SUCCESS) { cdd_json_value_free(q_val); rc = "
+            "CDD_C_ERROR_MEMORY; goto cleanup; }\n",
             name));
       }
       CHECK_IO(fprintf(fp, "    }\n"));
@@ -152,29 +157,34 @@ cdd_c_error_t write_query_json_param(FILE *fp,
     CHECK_IO(fprintf(
         fp, "    if (!q_val) { rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"));
     CHECK_IO(fprintf(fp, "    cdd_json_value_get_array(q_val, &q_arr);\n"));
-    CHECK_IO(fprintf(fp, "    if (!q_arr) { rc = CDD_C_ERROR_INVALID_ARGUMENT; "
-                         "goto cleanup; }\n"));
+    CHECK_IO(fprintf(fp, "    if (!q_arr) { cdd_json_value_free(q_val); rc = "
+                         "CDD_C_ERROR_INVALID_ARGUMENT; goto cleanup; }\n"));
     CHECK_IO(fprintf(fp, "    for (i = 0; i < %s_len; ++i) {\n", name));
     CHECK_IO(fprintf(fp, "      char *item_json = NULL;\n"));
     CHECK_IO(fprintf(fp, "      JSON_Value *item_val = NULL;\n"));
     CHECK_IO(fprintf(fp, "      if (!%s[i]) {\n", name));
     CHECK_IO(fprintf(
-        fp, "        if (cdd_json_array_append_null(q_arr) != CDD_C_SUCCESS) "
-            "{ rc = ENOMEM; goto cleanup; }\n"));
+        fp,
+        "        if (cdd_json_array_append_null(q_arr) != CDD_C_SUCCESS) "
+        "{ cdd_json_value_free(q_val); rc = CDD_C_ERROR_MEMORY; goto cleanup; "
+        "}\n"));
     CHECK_IO(fprintf(fp, "        continue;\n"));
     CHECK_IO(fprintf(fp, "      }\n"));
     CHECK_IO(fprintf(fp, "      rc = %s_to_json(%s[i], &item_json);\n",
                      item_type, name));
-    CHECK_IO(fprintf(fp, "      if (rc != CDD_C_SUCCESS) goto cleanup;\n"));
+    CHECK_IO(fprintf(fp, "      if (rc != CDD_C_SUCCESS) { free(item_json); "
+                         "cdd_json_value_free(q_val); goto cleanup; }\n"));
     CHECK_IO(
         fprintf(fp, "      cdd_json_parse_string(item_json, &item_val);\n"));
     CHECK_IO(fprintf(fp, "      free(item_json);\n"));
-    CHECK_IO(fprintf(fp, "      if (!item_val) { rc = "
-                         "CDD_C_ERROR_INVALID_ARGUMENT; goto cleanup; }\n"));
+    CHECK_IO(fprintf(fp,
+                     "      if (!item_val) { cdd_json_value_free(q_val); rc = "
+                     "CDD_C_ERROR_INVALID_ARGUMENT; goto cleanup; }\n"));
     CHECK_IO(
         fprintf(fp, "      if (cdd_json_array_append_value(q_arr, item_val) != "
-                    "CDD_C_SUCCESS) { cdd_json_value_free(item_val); rc = "
-                    "CDD_C_ERROR_MEMORY; goto cleanup; }\n"));
+                    "CDD_C_SUCCESS) { cdd_json_value_free(item_val); "
+                    "cdd_json_value_free(q_val); rc = CDD_C_ERROR_MEMORY; goto "
+                    "cleanup; }\n"));
     CHECK_IO(fprintf(fp, "    }\n"));
     CHECK_IO(
         fprintf(fp, "    cdd_json_serialize_to_string(q_val, &q_json);\n"));
@@ -223,8 +233,8 @@ cdd_c_error_t write_query_json_param(FILE *fp,
     CHECK_IO(fprintf(
         fp, "    if (!q_val) { rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"));
     CHECK_IO(fprintf(fp, "    cdd_json_value_get_object(q_val, &q_obj);\n"));
-    CHECK_IO(fprintf(fp, "    if (!q_obj) { rc = CDD_C_ERROR_INVALID_ARGUMENT; "
-                         "goto cleanup; }\n"));
+    CHECK_IO(fprintf(fp, "    if (!q_obj) { cdd_json_value_free(q_val); rc = "
+                         "CDD_C_ERROR_INVALID_ARGUMENT; goto cleanup; }\n"));
     CHECK_IO(fprintf(fp, "    for (i = 0; i < %s_len; ++i) {\n", name));
     CHECK_IO(
         fprintf(fp, "      const struct OpenAPI_KV *kv = &%s[i];\n", name));
@@ -449,7 +459,8 @@ write_query_object_param(FILE *fp, const struct OpenAPI_Parameter *p) {
     }
     CHECK_IO(fprintf(
         fp, "      if (!key_enc || !val_enc) { free(key_enc); "
-            "free(val_enc); rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"));
+            "free(val_enc); free(joined); rc = CDD_C_ERROR_MEMORY; goto "
+            "cleanup; }\n"));
     CHECK_IO(fprintf(
         fp,
         "      {\n"
@@ -458,9 +469,8 @@ write_query_object_param(FILE *fp, const struct OpenAPI_Parameter *p) {
         "        size_t extra = key_len + val_len + 1 + (joined_len ? 1 : 0);\n"
         "        char *tmp = (char *)realloc(joined, joined_len + "
         "extra + 1);\n"
-        "        if (!tmp) { free(key_enc); free(val_enc); rc = "
-        "CDD_C_ERROR_MEMORY; goto "
-        "cleanup; }\n"));
+        "        if (!tmp) { free(key_enc); free(val_enc); free(joined); rc = "
+        "CDD_C_ERROR_MEMORY; goto cleanup; }\n"));
     CHECK_IO(fprintf(fp,
                      "        joined = tmp;\n"
                      "        if (joined_len) joined[joined_len++] = ',';\n"
@@ -577,7 +587,8 @@ write_query_object_param(FILE *fp, const struct OpenAPI_Parameter *p) {
           fprintf(fp, "      url_encode_allow_reserved(kv_raw, &val_enc);\n"));
       CHECK_IO(fprintf(
           fp, "      if (!key_enc || !val_enc) { free(key_enc); "
-              "free(val_enc); rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"));
+              "free(val_enc); free(joined); rc = CDD_C_ERROR_MEMORY; goto "
+              "cleanup; }\n"));
       CHECK_IO(fprintf(
           fp,
           "      {\n"
@@ -588,9 +599,8 @@ write_query_object_param(FILE *fp, const struct OpenAPI_Parameter *p) {
           "        char *tmp = (char *)realloc(joined, joined_len + "
           "extra + "
           "1);\n"
-          "        if (!tmp) { free(key_enc); free(val_enc); rc = "
-          "CDD_C_ERROR_MEMORY; "
-          "goto cleanup; }\n"
+          "        if (!tmp) { free(key_enc); free(val_enc); free(joined); rc "
+          "= CDD_C_ERROR_MEMORY; goto cleanup; }\n"
           "        joined = tmp;\n",
           (unsigned long)strlen(delim_enc), (unsigned long)strlen(delim_enc)));
       CHECK_IO(
@@ -663,7 +673,8 @@ write_query_object_param(FILE *fp, const struct OpenAPI_Parameter *p) {
               "        char *tmp = (char *)realloc(joined, joined_len "
               "+ extra + "
               "1);\n"
-              "        if (!tmp) { rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"
+              "        if (!tmp) { free(joined); rc = CDD_C_ERROR_MEMORY; goto "
+              "cleanup; }\n"
               "        joined = tmp;\n"));
       CHECK_IO(fprintf(fp,
                        "        if (joined_len) joined[joined_len++] = '%c';\n"
@@ -777,8 +788,8 @@ C_CDD_EXPORT cdd_c_error_t write_joined_query_array(
     CHECK_IO(
         fprintf(fp, "      char *enc = NULL; %s(raw, &enc);\n", encode_fn));
     CHECK_IO(fprintf(fp, "      size_t val_len;\n"));
-    CHECK_IO(fprintf(
-        fp, "      if (!enc) { rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"));
+    CHECK_IO(fprintf(fp, "      if (!enc) { free(joined); rc = "
+                         "CDD_C_ERROR_MEMORY; goto cleanup; }\n"));
     CHECK_IO(fprintf(fp, "      val_len = strlen(enc);\n"));
     CHECK_IO(fprintf(
         fp,
@@ -786,8 +797,8 @@ C_CDD_EXPORT cdd_c_error_t write_joined_query_array(
         "        size_t extra = val_len + (i > 0 ? 1 : 0);\n"
         "        char *tmp = (char *)realloc(joined, joined_len + "
         "extra + 1);\n"
-        "        if (!tmp) { free(enc); rc = CDD_C_ERROR_MEMORY; goto cleanup; "
-        "}\n"
+        "        if (!tmp) { free(enc); free(joined); rc = CDD_C_ERROR_MEMORY; "
+        "goto cleanup; }\n"
         "        joined = tmp;\n"
         "        if (i > 0) joined[joined_len++] = '%c';\n"
         "        memcpy(joined + joined_len, enc, val_len);\n"
@@ -798,20 +809,21 @@ C_CDD_EXPORT cdd_c_error_t write_joined_query_array(
     CHECK_IO(fprintf(fp, "      free(enc);\n"));
   } else {
     CHECK_IO(fprintf(fp, "      size_t val_len = strlen(raw);\n"));
-    CHECK_IO(
-        fprintf(fp,
-                "      {\n"
-                "        size_t extra = val_len + (i > 0 ? 1 : 0);\n"
-                "        char *tmp = (char *)realloc(joined, "
-                "joined_len + extra + 1);\n"
-                "        if (!tmp) { rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"
-                "        joined = tmp;\n"
-                "        if (i > 0) joined[joined_len++] = '%c';\n"
-                "        memcpy(joined + joined_len, raw, val_len);\n"
-                "        joined_len += val_len;\n"
-                "        joined[joined_len] = '\\0';\n"
-                "      }\n",
-                delim));
+    CHECK_IO(fprintf(
+        fp,
+        "      {\n"
+        "        size_t extra = val_len + (i > 0 ? 1 : 0);\n"
+        "        char *tmp = (char *)realloc(joined, "
+        "joined_len + extra + 1);\n"
+        "        if (!tmp) { free(joined); rc = CDD_C_ERROR_MEMORY; goto "
+        "cleanup; }\n"
+        "        joined = tmp;\n"
+        "        if (i > 0) joined[joined_len++] = '%c';\n"
+        "        memcpy(joined + joined_len, raw, val_len);\n"
+        "        joined_len += val_len;\n"
+        "        joined[joined_len] = '\\0';\n"
+        "      }\n",
+        delim));
   }
 
   CHECK_IO(fprintf(fp, "    }\n"));
@@ -887,8 +899,8 @@ C_CDD_EXPORT cdd_c_error_t write_joined_query_array_encoded_delim(
 
   CHECK_IO(fprintf(fp, "      char *enc = NULL; %s(raw, &enc);\n", encode_fn));
   CHECK_IO(fprintf(fp, "      size_t val_len;\n"));
-  CHECK_IO(fprintf(
-      fp, "      if (!enc) { rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"));
+  CHECK_IO(fprintf(fp, "      if (!enc) { free(joined); rc = "
+                       "CDD_C_ERROR_MEMORY; goto cleanup; }\n"));
   CHECK_IO(fprintf(fp, "      val_len = strlen(enc);\n"));
   CHECK_IO(fprintf(
       fp,
@@ -896,8 +908,8 @@ C_CDD_EXPORT cdd_c_error_t write_joined_query_array_encoded_delim(
       "        size_t extra = val_len + (i > 0 ? %lu : 0);\n"
       "        char *tmp = (char *)realloc(joined, joined_len + extra "
       "+ 1);\n"
-      "        if (!tmp) { free(enc); rc = CDD_C_ERROR_MEMORY; goto cleanup; "
-      "}\n"
+      "        if (!tmp) { free(enc); free(joined); rc = CDD_C_ERROR_MEMORY; "
+      "goto cleanup; }\n"
       "        joined = tmp;\n"
       "        if (i > 0) {\n"
       "          memcpy(joined + joined_len, \"%s\", %lu);\n"

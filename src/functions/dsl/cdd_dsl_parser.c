@@ -1081,25 +1081,28 @@ static cdd_c_error_t parse_macro_decl(parser_state_t *state, cdd_ffi_ir_t *ir) {
  */
 static cdd_c_error_t parse_func_decl(parser_state_t *state, cdd_ffi_ir_t *ir) {
   cdd_ffi_ir_node_t *node;
+  cdd_ffi_field_t field;
   cdd_c_error_t rc;
   cdd_dsl_token_t name_tok;
   int is_match;
   cdd_dsl_token_t tok;
 
+  memset(&field, 0, sizeof(field));
+
   rc = collect_trivia(state);
   if (rc != CDD_C_SUCCESS)
-    return rc;
+    goto cleanup;
 
   while (1) {
     rc = match(state, CDD_DSL_TOKEN_KW_VIRTUAL, &is_match);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
     if (is_match)
       continue;
 
     rc = match(state, CDD_DSL_TOKEN_KW_PURE, &is_match);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
     if (is_match)
       continue;
 
@@ -1108,149 +1111,161 @@ static cdd_c_error_t parse_func_decl(parser_state_t *state, cdd_ffi_ir_t *ir) {
 
   rc = match(state, CDD_DSL_TOKEN_KW_FUNC, &is_match);
   if (rc != CDD_C_SUCCESS)
-    return rc;
-  if (!is_match)
-    return CDD_C_ERROR_PARSE;
+    goto cleanup;
+  if (!is_match) {
+    rc = CDD_C_ERROR_PARSE;
+    goto cleanup;
+  }
 
   rc = peek(state, &tok);
   if (rc != CDD_C_SUCCESS)
-    return rc;
-  if (tok.kind != CDD_DSL_TOKEN_IDENTIFIER)
-    return CDD_C_ERROR_PARSE;
+    goto cleanup;
+  if (tok.kind != CDD_DSL_TOKEN_IDENTIFIER) {
+    rc = CDD_C_ERROR_PARSE;
+    goto cleanup;
+  }
 
   rc = advance_raw(state, &name_tok);
   if (rc != CDD_C_SUCCESS)
-    return rc;
+    goto cleanup;
 
   rc = ir_add_node(ir, CDD_FFI_NODE_FUNCTION, name_tok.text_copy, &node);
   if (rc != CDD_C_SUCCESS)
-    return rc;
+    goto cleanup;
 
   rc = take_pending_trivia(state, &node->leading_trivia);
   if (rc != CDD_C_SUCCESS)
-    return rc;
+    goto cleanup;
 
   rc = match(state, CDD_DSL_TOKEN_LPAREN, &is_match);
   if (rc != CDD_C_SUCCESS)
-    return rc;
-  if (!is_match)
-    return CDD_C_ERROR_PARSE;
+    goto cleanup;
+  if (!is_match) {
+    rc = CDD_C_ERROR_PARSE;
+    goto cleanup;
+  }
 
   while (1) {
-    cdd_ffi_field_t field;
-
     rc = match(state, CDD_DSL_TOKEN_RPAREN, &is_match);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
     if (is_match)
       break;
 
     rc = peek(state, &tok);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
     if (tok.kind == CDD_DSL_TOKEN_EOF)
       break;
 
     rc = parse_field(state, &field);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
 
     {
       cdd_ffi_field_t *nf = (cdd_ffi_field_t *)CDD_REALLOC(
           node->fields, (node->fields_count + 1) * sizeof(cdd_ffi_field_t));
       if (!nf) {
-        C_CDD_FREE(field.name);
-        C_CDD_FREE(field.array_length_ref);
-        C_CDD_FREE(field.type.ref_name);
-        return CDD_C_ERROR_MEMORY;
+        rc = CDD_C_ERROR_MEMORY;
+        goto cleanup;
       }
       node->fields = nf;
     }
     node->fields[node->fields_count++] = field;
+    memset(&field, 0, sizeof(field));
   }
 
   rc = peek(state, &tok);
   if (rc != CDD_C_SUCCESS)
-    return rc;
+    goto cleanup;
   if (tok.kind != CDD_DSL_TOKEN_EQUALS && tok.kind != CDD_DSL_TOKEN_LBRACE &&
       tok.kind != CDD_DSL_TOKEN_SEMICOLON && tok.kind != CDD_DSL_TOKEN_EOF) {
     rc = parse_type(state, &node->return_or_base_type);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
   }
 
   rc = match(state, CDD_DSL_TOKEN_EQUALS, &is_match);
   if (rc != CDD_C_SUCCESS)
-    return rc;
+    goto cleanup;
   if (is_match) {
     rc = peek(state, &tok);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
     if (tok.kind == CDD_DSL_TOKEN_NUMBER) {
       rc = advance_raw(state, &tok);
       if (rc != CDD_C_SUCCESS)
-        return rc;
+        goto cleanup;
     }
   }
 
   /* Body */
   rc = match(state, CDD_DSL_TOKEN_LBRACE, &is_match);
   if (rc != CDD_C_SUCCESS)
-    return rc;
+    goto cleanup;
 
   if (is_match) {
     while (1) {
       rc = match(state, CDD_DSL_TOKEN_RBRACE, &is_match);
       if (rc != CDD_C_SUCCESS)
-        return rc;
+        goto cleanup;
       if (is_match)
         break;
 
       rc = peek(state, &tok);
       if (rc != CDD_C_SUCCESS)
-        return rc;
+        goto cleanup;
       if (tok.kind == CDD_DSL_TOKEN_EOF)
         break;
 
       rc = match(state, CDD_DSL_TOKEN_KW_BODY, &is_match);
       if (rc != CDD_C_SUCCESS)
-        return rc;
+        goto cleanup;
       if (is_match) {
         rc = match(state, CDD_DSL_TOKEN_RAW_START, &is_match);
         if (rc != CDD_C_SUCCESS)
-          return rc;
+          goto cleanup;
         if (is_match) {
           rc = peek(state, &tok);
           if (rc != CDD_C_SUCCESS)
-            return rc;
+            goto cleanup;
           if (tok.kind == CDD_DSL_TOKEN_RAW_TEXT) {
             rc = advance(state, &tok);
             if (rc != CDD_C_SUCCESS)
-              return rc;
+              goto cleanup;
             C_CDD_FREE(node->raw_body);
             node->raw_body = CDD_STRDUP(tok.text_copy);
-            if (!node->raw_body)
-              return CDD_C_ERROR_MEMORY;
+            if (!node->raw_body) {
+              rc = CDD_C_ERROR_MEMORY;
+              goto cleanup;
+            }
           }
           rc = match(state, CDD_DSL_TOKEN_RAW_END, &is_match);
           if (rc != CDD_C_SUCCESS)
-            return rc;
+            goto cleanup;
         }
       } else {
         rc = advance_raw(state, &tok);
         if (rc != CDD_C_SUCCESS)
-          return rc;
+          goto cleanup;
       }
     }
   } else {
     rc = match(state, CDD_DSL_TOKEN_SEMICOLON, &is_match);
     if (rc != CDD_C_SUCCESS)
-      return rc;
-    if (!is_match)
-      return CDD_C_ERROR_PARSE;
+      goto cleanup;
+    if (!is_match) {
+      rc = CDD_C_ERROR_PARSE;
+      goto cleanup;
+    }
   }
 
-  return CDD_C_SUCCESS;
+  rc = CDD_C_SUCCESS;
+
+cleanup:
+  C_CDD_FREE(field.name);
+  C_CDD_FREE(field.array_length_ref);
+  return cdd_c_keep_err(rc, cleanup_parsed_type(&field.type));
 }
 
 /*

@@ -1,19 +1,19 @@
+/**
+ * @file safe_crt.h
+ * @brief Cross-platform macros for MSVC Safe CRT functions.
+ */
 #ifndef C_CDD_SAFE_CRT_H
 #define C_CDD_SAFE_CRT_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 /* clang-format off */
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 /* clang-format on */
 
-/**
- * @file safe_crt.h
- * @brief Cross-platform macros for MSVC Safe CRT functions.
- */
+#ifdef __cplusplus
+extern "C" {
+#endif /* __cplusplus */
 
 #if defined(_MSC_VER)
 /**

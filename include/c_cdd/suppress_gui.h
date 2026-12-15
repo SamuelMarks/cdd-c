@@ -6,9 +6,6 @@
 #ifndef C_CDD_SUPPRESS_GUI_H
 #define C_CDD_SUPPRESS_GUI_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 /* clang-format off */
 #include "cdd_c_error.h"
 #if defined(_WIN32)
@@ -19,6 +16,10 @@ extern "C" {
 #include <stdlib.h>
 #endif
 /* clang-format on */
+
+#ifdef __cplusplus
+extern "C" {
+#endif /* __cplusplus */
 
 #if defined(_MSC_VER) && _MSC_VER >= 1400
 /**

@@ -2,17 +2,18 @@
  * @file test_cdd_c_error.h
  * @brief Unit tests and mocks in test_cdd_c_error.h.
  */
-/* clang-format off */
 #ifndef TEST_CDD_C_ERROR_H
 #define TEST_CDD_C_ERROR_H
+
+/* clang-format off */
+#include "greatest.h"
+#include "cdd_c_error.h"
+#include <string.h>
+/* clang-format on */
 
 #ifdef __cplusplus
 extern "C" {
 #endif /* __cplusplus */
-
-#include "greatest.h"
-#include "cdd_c_error.h"
-#include <string.h>
 
 /**
  * @brief Unit test test_cdd_c_strerror.
@@ -70,19 +71,23 @@ TEST test_cdd_c_strerror(void) {
   ASSERT_EQ(CDD_C_ERROR_MEMORY,
             cdd_c_keep_err(CDD_C_ERROR_MEMORY, CDD_C_ERROR_IO));
 
+  rc = CDD_C_SUCCESS;
+  ASSERT_EQ(CDD_C_SUCCESS, CDD_C_FIRST_ERR(rc, CDD_C_SUCCESS));
+  ASSERT_EQ(CDD_C_ERROR_IO, CDD_C_FIRST_ERR(rc, CDD_C_ERROR_IO));
+  rc = CDD_C_ERROR_MEMORY;
+  ASSERT_EQ(CDD_C_ERROR_MEMORY, CDD_C_FIRST_ERR(rc, CDD_C_SUCCESS));
+  ASSERT_EQ(CDD_C_ERROR_MEMORY, CDD_C_FIRST_ERR(rc, CDD_C_ERROR_IO));
+
   PASS();
 }
 
 /**
  * @brief Executes the cdd_c_error_suite test suite.
  */
-SUITE(cdd_c_error_suite) {
-  RUN_TEST(test_cdd_c_strerror);
-}
+SUITE(cdd_c_error_suite) { RUN_TEST(test_cdd_c_strerror); }
 
 #ifdef __cplusplus
 }
 #endif /* __cplusplus */
 
 #endif /* TEST_CDD_C_ERROR_H */
-/* clang-format on */

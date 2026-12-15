@@ -5,12 +5,13 @@
 #ifndef C_CDD_FORMAT_SPECIFIERS_H
 #define C_CDD_FORMAT_SPECIFIERS_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 /* clang-format off */
 #include <stddef.h>
 /* clang-format on */
+
+#ifdef __cplusplus
+extern "C" {
+#endif /* __cplusplus */
 
 #if defined(_MSC_VER) ||                                                       \
     (defined(_WIN32) &&                                                        \

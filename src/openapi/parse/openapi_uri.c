@@ -194,20 +194,9 @@ cdd_c_error_t normalize_path(const char *path, char **_out_val) {
   }
 
   if (count == 0) {
-    if (absolute) {
-      rc = c_cdd_strdup("/", &out);
-      if (rc != CDD_C_SUCCESS) {
-        goto cleanup;
-      }
-      *_out_val = out;
-      return CDD_C_SUCCESS;
-    }
-    rc = c_cdd_strdup("", &out);
-    if (rc != CDD_C_SUCCESS) {
-      goto cleanup;
-    }
-    *_out_val = out;
-    return CDD_C_SUCCESS;
+    C_CDD_FREE(segments);
+    *_out_val = NULL;
+    return c_cdd_strdup(absolute ? "/" : "", _out_val);
   }
 
   out_len = absolute ? 1 : 0;
@@ -628,8 +617,7 @@ cdd_c_error_t store_schema_root_json(struct OpenAPI_Spec *spec,
     return rc;
   rc = c_cdd_strdup(raw_json, &spec->schema_root_json);
   if (rc != CDD_C_SUCCESS) {
-    cdd_c_error_t rc_f = oa_json_serialized_free(raw_json);
-    return (cdd_c_error_t)((int)rc | (int)rc_f);
+    return cdd_c_keep_err(rc, oa_json_serialized_free(raw_json));
   }
   return oa_json_serialized_free(raw_json);
 }

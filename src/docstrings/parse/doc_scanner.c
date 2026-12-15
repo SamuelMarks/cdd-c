@@ -73,6 +73,7 @@ cdd_c_error_t doc_extract_word(const char *str, const char *end,
   if (!next_out || !out_val) {
     return CDD_C_ERROR_INVALID_ARGUMENT;
   }
+  *out_val = NULL;
 
   rc = doc_skip_ws(str, &p);
   if (rc != CDD_C_SUCCESS) {
@@ -126,6 +127,7 @@ cdd_c_error_t doc_extract_rest(const char *str, const char *end,
   if (!out_val) {
     return CDD_C_ERROR_INVALID_ARGUMENT;
   }
+  *out_val = NULL;
 
   rc = doc_skip_ws(str, &p);
   if (rc != CDD_C_SUCCESS) {
@@ -408,13 +410,12 @@ cdd_c_error_t doc_parse_optional_example_attr(char *attr, char **out_example) {
 
   if (!*val)
     return CDD_C_ERROR_UNKNOWN;
-  if (*out_example)
-    C_CDD_FREE(*out_example);
 
   rc = c_cdd_strdup(val, &dup_val);
   if (rc != CDD_C_SUCCESS)
     return rc;
 
+  C_CDD_FREE(*out_example);
   *out_example = dup_val;
   return CDD_C_SUCCESS;
 }

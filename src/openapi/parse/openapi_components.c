@@ -604,6 +604,7 @@ C_CDD_EXPORT cdd_c_error_t parse_components(const JSON_Object *components,
   JSON_Object *schemas = NULL;
   size_t i, count = 0;
   cdd_c_error_t rc;
+  cdd_c_error_t clean_rc = CDD_C_SUCCESS;
 
   if (!components || !out)
     return CDD_C_SUCCESS;
@@ -791,14 +792,15 @@ C_CDD_EXPORT cdd_c_error_t parse_components(const JSON_Object *components,
           return rc;
         rc = c_cdd_strdup(raw_json, &dup_json);
         if (rc != CDD_C_SUCCESS) {
-          return cdd_c_keep_err(rc, oa_json_serialized_free(raw_json));
+          return cdd_c_keep_err(
+              rc, cdd_c_keep_err(clean_rc, oa_json_serialized_free(raw_json)));
         }
-        rc = oa_json_serialized_free(raw_json);
+        clean_rc = CDD_C_FIRST_ERR(clean_rc, oa_json_serialized_free(raw_json));
         out->raw_schema_json[raw_idx] = dup_json;
         raw_idx++;
       }
     }
   }
 
-  return CDD_C_SUCCESS;
+  return clean_rc;
 }

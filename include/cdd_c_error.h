@@ -67,6 +67,20 @@ C_CDD_EXPORT NO_DISCARD cdd_c_error_t cdd_c_strerror(cdd_c_error_t err,
 C_CDD_EXPORT NO_DISCARD cdd_c_error_t cdd_c_keep_err(cdd_c_error_t primary,
                                                      cdd_c_error_t cleanup_rc);
 
+/**
+ * @brief Branchless C89 first-error preservation macro for status variables.
+ *
+ * Preserves `primary` when `primary != CDD_C_SUCCESS` and evaluates
+ * `cleanup_rc` unconditionally once without introducing a conditional branch.
+ * `primary` must be a side-effect-free `cdd_c_error_t` variable.
+ *
+ * @param[in] primary Primary status variable (`cdd_c_error_t`).
+ * @param[in] cleanup_rc Cleanup status expression (`cdd_c_error_t`).
+ */
+#define CDD_C_FIRST_ERR(primary, cleanup_rc)                                   \
+  ((cdd_c_error_t)((((primary) != CDD_C_SUCCESS) * (int)(primary)) +           \
+                   (((primary) == CDD_C_SUCCESS) * (int)(cleanup_rc))))
+
 #ifdef CDD_BUILD_TESTS
 /** @brief Countdown counter for step-level error-percolation fault injection in
  * tests. */

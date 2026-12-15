@@ -9,14 +9,16 @@
 /* clang-format on */
 
 /**
- * @brief Creates a deep copy of schema ref.
+ * @brief Internal helper to deep-copy schema reference fields without partial
+ * output cleanup.
  *
  * @param[out] dst Destination OpenAPI_SchemaRef structure.
  * @param[in] src Source OpenAPI_SchemaRef structure.
  * @return CDD_C_SUCCESS on success, error code on failure.
  */
-cdd_c_error_t copy_schema_ref(struct OpenAPI_SchemaRef *dst,
-                              const struct OpenAPI_SchemaRef *src) {
+static cdd_c_error_t
+copy_schema_ref_inner(struct OpenAPI_SchemaRef *dst,
+                      const struct OpenAPI_SchemaRef *src) {
   size_t i;
   cdd_c_error_t rc;
   if (!dst || !src)
@@ -474,6 +476,22 @@ cdd_c_error_t copy_schema_ref(struct OpenAPI_SchemaRef *dst,
           return rc;
       }
     }
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Creates a deep copy of schema ref.
+ *
+ * @param[out] dst Destination OpenAPI_SchemaRef structure.
+ * @param[in] src Source OpenAPI_SchemaRef structure.
+ * @return CDD_C_SUCCESS on success, error code on failure.
+ */
+cdd_c_error_t copy_schema_ref(struct OpenAPI_SchemaRef *dst,
+                              const struct OpenAPI_SchemaRef *src) {
+  cdd_c_error_t rc = copy_schema_ref_inner(dst, src);
+  if (rc != CDD_C_SUCCESS) {
+    return cdd_c_keep_err(rc, openapi_schema_ref_content_free(dst));
   }
   return CDD_C_SUCCESS;
 }

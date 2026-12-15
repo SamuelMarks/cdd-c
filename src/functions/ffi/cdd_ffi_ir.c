@@ -944,17 +944,16 @@ static NO_DISCARD cdd_c_error_t type_recursive_free(cdd_ffi_type_t *type) {
     type->raw_spelling = NULL;
   }
 
-  rc = (cdd_c_error_t)((int)rc | (int)trivia_chain_free(type->leading_trivia));
+  rc = CDD_C_FIRST_ERR(rc, trivia_chain_free(type->leading_trivia));
   type->leading_trivia = NULL;
 
-  rc = (cdd_c_error_t)((int)rc | (int)trivia_chain_free(type->trailing_trivia));
+  rc = CDD_C_FIRST_ERR(rc, trivia_chain_free(type->trailing_trivia));
   type->trailing_trivia = NULL;
 
   if (type->template_args) {
     size_t i;
     for (i = 0; i < type->template_args_count; i++) {
-      rc = (cdd_c_error_t)((int)rc |
-                           (int)type_recursive_free(&type->template_args[i]));
+      rc = CDD_C_FIRST_ERR(rc, type_recursive_free(&type->template_args[i]));
     }
     C_CDD_FREE(type->template_args);
     type->template_args = NULL;
@@ -962,8 +961,7 @@ static NO_DISCARD cdd_c_error_t type_recursive_free(cdd_ffi_type_t *type) {
   }
 
   if (type->fn_return_type) {
-    rc = (cdd_c_error_t)((int)rc |
-                         (int)type_recursive_free(type->fn_return_type));
+    rc = CDD_C_FIRST_ERR(rc, type_recursive_free(type->fn_return_type));
     C_CDD_FREE(type->fn_return_type);
     type->fn_return_type = NULL;
   }
@@ -971,8 +969,7 @@ static NO_DISCARD cdd_c_error_t type_recursive_free(cdd_ffi_type_t *type) {
   if (type->fn_params) {
     size_t i;
     for (i = 0; i < type->fn_params_count; i++) {
-      rc = (cdd_c_error_t)((int)rc |
-                           (int)field_members_free(&type->fn_params[i]));
+      rc = CDD_C_FIRST_ERR(rc, field_members_free(&type->fn_params[i]));
     }
     C_CDD_FREE(type->fn_params);
     type->fn_params = NULL;
@@ -1006,14 +1003,13 @@ static NO_DISCARD cdd_c_error_t field_members_free(cdd_ffi_field_t *field) {
     field->array_length_ref = NULL;
   }
 
-  rc = (cdd_c_error_t)((int)rc | (int)trivia_chain_free(field->leading_trivia));
+  rc = CDD_C_FIRST_ERR(rc, trivia_chain_free(field->leading_trivia));
   field->leading_trivia = NULL;
 
-  rc =
-      (cdd_c_error_t)((int)rc | (int)trivia_chain_free(field->trailing_trivia));
+  rc = CDD_C_FIRST_ERR(rc, trivia_chain_free(field->trailing_trivia));
   field->trailing_trivia = NULL;
 
-  rc = (cdd_c_error_t)((int)rc | (int)type_recursive_free(&field->type));
+  rc = CDD_C_FIRST_ERR(rc, type_recursive_free(&field->type));
 
   return rc;
 }
@@ -1051,19 +1047,15 @@ NO_DISCARD cdd_c_error_t cdd_ffi_ir_free(cdd_ffi_ir_t *ir) {
       C_CDD_FREE(node->raw_body);
     }
 
-    rc =
-        (cdd_c_error_t)((int)rc | (int)trivia_chain_free(node->leading_trivia));
+    rc = CDD_C_FIRST_ERR(rc, trivia_chain_free(node->leading_trivia));
 
-    rc = (cdd_c_error_t)((int)rc |
-                         (int)trivia_chain_free(node->trailing_trivia));
+    rc = CDD_C_FIRST_ERR(rc, trivia_chain_free(node->trailing_trivia));
 
-    rc = (cdd_c_error_t)((int)rc |
-                         (int)type_recursive_free(&node->return_or_base_type));
+    rc = CDD_C_FIRST_ERR(rc, type_recursive_free(&node->return_or_base_type));
 
     if (node->fields) {
       for (j = 0; j < node->fields_count; j++) {
-        rc = (cdd_c_error_t)((int)rc |
-                             (int)field_members_free(&node->fields[j]));
+        rc = CDD_C_FIRST_ERR(rc, field_members_free(&node->fields[j]));
       }
       C_CDD_FREE(node->fields);
     }
@@ -1086,14 +1078,12 @@ NO_DISCARD cdd_c_error_t cdd_ffi_ir_free(cdd_ffi_ir_t *ir) {
         if (node->virtual_methods[j].name) {
           C_CDD_FREE(node->virtual_methods[j].name);
         }
-        rc = (cdd_c_error_t)((int)rc |
-                             (int)type_recursive_free(
-                                 &node->virtual_methods[j].return_type));
+        rc = CDD_C_FIRST_ERR(
+            rc, type_recursive_free(&node->virtual_methods[j].return_type));
         if (node->virtual_methods[j].args) {
           for (a = 0; a < node->virtual_methods[j].args_count; a++) {
-            rc = (cdd_c_error_t)((int)rc |
-                                 (int)field_members_free(
-                                     &node->virtual_methods[j].args[a]));
+            rc = CDD_C_FIRST_ERR(
+                rc, field_members_free(&node->virtual_methods[j].args[a]));
           }
           C_CDD_FREE(node->virtual_methods[j].args);
         }
@@ -1121,10 +1111,10 @@ NO_DISCARD cdd_c_error_t cdd_ffi_ir_free(cdd_ffi_ir_t *ir) {
           }
           C_CDD_FREE(node->variants[j].number_details);
         }
-        rc = (cdd_c_error_t)((int)rc | (int)trivia_chain_free(
-                                           node->variants[j].leading_trivia));
-        rc = (cdd_c_error_t)((int)rc | (int)trivia_chain_free(
-                                           node->variants[j].trailing_trivia));
+        rc = CDD_C_FIRST_ERR(
+            rc, trivia_chain_free(node->variants[j].leading_trivia));
+        rc = CDD_C_FIRST_ERR(
+            rc, trivia_chain_free(node->variants[j].trailing_trivia));
       }
       C_CDD_FREE(node->variants);
     }

@@ -961,8 +961,6 @@ TEST test_cdd_cst_builder_exhaustive(void) {
   /* cdd_cst_bld_children */
 #ifdef CDD_BUILD_TESTS
   {
-#include <c_cdd_export.h>
-
     /* Moved extern declarations for C89 compliance */
     extern C_CDD_EXPORT int g_cdd_cst_alloc_node_fail;
     extern C_CDD_EXPORT int g_cdd_cst_realloc_fail;

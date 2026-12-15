@@ -10,16 +10,16 @@
 /** @brief Header guard for cdd_ffi_ir.h */
 #define CDD_FFI_IR_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
-
 /* clang-format off */
 #include "c_cdd_export.h"
 #include "c_cdd/no_discard.h"
 #include "cdd_c_error.h"
 #include <stddef.h>
 /* clang-format on */
+
+#ifdef __cplusplus
+extern "C" {
+#endif /* __cplusplus */
 
 struct cdd_ffi_field_t;
 

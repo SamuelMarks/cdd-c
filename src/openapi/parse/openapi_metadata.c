@@ -1990,16 +1990,41 @@ static cdd_c_error_t oa_servers_array_free(struct OpenAPI_Server *servers,
   return openapi_free_servers_array(servers, count);
 }
 
+/**
+ * @brief Deserializes an `OpenAPI_Contact` structure from a `JSON_Object`.
+ *
+ * @param[in] contact_obj Source contact JSON object.
+ * @param[out] out_contact Destination `OpenAPI_Contact` structure.
+ * @return `CDD_C_SUCCESS` on success, or error code.
+ */
 cdd_c_error_t
 OpenAPI_Contact_from_jsonObject(const JSON_Object *contact_obj,
                                 struct OpenAPI_Contact *out_contact) {
   cdd_c_error_t rc = cdd_reflect_from_json_object(
       contact_obj, &OpenAPI_Contact_type_info, out_contact);
   if (rc != CDD_C_SUCCESS)
-    return rc;
-  return collect_extensions(contact_obj, &out_contact->extensions_json);
+    goto cleanup;
+  rc = collect_extensions(contact_obj, &out_contact->extensions_json);
+  if (rc != CDD_C_SUCCESS)
+    goto cleanup;
+  return CDD_C_SUCCESS;
+
+cleanup:
+  C_CDD_FREE(out_contact->name);
+  C_CDD_FREE(out_contact->url);
+  C_CDD_FREE(out_contact->email);
+  C_CDD_FREE(out_contact->extensions_json);
+  memset(out_contact, 0, sizeof(*out_contact));
+  return rc;
 }
 
+/**
+ * @brief Deserializes an `OpenAPI_License` structure from a `JSON_Object`.
+ *
+ * @param[in] license_obj Source license JSON object.
+ * @param[out] out_license Destination `OpenAPI_License` structure.
+ * @return `CDD_C_SUCCESS` on success, or error code.
+ */
 cdd_c_error_t
 OpenAPI_License_from_jsonObject(const JSON_Object *license_obj,
                                 struct OpenAPI_License *out_license) {
@@ -2009,26 +2034,48 @@ OpenAPI_License_from_jsonObject(const JSON_Object *license_obj,
   cdd_c_error_t rc;
   rc = oa_json_opt_string(license_obj, "name", &lic_name);
   if (rc != CDD_C_SUCCESS)
-    return rc;
+    goto cleanup;
   rc = oa_json_opt_string(license_obj, "identifier", &lic_identifier);
   if (rc != CDD_C_SUCCESS)
-    return rc;
+    goto cleanup;
   rc = oa_json_opt_string(license_obj, "url", &lic_url);
   if (rc != CDD_C_SUCCESS)
-    return rc;
+    goto cleanup;
 
-  if (!lic_name || !*lic_name)
-    return CDD_C_ERROR_INVALID_ARGUMENT;
-  if (lic_identifier && lic_url)
-    return CDD_C_ERROR_INVALID_ARGUMENT;
+  if (!lic_name || !*lic_name) {
+    rc = CDD_C_ERROR_INVALID_ARGUMENT;
+    goto cleanup;
+  }
+  if (lic_identifier && lic_url) {
+    rc = CDD_C_ERROR_INVALID_ARGUMENT;
+    goto cleanup;
+  }
 
   rc = cdd_reflect_from_json_object(license_obj, &OpenAPI_License_type_info,
                                     out_license);
   if (rc != CDD_C_SUCCESS)
-    return rc;
-  return collect_extensions(license_obj, &out_license->extensions_json);
+    goto cleanup;
+  rc = collect_extensions(license_obj, &out_license->extensions_json);
+  if (rc != CDD_C_SUCCESS)
+    goto cleanup;
+  return CDD_C_SUCCESS;
+
+cleanup:
+  C_CDD_FREE(out_license->name);
+  C_CDD_FREE(out_license->identifier);
+  C_CDD_FREE(out_license->url);
+  C_CDD_FREE(out_license->extensions_json);
+  memset(out_license, 0, sizeof(*out_license));
+  return rc;
 }
 
+/**
+ * @brief Deserializes an `OpenAPI_Info` structure from a `JSON_Object`.
+ *
+ * @param[in] info_obj Source info JSON object.
+ * @param[out] out_info Destination `OpenAPI_Info` structure.
+ * @return `CDD_C_SUCCESS` on success, or error code.
+ */
 cdd_c_error_t OpenAPI_Info_from_jsonObject(const JSON_Object *info_obj,
                                            struct OpenAPI_Info *out_info) {
   JSON_Object *contact_obj = NULL;
@@ -2037,30 +2084,48 @@ cdd_c_error_t OpenAPI_Info_from_jsonObject(const JSON_Object *info_obj,
   rc =
       cdd_reflect_from_json_object(info_obj, &OpenAPI_Info_type_info, out_info);
   if (rc != CDD_C_SUCCESS)
-    return rc;
+    goto cleanup;
   rc = collect_extensions(info_obj, &out_info->extensions_json);
   if (rc != CDD_C_SUCCESS)
-    return rc;
+    goto cleanup;
 
   rc = oa_json_opt_object(info_obj, "contact", &contact_obj);
   if (rc != CDD_C_SUCCESS)
-    return rc;
+    goto cleanup;
   if (contact_obj) {
     rc = OpenAPI_Contact_from_jsonObject(contact_obj, &out_info->contact);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
   }
 
   rc = oa_json_opt_object(info_obj, "license", &license_obj);
   if (rc != CDD_C_SUCCESS)
-    return rc;
+    goto cleanup;
   if (license_obj) {
     rc = OpenAPI_License_from_jsonObject(license_obj, &out_info->license);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
   }
 
   return CDD_C_SUCCESS;
+
+cleanup:
+  C_CDD_FREE(out_info->title);
+  C_CDD_FREE(out_info->summary);
+  C_CDD_FREE(out_info->description);
+  C_CDD_FREE(out_info->terms_of_service);
+  C_CDD_FREE(out_info->version);
+  C_CDD_FREE(out_info->extensions_json);
+  C_CDD_FREE(out_info->contact.name);
+  C_CDD_FREE(out_info->contact.url);
+  C_CDD_FREE(out_info->contact.email);
+  C_CDD_FREE(out_info->contact.extensions_json);
+  C_CDD_FREE(out_info->license.name);
+  C_CDD_FREE(out_info->license.identifier);
+  C_CDD_FREE(out_info->license.url);
+  C_CDD_FREE(out_info->license.extensions_json);
+  memset(out_info, 0, sizeof(*out_info));
+  return rc;
 }
 
 /**

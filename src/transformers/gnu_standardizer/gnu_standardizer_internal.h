@@ -7,9 +7,6 @@
 #ifndef CDD_TRANSFORMERS_GNU_STANDARDIZER_INTERNAL_H
 #define CDD_TRANSFORMERS_GNU_STANDARDIZER_INTERNAL_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 /* clang-format off */
 #include "c_cdd/memory.h"
 #include "c_cdd/safe_crt_msvc.h"
@@ -34,12 +31,17 @@ extern "C" {
 #include "classes/parse/cdd_cst_semantic.h"
 #include "classes/parse/cdd_cst_type_eval.h"
 #include "classes/parse/numeric.h"
+#include "functions/parse/fs.h"
 #include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 /* clang-format on */
+
+#ifdef __cplusplus
+extern "C" {
+#endif /* __cplusplus */
 
 #ifdef CDD_BUILD_TESTS
 /** @brief MAX_LOCAL_LABELS */
@@ -257,16 +259,13 @@ C_CDD_EXPORT cdd_c_error_t cdd_infer_type(const cdd_token_t *tokens,
 struct gnu_standardizer_ctx_t {
   cdd_cst_scope_env_t *sem_env;         /**< Semantic scope & symbol table */
   const cdd_transform_config_t *config; /**< Active transformation config */
-  cdd_cst_tree_t *tree;  /**< Active CST tree being transformed */
-  int typeof_arr_idx;    /**< Counter for generated typeof array typedefs */
-  int stmt_expr_idx;     /**< Counter for hoisted statement-expr temporaries */
-  int cond_idx;          /**< Counter for hoisted Elvis ?: temporaries */
-  int anon_idx;          /**< Counter for strict ISO C89 anonymous tags */
-  int i128_idx;          /**< Counter for hoisted 128-bit op temporaries */
-  int emitted_msvc_4201; /**< 1 once MSVC C4201 pragma has been emitted */
-  int used_int128;       /**< 1 if __int128 or >64-bit literal lowered */
-  unsigned int
-      builtin_shim_mask; /**< Bitmask of required builtin shim helpers */
+  cdd_cst_tree_t *tree; /**< Active CST tree being transformed */
+  int typeof_arr_idx;   /**< Counter for generated typeof array typedefs */
+  int stmt_expr_idx;    /**< Counter for hoisted statement-expr temporaries */
+  int cond_idx;         /**< Counter for hoisted Elvis ?: temporaries */
+  int i128_idx;         /**< Counter for hoisted 128-bit op temporaries */
+  int used_int128;      /**< 1 if __int128 or >64-bit literal lowered */
+  uint64_t builtin_shim_mask; /**< 64-bit mask of exact builtin shim helpers */
 };
 
 /**
@@ -304,6 +303,21 @@ gnu_is_msvc_target(const cdd_transform_config_t *config, int *out_is_msvc);
  */
 C_CDD_EXPORT cdd_c_error_t gnu_is_strict_iso_c89(
     const cdd_transform_config_t *config, int *out_is_iso_c89);
+
+/**
+ * @brief Structurally flattens anonymous `struct` / `union` members into named
+ * `__cdd_anon_N` fields and rewrites member accesses on legacy C89 / MSVC C89
+ * profiles without emitting warning-suppression pragmas.
+ *
+ * @param[in,out] tree Target CST tree.
+ * @param[in] config Optional transformation configuration.
+ * @param[in,out] io_sem_env Pointer to caller's semantic scope environment
+ * (`*io_sem_env` may be NULL; refreshed in-place if non-NULL).
+ * @return CDD_C_SUCCESS on success, or error code.
+ */
+C_CDD_EXPORT cdd_c_error_t c_lower_anon_aggregates_standalone(
+    cdd_cst_tree_t *tree, const cdd_transform_config_t *config,
+    cdd_cst_scope_env_t **io_sem_env);
 
 /**
  * @brief Locates the owning CST node for `tok` when still attached to `root`,
@@ -519,6 +533,18 @@ C_CDD_EXPORT cdd_c_error_t gnu_standardize_builtins_ctx(
  * @return CDD_C_SUCCESS on success or error code.
  */
 C_CDD_EXPORT cdd_c_error_t gnu_standardize_builtins(cdd_cst_tree_t *tree);
+
+/**
+ * @brief Advances `*io_p` across horizontal spaces, tabs, and backslash-newline
+ * line continuations inside a preprocessor `#define` string.
+ *
+ * @param[in] s Raw `#define` string bytes.
+ * @param[in] len Byte length of `s`.
+ * @param[in,out] io_p Cursor position to advance.
+ * @return CDD_C_SUCCESS or error code on fault injection.
+ */
+C_CDD_EXPORT cdd_c_error_t gnu_skip_def_ws(const char *s, size_t len,
+                                           size_t *io_p);
 
 /**
  * @brief Lowers GCC inline assembly (`__asm__`, `__asm`, `asm`) idioms in a CST

@@ -85,7 +85,7 @@
   for (;;) {                                                                   \
     cdd_c_error_t err = (x);                                                   \
     if (err != 0) {                                                            \
-      err = (cdd_c_error_t)((int)err | (int)struct_fields_free(&sf));          \
+      err = cdd_c_keep_err(err, struct_fields_free(&sf));                      \
       fclose(fp);                                                              \
       return err;                                                              \
     }                                                                          \
@@ -323,7 +323,7 @@ C_CDD_EXPORT cdd_c_error_t generate_header(const char *prefix,
     if (sf.is_union || is_object_schema) {
       F_CHECK_RC_TESTABLE_SF(write_forward_decl(fp, c_name));
     }
-    rc_fn = struct_fields_free(&sf);
+    rc_fn = CDD_C_FIRST_ERR(rc_fn, struct_fields_free(&sf));
   }
   fprintf(fp, "\n");
 
@@ -376,7 +376,7 @@ C_CDD_EXPORT cdd_c_error_t generate_header(const char *prefix,
           write_struct_declaration_h(fp, c_name, &sf, config));
     }
 
-    rc_fn = (cdd_c_error_t)((int)rc_fn | (int)struct_fields_free(&sf));
+    rc_fn = CDD_C_FIRST_ERR(rc_fn, struct_fields_free(&sf));
   }
 
   F_CHECK_IO(FPRINTF_HOOK(fp, "#ifdef __cplusplus\n}\n#endif\n"));
@@ -575,7 +575,7 @@ C_CDD_EXPORT cdd_c_error_t generate_source(const char *prefix,
             write_struct_eq_func(fp, name, &sf, &struct_cfg));
       }
 
-      rc_fn = struct_fields_free(&sf);
+      rc_fn = CDD_C_FIRST_ERR(rc_fn, struct_fields_free(&sf));
     }
     fclose(fp);
     return rc_fn;

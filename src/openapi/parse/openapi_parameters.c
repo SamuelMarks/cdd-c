@@ -586,16 +586,16 @@ cdd_c_error_t parse_parameters_array(const JSON_Array *arr,
       int is_res = 0;
       rc = parse_parameter_object(p_obj, &tmp, spec, 1);
       if (rc != CDD_C_SUCCESS) {
-        tmp_clean_rc = oa_parameter_free(&tmp);
+        tmp_clean_rc = CDD_C_FIRST_ERR(tmp_clean_rc, oa_parameter_free(&tmp));
         goto cleanup_err;
       }
       rc = header_param_is_reserved(&tmp, &is_res);
       if (rc != CDD_C_SUCCESS) {
-        tmp_clean_rc = oa_parameter_free(&tmp);
+        tmp_clean_rc = CDD_C_FIRST_ERR(tmp_clean_rc, oa_parameter_free(&tmp));
         goto cleanup_err;
       }
       if (is_res) {
-        tmp_clean_rc = oa_parameter_free(&tmp);
+        tmp_clean_rc = CDD_C_FIRST_ERR(tmp_clean_rc, oa_parameter_free(&tmp));
         continue;
       }
       if (tmp.name) {
@@ -604,11 +604,13 @@ cdd_c_error_t parse_parameters_array(const JSON_Array *arr,
           int eq = 0;
           rc = param_key_equals(&tmp, &(*out_params)[k], &eq);
           if (rc != CDD_C_SUCCESS) {
-            tmp_clean_rc = oa_parameter_free(&tmp);
+            tmp_clean_rc =
+                CDD_C_FIRST_ERR(tmp_clean_rc, oa_parameter_free(&tmp));
             goto cleanup_err;
           }
           if (eq) {
-            tmp_clean_rc = oa_parameter_free(&tmp);
+            tmp_clean_rc =
+                CDD_C_FIRST_ERR(tmp_clean_rc, oa_parameter_free(&tmp));
             rc = CDD_C_ERROR_INVALID_ARGUMENT;
             goto cleanup_err;
           }
@@ -621,7 +623,7 @@ cdd_c_error_t parse_parameters_array(const JSON_Array *arr,
     C_CDD_FREE(*out_params);
     *out_params = NULL;
     *out_count = 0;
-    return CDD_C_SUCCESS;
+    return tmp_clean_rc;
   }
   if (valid < count) {
     struct OpenAPI_Parameter *tmp = (struct OpenAPI_Parameter *)C_CDD_REALLOC(
@@ -634,8 +636,9 @@ cdd_c_error_t parse_parameters_array(const JSON_Array *arr,
 
 cleanup_err: {
   cdd_c_error_t clean_rc = tmp_clean_rc;
-  for (j = 0; j < valid; ++j)
-    clean_rc = oa_parameter_free(&(*out_params)[j]);
+  for (j = 0; j < valid; ++j) {
+    clean_rc = CDD_C_FIRST_ERR(clean_rc, oa_parameter_free(&(*out_params)[j]));
+  }
   C_CDD_FREE(*out_params);
   *out_params = NULL;
   *out_count = 0;

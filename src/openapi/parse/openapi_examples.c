@@ -28,15 +28,17 @@ static cdd_c_error_t oa_example_any_free(struct OpenAPI_Any *val) {
   return free_any_value(val);
 }
 
-/*
- * @brief Creates a deep copy of example fields.
+/**
+ * @brief Internal helper to deep-copy example fields without partial output
+ * cleanup.
  *
  * @param[out] dst Destination OpenAPI_Example structure.
  * @param[in] src Source OpenAPI_Example structure.
  * @return CDD_C_SUCCESS on success, error code on failure.
  */
-cdd_c_error_t copy_example_fields(struct OpenAPI_Example *dst,
-                                  const struct OpenAPI_Example *src) {
+static cdd_c_error_t
+copy_example_fields_inner(struct OpenAPI_Example *dst,
+                          const struct OpenAPI_Example *src) {
   cdd_c_error_t rc;
   if (!dst || !src)
     return CDD_C_SUCCESS;
@@ -86,6 +88,22 @@ cdd_c_error_t copy_example_fields(struct OpenAPI_Example *dst,
     rc = c_cdd_strdup(src->external_value, &dst->external_value);
     if (rc != CDD_C_SUCCESS)
       return rc;
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Creates a deep copy of example fields.
+ *
+ * @param[out] dst Destination OpenAPI_Example structure.
+ * @param[in] src Source OpenAPI_Example structure.
+ * @return CDD_C_SUCCESS on success, error code on failure.
+ */
+cdd_c_error_t copy_example_fields(struct OpenAPI_Example *dst,
+                                  const struct OpenAPI_Example *src) {
+  cdd_c_error_t rc = copy_example_fields_inner(dst, src);
+  if (rc != CDD_C_SUCCESS) {
+    return cdd_c_keep_err(rc, oa_example_item_free(dst));
   }
   return CDD_C_SUCCESS;
 }
@@ -244,8 +262,7 @@ cdd_c_error_t parse_example_object(const JSON_Object *ex_obj, const char *name,
   cdd_c_error_t rc =
       parse_example_object_inner(ex_obj, name, out, spec, resolve_refs);
   if (rc != CDD_C_SUCCESS) {
-    cdd_c_error_t rc_f = oa_example_item_free(out);
-    return (cdd_c_error_t)((int)rc | (int)rc_f);
+    return cdd_c_keep_err(rc, oa_example_item_free(out));
   }
   return CDD_C_SUCCESS;
 }
@@ -309,7 +326,7 @@ cdd_c_error_t parse_examples_object(const JSON_Object *examples,
 cleanup: {
   size_t j;
   for (j = 0; j < count; ++j) {
-    rc = (cdd_c_error_t)((int)rc | (int)oa_example_item_free(&(*out)[j]));
+    rc = CDD_C_FIRST_ERR(rc, oa_example_item_free(&(*out)[j]));
   }
   C_CDD_FREE(*out);
   *out = NULL;
@@ -357,8 +374,7 @@ parse_media_examples(const JSON_Object *media_obj, struct OpenAPI_Any *example,
   }
   rc = parse_any_field(media_obj, "example", example, example_set);
   if (rc != CDD_C_SUCCESS) {
-    cdd_c_error_t rc_f = oa_example_any_free(example);
-    return (cdd_c_error_t)((int)rc | (int)rc_f);
+    return cdd_c_keep_err(rc, oa_example_any_free(example));
   }
   return CDD_C_SUCCESS;
 }

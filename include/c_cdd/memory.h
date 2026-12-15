@@ -7,10 +7,6 @@
 /** @brief Header guard for memory.h */
 #define C_CDD_MEMORY_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
-
 /* clang-format off */
 #include <stdlib.h>
 #include <string.h>
@@ -18,6 +14,10 @@ extern "C" {
 #include "cdd_c_error.h"
 #include <c_cdd_export.h>
 /* clang-format on */
+
+#ifdef __cplusplus
+extern "C" {
+#endif /* __cplusplus */
 
 /** @brief Countdown counter for failing allocations in tests */
 extern C_CDD_EXPORT int g_cdd_alloc_fail;

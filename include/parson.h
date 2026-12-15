@@ -6,13 +6,13 @@
 #ifndef CDD_NATIVE_PARSON_H
 #define CDD_NATIVE_PARSON_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
-
 /* clang-format off */
 #include "c_cdd/json_dom.h"
 /* clang-format on */
+
+#ifdef __cplusplus
+extern "C" {
+#endif /* __cplusplus */
 
 /** @brief Retrieves the JSON_Object from a JSON_Value. */
 #define json_value_get_object(v)                                               \

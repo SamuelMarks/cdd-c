@@ -1,5 +1,3 @@
-#include "cdd_test_helpers_export.h"
-CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
 /**
  * @file test_codegen_json_comprehensive.h
  * @brief Comprehensive and IO error tests for JSON code generator.
@@ -16,6 +14,7 @@ extern "C" {
 
 /* clang-format off */
 #include "c_cdd_export.h"
+#include "cdd_test_helpers_export.h"
 #include <greatest.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,6 +23,8 @@ extern "C" {
 #include "classes/emit/json.h"
 #include "classes/emit/struct.h"
 /* clang-format on */
+
+CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
 
 /** @brief Test definition g_fail_io_after. */
 extern C_CDD_EXPORT int g_fail_io_after;

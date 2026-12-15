@@ -585,7 +585,8 @@ cdd_c_error_t code2schema_main(int argc, char **argv) {
                   if (ret_rc != CDD_C_SUCCESS)
                     goto cleanup;
                 }
-                rc_free = struct_fields_free(&nested_sf);
+                rc_free =
+                    CDD_C_FIRST_ERR(rc_free, struct_fields_free(&nested_sf));
                 continue;
               }
             }
@@ -612,7 +613,7 @@ cdd_c_error_t code2schema_main(int argc, char **argv) {
           ret_rc = write_struct_to_json_schema(schemas_obj, struct_name, &sf);
           if (ret_rc != CDD_C_SUCCESS)
             goto cleanup;
-          rc_free = struct_fields_free(&sf);
+          rc_free = CDD_C_FIRST_ERR(rc_free, struct_fields_free(&sf));
         }
       } else if (k == TOKEN_LBRACE) {
         i++;
@@ -806,7 +807,7 @@ cdd_c_error_t code2schema_main(int argc, char **argv) {
               write_struct_to_json_schema(schemas_obj, enum_name, &enum_sf);
           if (ret_rc != CDD_C_SUCCESS)
             goto cleanup;
-          rc_free = struct_fields_free(&enum_sf);
+          rc_free = CDD_C_FIRST_ERR(rc_free, struct_fields_free(&enum_sf));
         }
       } else if (k == TOKEN_LBRACE) {
         i++;

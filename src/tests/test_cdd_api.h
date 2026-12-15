@@ -7,6 +7,7 @@
 
 /* clang-format off */
 #include "cdd_api.h"
+#include "cdd_test_helpers_export.h"
 #include "c_cdd/code_writer.h"
 #include "classes/emit/cli_struct.h"
 #include "classes/parse/inspector.h"
@@ -516,7 +517,6 @@ TEST test_code_writer_and_ffi_common(void) {
 extern C_CDD_EXPORT volatile int g_ffi_extractor_alloc_fail;
 /* extern C_CDD_EXPORT int g_cdd_ffi_ir_calloc_fail; (moved to global) */
 
-#include "cdd_test_helpers_export.h"
 extern C_CDD_EXPORT int g_cdd_alloc_fail;
 
 /**
@@ -1021,6 +1021,24 @@ TEST test_cdd_api_oom_and_io_branches(void) {
   }
   ASSERT_EQ(CDD_C_SUCCESS, last_rc);
   ASSERT_EQ(CDD_C_SUCCESS, cdd_json_set_allocation_functions(NULL, NULL));
+
+  /* Sweep step-level failures (e.g. init_json_object_pair get_object) */
+  last_rc = CDD_C_ERROR_UNKNOWN;
+  for (step = 1; step <= 2000; ++step) {
+    cdd_docs_json_config_t dcfg;
+    int rem;
+    memset(&dcfg, 0, sizeof(dcfg));
+    dcfg.input = "test_build_dir/api_cov_az.json";
+    dcfg.output = "test_build_dir/api_cov_docs_az_out.json";
+    g_cdd_step_fail = step;
+    last_rc = cdd_generate_docs_json(&dcfg);
+    rem = g_cdd_step_fail;
+    g_cdd_step_fail = 0;
+    if (last_rc == CDD_C_SUCCESS && rem > 0) {
+      break;
+    }
+  }
+  ASSERT_EQ(CDD_C_SUCCESS, last_rc);
 
   /* Unwritable output file (existing directory) in cdd_generate_to_arazzo */
   ASSERT_EQ(CDD_C_SUCCESS,

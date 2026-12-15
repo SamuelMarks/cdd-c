@@ -113,13 +113,11 @@ cdd_c_error_t cdd_cst_parse_format(cdd_cst_tree_t *dest_tree,
       size_t k;
       for (k = j; k < stmt_clone->num_children; k++) {
         if (stmt_clone->children[k].kind == CDD_CST_CHILD_NODE) {
-          rc_free = (cdd_c_error_t)((int)rc_free |
-                                    (int)cdd_cst_node_free(
-                                        stmt_clone->children[k].val.node));
+          rc_free = CDD_C_FIRST_ERR(
+              rc_free, cdd_cst_node_free(stmt_clone->children[k].val.node));
         }
       }
-      rc_free = (cdd_c_error_t)((int)rc_free |
-                                (int)cst_fmt_node_only_free(stmt_clone));
+      rc_free = CDD_C_FIRST_ERR(rc_free, cst_fmt_node_only_free(stmt_clone));
       *out_node = NULL;
       return cdd_c_keep_err(
           rc, cdd_c_keep_err(rc_free,
@@ -127,8 +125,7 @@ cdd_c_error_t cdd_cst_parse_format(cdd_cst_tree_t *dest_tree,
                                             cdd_cst_tree_free(temp_tree))));
     }
     }
-    rc_free =
-        (cdd_c_error_t)((int)rc_free | (int)cst_fmt_node_only_free(stmt_clone));
+    rc_free = CDD_C_FIRST_ERR(rc_free, cst_fmt_node_only_free(stmt_clone));
   }
 
   *out_node = result;

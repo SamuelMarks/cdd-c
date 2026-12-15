@@ -26,6 +26,9 @@ extern "C" {
 #include "classes/parse/cdd_serde_internal.h"
 #include "classes/parse/inspector.h"
 #include "functions/parse/fs.h"
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 /* clang-format on */
 
 /**
@@ -708,8 +711,6 @@ TEST test_inspector_strdup_oom(void) {
 }
 
 #ifndef _WIN32
-#include <sys/stat.h>
-
 /* Moved extern declarations for C89 compliance */
 extern C_CDD_EXPORT int g_cdd_strdup_fail;
 

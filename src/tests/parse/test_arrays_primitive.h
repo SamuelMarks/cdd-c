@@ -1,5 +1,3 @@
-#include "cdd_test_helpers_export.h"
-CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
 #ifndef TEST_ARRAYS_PRIMITIVE_H
 #define TEST_ARRAYS_PRIMITIVE_H
 
@@ -21,6 +19,7 @@ extern "C" {
 
 /* clang-format off */
 #include "c_cdd_export.h"
+#include "cdd_test_helpers_export.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,6 +28,9 @@ extern "C" {
 
 #include "cdd_test_helpers/cdd_helpers.h"
 #include "functions/emit/codegen.h"
+/* clang-format on */
+
+CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
 
 /* Moved extern declarations for C89 compliance */
 /** @brief Test definition g_io_calls. */
@@ -37,8 +39,6 @@ extern C_CDD_EXPORT int g_io_calls;
 extern C_CDD_EXPORT int g_fail_io_after;
 
 /* Add definitions that need to be in the test runner's main file. */
-
-
 
 /**
  * @brief Mock Struct for Array Testing.
@@ -74,23 +74,29 @@ TEST test_generated_copy_logic(void) {
   FILE *tmp;
 
   g_cdd_last_alloc_err = struct_fields_init(&sf);
-  g_cdd_last_alloc_err = struct_fields_add(&sf, "int_arr", "array", "integer", NULL, NULL);
-  g_cdd_last_alloc_err = struct_fields_add(&sf, "str_arr", "array", "string", NULL, NULL);
+  g_cdd_last_alloc_err =
+      struct_fields_add(&sf, "int_arr", "array", "integer", NULL, NULL);
+  g_cdd_last_alloc_err =
+      struct_fields_add(&sf, "str_arr", "array", "string", NULL, NULL);
 
-  #if defined(_MSC_VER)
-  if(((tmp = cdd_test_tmpfile_global()) == NULL)) tmp = NULL;
+#if defined(_MSC_VER)
+  if (((tmp = cdd_test_tmpfile_global()) == NULL))
+    tmp = NULL;
 #else
   tmp = cdd_test_tmpfile_global();
 #endif
   ASSERT(tmp);
 
-  g_cdd_last_alloc_err = write_struct_from_jsonObject_func(tmp, "ArrayStruct", &sf, NULL);
+  g_cdd_last_alloc_err =
+      write_struct_from_jsonObject_func(tmp, "ArrayStruct", &sf, NULL);
   /* Rewind and read */
   fseek(tmp, 0, SEEK_END);
   output_len = (size_t)ftell(tmp);
   rewind(tmp);
 
-  output_buf = malloc(output_len + 1); if (!output_buf) FAILm("OOM");
+  output_buf = malloc(output_len + 1);
+  if (!output_buf)
+    FAILm("OOM");
   ASSERT_EQ(output_len, fread(output_buf, 1, output_len, tmp));
   output_buf[output_len] = 0;
 
@@ -106,7 +112,8 @@ TEST test_generated_copy_logic(void) {
   ASSERT(strstr(output_buf, "strdup("));
 
   free(output_buf);
-  if (tmp) fclose(tmp);
+  if (tmp)
+    fclose(tmp);
   g_cdd_last_alloc_err = struct_fields_free(&sf);
   g_fail_io_after = -1;
   PASS();
@@ -123,14 +130,13 @@ TEST test_code2schema_array_detection(void) {
    *   size_t n_nums;
    * into a single schema field "nums" of type "array".
    */
-  const char *header =
-      "typedef unsigned int size_t;\n"
-      "struct S {\n"
-      "  int *nums;\n"
-      "  size_t n_nums;\n"
-      "  char **strs;\n"
-      "  size_t n_strs;\n"
-      "};\n";
+  const char *header = "typedef unsigned int size_t;\n"
+                       "struct S {\n"
+                       "  int *nums;\n"
+                       "  size_t n_nums;\n"
+                       "  char **strs;\n"
+                       "  size_t n_strs;\n"
+                       "};\n";
   const char *json_out_file = cdd_test_mut_str("test_array_detect.json");
   char *json_content;
   size_t len;
@@ -148,7 +154,6 @@ TEST test_code2schema_array_detection(void) {
     cdd_c_error_t result;
     argv[0] = cdd_test_mut_str("test_array.h");
     argv[1] = cdd_test_mut_str(json_out_file);
-    /* clang-format on */
     result = code2schema_main(2, argv);
     printf("code2schema_main returned %d\n", result);
     ASSERT_EQ(CDD_C_SUCCESS, result);

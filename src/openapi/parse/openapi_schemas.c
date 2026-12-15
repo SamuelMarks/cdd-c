@@ -246,10 +246,14 @@ cdd_c_error_t parse_schema_constraints(const JSON_Object *schema,
   return CDD_C_SUCCESS;
 
 cleanup:
-  if (target->example) {
+  if (target->pattern) {
+    C_CDD_FREE(*target->pattern);
+    *target->pattern = NULL;
+  }
+  if (target->example && target->example_set) {
     cdd_c_error_t rc_f = oa_schema_any_free(target->example);
     *target->example_set = 0;
-    return (cdd_c_error_t)((int)rc | (int)rc_f);
+    return cdd_c_keep_err(rc, rc_f);
   }
   return rc;
 }
@@ -519,12 +523,13 @@ cdd_c_error_t parse_schema_array_ref(const JSON_Array *arr,
   if (!arr || !out || !out_count)
     return CDD_C_ERROR_INVALID_ARGUMENT;
 
+  *out = NULL;
+  *out_count = 0;
+
   rc = cdd_json_array_get_count(arr, &count);
   if (rc != CDD_C_SUCCESS)
     return rc;
   if (count == 0) {
-    *out = NULL;
-    *out_count = 0;
     return CDD_C_SUCCESS;
   }
   schemas = (struct OpenAPI_SchemaRef *)C_CDD_CALLOC(
@@ -546,8 +551,8 @@ cdd_c_error_t parse_schema_array_ref(const JSON_Array *arr,
 
 cleanup: {
   size_t j;
-  for (j = 0; j < i; ++j) {
-    rc = (cdd_c_error_t)((int)rc | (int)oa_schema_ref_item_free(&schemas[j]));
+  for (j = 0; j < count; ++j) {
+    rc = CDD_C_FIRST_ERR(rc, oa_schema_ref_item_free(&schemas[j]));
   }
   C_CDD_FREE(schemas);
 }

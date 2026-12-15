@@ -108,8 +108,7 @@ cdd_c_error_t cst_node_free(cdd_cst_node_t *node) {
     return CDD_C_SUCCESS;
   for (i = 0; i < node->num_children; i++) {
     if (node->children[i].kind == CDD_CST_CHILD_NODE) {
-      rc = (cdd_c_error_t)((int)rc |
-                           (int)cst_node_free(node->children[i].val.node));
+      rc = CDD_C_FIRST_ERR(rc, cst_node_free(node->children[i].val.node));
     }
   }
   if (node->children)
@@ -228,6 +227,7 @@ static cdd_c_error_t parse_block_internal(parser_state_t *s,
   int is_rec = 0;
   cdd_c_error_t rc = CDD_C_SUCCESS, app_rc;
 
+  *out_node = NULL;
   rc = cst_check_is_record_lbrace(s->list, s->pos, &is_rec);
   if (rc != CDD_C_SUCCESS)
     return rc;
@@ -263,11 +263,12 @@ static cdd_c_error_t parse_block_internal(parser_state_t *s,
     app_rc = append_child_node(b, child);
 
     if (app_rc != CDD_C_SUCCESS) {
-      cdd_c_error_t f1 = cst_node_free(child);
-      cdd_c_error_t f2 = cst_node_free(b);
-      s->err = (int)app_rc | (int)f1 | (int)f2;
+      cdd_c_error_t f_rc = cst_node_free(child);
+      f_rc = CDD_C_FIRST_ERR(f_rc, cst_node_free(b));
+      f_rc = CDD_C_FIRST_ERR(app_rc, f_rc);
+      s->err = (int)f_rc;
       *out_node = NULL;
-      return app_rc;
+      return cdd_c_keep_err(app_rc, f_rc);
     }
     if (s->closed_parent_block) {
       s->closed_parent_block = 0;
@@ -300,11 +301,11 @@ cdd_c_error_t parse_block(parser_state_t *s, cdd_cst_node_t *parent,
   int prev_rec = s->in_record_block;
   cdd_c_error_t rc = parse_block_internal(s, parent, out_node);
   if (rc != CDD_C_SUCCESS) {
-    cdd_c_error_t frc = cst_node_free(*out_node);
+    cdd_c_error_t f_rc = CDD_C_FIRST_ERR(rc, cst_node_free(*out_node));
     s->in_record_block = prev_rec;
     *out_node = NULL;
-    s->err = (int)rc | (int)frc;
-    return rc;
+    s->err = (int)f_rc;
+    return cdd_c_keep_err(rc, f_rc);
   }
   s->in_record_block = prev_rec;
   return CDD_C_SUCCESS;
@@ -379,10 +380,10 @@ static cdd_c_error_t parse_declaration_or_statement(parser_state_t *s,
   cdd_c_error_t rc =
       parse_declaration_or_statement_internal(s, parent, out_node);
   if (rc != CDD_C_SUCCESS) {
-    cdd_c_error_t frc = cst_node_free(*out_node);
+    cdd_c_error_t f_rc = CDD_C_FIRST_ERR(rc, cst_node_free(*out_node));
     *out_node = NULL;
-    s->err = (int)rc | (int)frc;
-    return rc;
+    s->err = (int)f_rc;
+    return cdd_c_keep_err(rc, f_rc);
   }
   return CDD_C_SUCCESS;
 }
@@ -543,11 +544,12 @@ static cdd_c_error_t parse_declaration_or_statement_internal(
           app_rc = append_child_node(n, child);
 
           if (app_rc != CDD_C_SUCCESS) {
-            cdd_c_error_t f1 = cst_node_free(child);
-            cdd_c_error_t f2 = cst_node_free(n);
-            s->err = (int)app_rc | (int)f1 | (int)f2;
+            cdd_c_error_t f_rc = cst_node_free(child);
+            f_rc = CDD_C_FIRST_ERR(f_rc, cst_node_free(n));
+            f_rc = CDD_C_FIRST_ERR(app_rc, f_rc);
+            s->err = (int)f_rc;
             *out_node = NULL;
-            return app_rc;
+            return cdd_c_keep_err(app_rc, f_rc);
           }
           if (pp_depth == 0)
             break;
@@ -692,11 +694,12 @@ static cdd_c_error_t parse_declaration_or_statement_internal(
       app_rc = append_child_node(n, child);
 
       if (app_rc != CDD_C_SUCCESS) {
-        cdd_c_error_t f1 = cst_node_free(child);
-        cdd_c_error_t f2 = cst_node_free(n);
-        s->err = (int)app_rc | (int)f1 | (int)f2;
+        cdd_c_error_t f_rc = cst_node_free(child);
+        f_rc = CDD_C_FIRST_ERR(f_rc, cst_node_free(n));
+        f_rc = CDD_C_FIRST_ERR(app_rc, f_rc);
+        s->err = (int)f_rc;
         *out_node = NULL;
-        return app_rc;
+        return cdd_c_keep_err(app_rc, f_rc);
       }
     }
 
@@ -730,11 +733,12 @@ static cdd_c_error_t parse_declaration_or_statement_internal(
       app_rc = append_child_node(n, child);
 
       if (app_rc != CDD_C_SUCCESS) {
-        cdd_c_error_t f1 = cst_node_free(child);
-        cdd_c_error_t f2 = cst_node_free(n);
-        s->err = (int)app_rc | (int)f1 | (int)f2;
+        cdd_c_error_t f_rc = cst_node_free(child);
+        f_rc = CDD_C_FIRST_ERR(f_rc, cst_node_free(n));
+        f_rc = CDD_C_FIRST_ERR(app_rc, f_rc);
+        s->err = (int)f_rc;
         *out_node = NULL;
-        return app_rc;
+        return cdd_c_keep_err(app_rc, f_rc);
       }
     }
     *out_node = n;
@@ -778,11 +782,12 @@ static cdd_c_error_t parse_declaration_or_statement_internal(
       app_rc = append_child_node(n, child);
 
       if (app_rc != CDD_C_SUCCESS) {
-        cdd_c_error_t f1 = cst_node_free(child);
-        cdd_c_error_t f2 = cst_node_free(n);
-        s->err = (int)app_rc | (int)f1 | (int)f2;
+        cdd_c_error_t f_rc = cst_node_free(child);
+        f_rc = CDD_C_FIRST_ERR(f_rc, cst_node_free(n));
+        f_rc = CDD_C_FIRST_ERR(app_rc, f_rc);
+        s->err = (int)f_rc;
         *out_node = NULL;
-        return app_rc;
+        return cdd_c_keep_err(app_rc, f_rc);
       }
     }
 
@@ -941,7 +946,7 @@ cdd_c_error_t cdd_cst_tree_free(cdd_cst_tree_t *tree) {
     tree->active_sem_env->bound_tree = NULL;
   }
   if (tree->root) {
-    rc = (cdd_c_error_t)((int)rc | (int)cst_node_free(tree->root));
+    rc = CDD_C_FIRST_ERR(rc, cst_node_free(tree->root));
   }
   base_tokens = tree->base_tokens;
   if (tree->synthesized_tokens) {
@@ -1007,8 +1012,7 @@ cdd_c_error_t cdd_cst_reparse_in_place(cdd_cst_tree_t *tree) {
       new_tree->string_pool, (new_tree->num_strings + 1) * sizeof(char *));
   if (!new_pool) {
     C_CDD_FREE(emitted);
-    rc = cdd_cst_tree_free(new_tree);
-    return (cdd_c_error_t)((int)rc | (int)CDD_C_ERROR_MEMORY);
+    return cdd_c_keep_err(CDD_C_ERROR_MEMORY, cdd_cst_tree_free(new_tree));
   }
   new_tree->string_pool = new_pool;
   new_tree->string_capacity = new_tree->num_strings + 1;

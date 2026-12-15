@@ -262,7 +262,8 @@ cdd_c_error_t c2s_merge_schema_extras_strings(char **dest_json,
                               cdd_c_keep_err(cdd_json_value_free(dest_val),
                                              cdd_json_value_free(src_val)))));
     }
-    return cdd_c_keep_err(rc_d, cdd_json_value_free(dest_val));
+    return cdd_c_keep_err(rc_d,
+                          cdd_c_keep_err(rc_s, cdd_json_value_free(dest_val)));
   }
   return CDD_C_SUCCESS;
 }

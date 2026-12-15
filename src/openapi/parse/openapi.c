@@ -40,12 +40,22 @@ static cdd_c_error_t parse_swagger_str_list(const JSON_Object *root_obj,
     const char *s_str = NULL;
     rc = oa_json_array_opt_string(arr, i, &s_str);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
     rc = c_cdd_strdup(s_str, &(*out_arr)[i]);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
   }
   return CDD_C_SUCCESS;
+
+cleanup: {
+  size_t j;
+  for (j = 0; j < count; ++j)
+    C_CDD_FREE((*out_arr)[j]);
+  C_CDD_FREE(*out_arr);
+  *out_arr = NULL;
+  *out_count = 0;
+}
+  return rc;
 }
 
 /**
@@ -483,10 +493,7 @@ cdd_c_error_t openapi_load_from_json_internal(
 
   return CDD_C_SUCCESS;
 
-cleanup: {
-  cdd_c_error_t rc_f = openapi_spec_free(out);
-  return (cdd_c_error_t)((int)rc | (int)rc_f);
-}
+cleanup: { return cdd_c_keep_err(rc, openapi_spec_free(out)); }
 }
 
 /*

@@ -2,7 +2,8 @@
  * @file test_codegen_enum_io.c
  * @brief Unit tests and mocks in test_codegen_enum_io.c.
  */
-/* clang-format off */#include "c_cdd/safe_crt_msvc.h"
+/* clang-format off */
+#include "c_cdd/safe_crt_msvc.h"
 
 #include <stdio.h>
 #include <string.h>

@@ -181,14 +181,22 @@ cdd_c_error_t client_gen_emit_mcp(FILE *hfile, FILE *cfile, const char *guard,
         if (fprintf(cfile, "      cdd_json_object_set_string(schema_obj, "
                            "\"type\", \"object\");\n") < 0)
           rc = CDD_C_ERROR_MEMORY;
-        if (fprintf(cfile, "      cdd_json_object_set_value(tool_obj, "
-                           "\"inputSchema\", schema_val);\n") < 0)
+        if (fprintf(
+                cfile,
+                "      if (cdd_json_object_set_value(tool_obj, "
+                "\"inputSchema\", schema_val) != CDD_C_SUCCESS) { "
+                "cdd_json_value_free(schema_val); "
+                "cdd_json_value_free(tool_val); cdd_json_value_free(root_val); "
+                "return CDD_C_ERROR_MEMORY; }\n") < 0)
           rc = CDD_C_ERROR_MEMORY;
         if (fprintf(cfile, "    }\n") < 0)
           rc = CDD_C_ERROR_MEMORY;
-        if (fprintf(cfile,
-                    "    cdd_json_array_append_value(tools_arr, tool_val);\n") <
-            0)
+        if (fprintf(
+                cfile,
+                "    if (cdd_json_array_append_value(tools_arr, tool_val) != "
+                "CDD_C_SUCCESS) { cdd_json_value_free(tool_val); "
+                "cdd_json_value_free(root_val); return CDD_C_ERROR_MEMORY; "
+                "}\n") < 0)
           rc = CDD_C_ERROR_MEMORY;
         if (fprintf(cfile, "  }\n") < 0)
           rc = CDD_C_ERROR_MEMORY;
@@ -235,7 +243,10 @@ cdd_c_error_t client_gen_emit_mcp(FILE *hfile, FILE *cfile, const char *guard,
                            "\"mimeType\", \"application/json\");\n") < 0)
           rc = CDD_C_ERROR_MEMORY;
         if (fprintf(cfile,
-                    "    cdd_json_array_append_value(res_arr, res_val);\n") < 0)
+                    "    if (cdd_json_array_append_value(res_arr, res_val) != "
+                    "CDD_C_SUCCESS) { cdd_json_value_free(res_val); "
+                    "cdd_json_value_free(root_val); return CDD_C_ERROR_MEMORY; "
+                    "}\n") < 0)
           rc = CDD_C_ERROR_MEMORY;
         if (fprintf(cfile, "  }\n") < 0)
           rc = CDD_C_ERROR_MEMORY;
@@ -298,8 +309,9 @@ cdd_c_error_t client_gen_emit_mcp(FILE *hfile, FILE *cfile, const char *guard,
                        spec->defined_schema_names[i]) == 0) {
               /* MATCHED! */
               char *escaped = NULL;
-              rc_esc =
-                  escape_c_string_literal(spec->raw_schema_json[k], &escaped);
+              rc_esc = cdd_c_keep_err(
+                  rc_esc,
+                  escape_c_string_literal(spec->raw_schema_json[k], &escaped));
               if (escaped) {
                 if (fprintf(cfile,
                             "    cdd_json_object_set_string(res_obj, \"text\", "
@@ -323,7 +335,10 @@ cdd_c_error_t client_gen_emit_mcp(FILE *hfile, FILE *cfile, const char *guard,
           }
         }
         if (fprintf(cfile,
-                    "    cdd_json_array_append_value(res_arr, res_val);\n") < 0)
+                    "    if (cdd_json_array_append_value(res_arr, res_val) != "
+                    "CDD_C_SUCCESS) { cdd_json_value_free(res_val); "
+                    "cdd_json_value_free(root_val); return CDD_C_ERROR_MEMORY; "
+                    "}\n") < 0)
           rc = CDD_C_ERROR_MEMORY;
         if (fprintf(cfile, "  }\n") < 0)
           rc = CDD_C_ERROR_MEMORY;
@@ -415,14 +430,18 @@ cdd_c_error_t client_gen_emit_mcp(FILE *hfile, FILE *cfile, const char *guard,
   if (fprintf(cfile,
               "  cdd_json_object_set_number(req_obj, \"id\", req_id);\n") < 0)
     rc = CDD_C_ERROR_MEMORY;
-  if (fprintf(cfile,
-              "  if (params) { JSON_Value *cp = NULL; "
-              "cdd_json_value_deep_copy((JSON_Value*)params, &cp); "
-              "cdd_json_object_set_value(req_obj, \"params\", cp); }\n") < 0)
+  if (fprintf(
+          cfile,
+          "  if (params) { JSON_Value *cp = NULL; "
+          "cdd_json_value_deep_copy((JSON_Value*)params, &cp); "
+          "if (cp && cdd_json_object_set_value(req_obj, \"params\", cp) != "
+          "CDD_C_SUCCESS) { cdd_json_value_free(cp); "
+          "cdd_json_value_free(req_val); return CDD_C_ERROR_MEMORY; } }\n") < 0)
     rc = CDD_C_ERROR_MEMORY;
   if (fprintf(cfile,
               "  cdd_json_serialize_to_string(req_val, &ret);\n  "
-              "if (out) *out = ret; else if (ret) free(ret);\n  "
+              "if (out) *out = ret; else if (ret) "
+              "cdd_json_free_serialized_string(ret);\n  "
               "cdd_json_value_free(req_val);\n  return CDD_C_SUCCESS;\n}\n\n") <
       0)
     rc = CDD_C_ERROR_MEMORY;
@@ -446,14 +465,18 @@ cdd_c_error_t client_gen_emit_mcp(FILE *hfile, FILE *cfile, const char *guard,
   if (fprintf(cfile,
               "  cdd_json_object_set_number(req_obj, \"id\", req_id);\n") < 0)
     rc = CDD_C_ERROR_MEMORY;
-  if (fprintf(cfile,
-              "  if (params) { JSON_Value *cp = NULL; "
-              "cdd_json_value_deep_copy((JSON_Value*)params, &cp); "
-              "cdd_json_object_set_value(req_obj, \"params\", cp); }\n") < 0)
+  if (fprintf(
+          cfile,
+          "  if (params) { JSON_Value *cp = NULL; "
+          "cdd_json_value_deep_copy((JSON_Value*)params, &cp); "
+          "if (cp && cdd_json_object_set_value(req_obj, \"params\", cp) != "
+          "CDD_C_SUCCESS) { cdd_json_value_free(cp); "
+          "cdd_json_value_free(req_val); return CDD_C_ERROR_MEMORY; } }\n") < 0)
     rc = CDD_C_ERROR_MEMORY;
   if (fprintf(cfile,
               "  cdd_json_serialize_to_string(req_val, &ret);\n  "
-              "if (out) *out = ret; else if (ret) free(ret);\n  "
+              "if (out) *out = ret; else if (ret) "
+              "cdd_json_free_serialized_string(ret);\n  "
               "cdd_json_value_free(req_val);\n  return CDD_C_SUCCESS;\n}\n\n") <
       0)
     rc = CDD_C_ERROR_MEMORY;
@@ -478,14 +501,18 @@ cdd_c_error_t client_gen_emit_mcp(FILE *hfile, FILE *cfile, const char *guard,
   if (fprintf(cfile,
               "  cdd_json_object_set_number(req_obj, \"id\", req_id);\n") < 0)
     rc = CDD_C_ERROR_MEMORY;
-  if (fprintf(cfile,
-              "  if (params) { JSON_Value *cp = NULL; "
-              "cdd_json_value_deep_copy((JSON_Value*)params, &cp); "
-              "cdd_json_object_set_value(req_obj, \"params\", cp); }\n") < 0)
+  if (fprintf(
+          cfile,
+          "  if (params) { JSON_Value *cp = NULL; "
+          "cdd_json_value_deep_copy((JSON_Value*)params, &cp); "
+          "if (cp && cdd_json_object_set_value(req_obj, \"params\", cp) != "
+          "CDD_C_SUCCESS) { cdd_json_value_free(cp); "
+          "cdd_json_value_free(req_val); return CDD_C_ERROR_MEMORY; } }\n") < 0)
     rc = CDD_C_ERROR_MEMORY;
   if (fprintf(cfile,
               "  cdd_json_serialize_to_string(req_val, &ret);\n  "
-              "if (out) *out = ret; else if (ret) free(ret);\n  "
+              "if (out) *out = ret; else if (ret) "
+              "cdd_json_free_serialized_string(ret);\n  "
               "cdd_json_value_free(req_val);\n  return CDD_C_SUCCESS;\n}\n\n") <
       0)
     rc = CDD_C_ERROR_MEMORY;
@@ -509,14 +536,18 @@ cdd_c_error_t client_gen_emit_mcp(FILE *hfile, FILE *cfile, const char *guard,
   if (fprintf(cfile,
               "  cdd_json_object_set_number(req_obj, \"id\", req_id);\n") < 0)
     rc = CDD_C_ERROR_MEMORY;
-  if (fprintf(cfile,
-              "  if (params) { JSON_Value *cp = NULL; "
-              "cdd_json_value_deep_copy((JSON_Value*)params, &cp); "
-              "cdd_json_object_set_value(req_obj, \"params\", cp); }\n") < 0)
+  if (fprintf(
+          cfile,
+          "  if (params) { JSON_Value *cp = NULL; "
+          "cdd_json_value_deep_copy((JSON_Value*)params, &cp); "
+          "if (cp && cdd_json_object_set_value(req_obj, \"params\", cp) != "
+          "CDD_C_SUCCESS) { cdd_json_value_free(cp); "
+          "cdd_json_value_free(req_val); return CDD_C_ERROR_MEMORY; } }\n") < 0)
     rc = CDD_C_ERROR_MEMORY;
   if (fprintf(cfile,
               "  cdd_json_serialize_to_string(req_val, &ret);\n  "
-              "if (out) *out = ret; else if (ret) free(ret);\n  "
+              "if (out) *out = ret; else if (ret) "
+              "cdd_json_free_serialized_string(ret);\n  "
               "cdd_json_value_free(req_val);\n  return CDD_C_SUCCESS;\n}\n\n") <
       0)
     rc = CDD_C_ERROR_MEMORY;
@@ -540,14 +571,18 @@ cdd_c_error_t client_gen_emit_mcp(FILE *hfile, FILE *cfile, const char *guard,
   if (fprintf(cfile,
               "  cdd_json_object_set_number(req_obj, \"id\", req_id);\n") < 0)
     rc = CDD_C_ERROR_MEMORY;
-  if (fprintf(cfile,
-              "  if (params) { JSON_Value *cp = NULL; "
-              "cdd_json_value_deep_copy((JSON_Value*)params, &cp); "
-              "cdd_json_object_set_value(req_obj, \"params\", cp); }\n") < 0)
+  if (fprintf(
+          cfile,
+          "  if (params) { JSON_Value *cp = NULL; "
+          "cdd_json_value_deep_copy((JSON_Value*)params, &cp); "
+          "if (cp && cdd_json_object_set_value(req_obj, \"params\", cp) != "
+          "CDD_C_SUCCESS) { cdd_json_value_free(cp); "
+          "cdd_json_value_free(req_val); return CDD_C_ERROR_MEMORY; } }\n") < 0)
     rc = CDD_C_ERROR_MEMORY;
   if (fprintf(cfile,
               "  cdd_json_serialize_to_string(req_val, &ret);\n  "
-              "if (out) *out = ret; else if (ret) free(ret);\n  "
+              "if (out) *out = ret; else if (ret) "
+              "cdd_json_free_serialized_string(ret);\n  "
               "cdd_json_value_free(req_val);\n  return CDD_C_SUCCESS;\n}\n\n") <
       0)
     rc = CDD_C_ERROR_MEMORY;
@@ -571,14 +606,18 @@ cdd_c_error_t client_gen_emit_mcp(FILE *hfile, FILE *cfile, const char *guard,
   if (fprintf(cfile,
               "  cdd_json_object_set_number(req_obj, \"id\", req_id);\n") < 0)
     rc = CDD_C_ERROR_MEMORY;
-  if (fprintf(cfile,
-              "  if (params) { JSON_Value *cp = NULL; "
-              "cdd_json_value_deep_copy((JSON_Value*)params, &cp); "
-              "cdd_json_object_set_value(req_obj, \"params\", cp); }\n") < 0)
+  if (fprintf(
+          cfile,
+          "  if (params) { JSON_Value *cp = NULL; "
+          "cdd_json_value_deep_copy((JSON_Value*)params, &cp); "
+          "if (cp && cdd_json_object_set_value(req_obj, \"params\", cp) != "
+          "CDD_C_SUCCESS) { cdd_json_value_free(cp); "
+          "cdd_json_value_free(req_val); return CDD_C_ERROR_MEMORY; } }\n") < 0)
     rc = CDD_C_ERROR_MEMORY;
   if (fprintf(cfile,
               "  cdd_json_serialize_to_string(req_val, &ret);\n  "
-              "if (out) *out = ret; else if (ret) free(ret);\n  "
+              "if (out) *out = ret; else if (ret) "
+              "cdd_json_free_serialized_string(ret);\n  "
               "cdd_json_value_free(req_val);\n  return CDD_C_SUCCESS;\n}\n\n") <
       0)
     rc = CDD_C_ERROR_MEMORY;
@@ -602,14 +641,18 @@ cdd_c_error_t client_gen_emit_mcp(FILE *hfile, FILE *cfile, const char *guard,
   if (fprintf(cfile,
               "  cdd_json_object_set_number(req_obj, \"id\", req_id);\n") < 0)
     rc = CDD_C_ERROR_MEMORY;
-  if (fprintf(cfile,
-              "  if (params) { JSON_Value *cp = NULL; "
-              "cdd_json_value_deep_copy((JSON_Value*)params, &cp); "
-              "cdd_json_object_set_value(req_obj, \"params\", cp); }\n") < 0)
+  if (fprintf(
+          cfile,
+          "  if (params) { JSON_Value *cp = NULL; "
+          "cdd_json_value_deep_copy((JSON_Value*)params, &cp); "
+          "if (cp && cdd_json_object_set_value(req_obj, \"params\", cp) != "
+          "CDD_C_SUCCESS) { cdd_json_value_free(cp); "
+          "cdd_json_value_free(req_val); return CDD_C_ERROR_MEMORY; } }\n") < 0)
     rc = CDD_C_ERROR_MEMORY;
   if (fprintf(cfile,
               "  cdd_json_serialize_to_string(req_val, &ret);\n  "
-              "if (out) *out = ret; else if (ret) free(ret);\n  "
+              "if (out) *out = ret; else if (ret) "
+              "cdd_json_free_serialized_string(ret);\n  "
               "cdd_json_value_free(req_val);\n  return CDD_C_SUCCESS;\n}\n\n") <
       0)
     rc = CDD_C_ERROR_MEMORY;
@@ -633,14 +676,18 @@ cdd_c_error_t client_gen_emit_mcp(FILE *hfile, FILE *cfile, const char *guard,
   if (fprintf(cfile,
               "  cdd_json_object_set_number(req_obj, \"id\", req_id);\n") < 0)
     rc = CDD_C_ERROR_MEMORY;
-  if (fprintf(cfile,
-              "  if (params) { JSON_Value *cp = NULL; "
-              "cdd_json_value_deep_copy((JSON_Value*)params, &cp); "
-              "cdd_json_object_set_value(req_obj, \"params\", cp); }\n") < 0)
+  if (fprintf(
+          cfile,
+          "  if (params) { JSON_Value *cp = NULL; "
+          "cdd_json_value_deep_copy((JSON_Value*)params, &cp); "
+          "if (cp && cdd_json_object_set_value(req_obj, \"params\", cp) != "
+          "CDD_C_SUCCESS) { cdd_json_value_free(cp); "
+          "cdd_json_value_free(req_val); return CDD_C_ERROR_MEMORY; } }\n") < 0)
     rc = CDD_C_ERROR_MEMORY;
   if (fprintf(cfile,
               "  cdd_json_serialize_to_string(req_val, &ret);\n  "
-              "if (out) *out = ret; else if (ret) free(ret);\n  "
+              "if (out) *out = ret; else if (ret) "
+              "cdd_json_free_serialized_string(ret);\n  "
               "cdd_json_value_free(req_val);\n  return CDD_C_SUCCESS;\n}\n\n") <
       0)
     rc = CDD_C_ERROR_MEMORY;
@@ -664,14 +711,18 @@ cdd_c_error_t client_gen_emit_mcp(FILE *hfile, FILE *cfile, const char *guard,
   if (fprintf(cfile,
               "  cdd_json_object_set_number(req_obj, \"id\", req_id);\n") < 0)
     rc = CDD_C_ERROR_MEMORY;
-  if (fprintf(cfile,
-              "  if (params) { JSON_Value *cp = NULL; "
-              "cdd_json_value_deep_copy((JSON_Value*)params, &cp); "
-              "cdd_json_object_set_value(req_obj, \"params\", cp); }\n") < 0)
+  if (fprintf(
+          cfile,
+          "  if (params) { JSON_Value *cp = NULL; "
+          "cdd_json_value_deep_copy((JSON_Value*)params, &cp); "
+          "if (cp && cdd_json_object_set_value(req_obj, \"params\", cp) != "
+          "CDD_C_SUCCESS) { cdd_json_value_free(cp); "
+          "cdd_json_value_free(req_val); return CDD_C_ERROR_MEMORY; } }\n") < 0)
     rc = CDD_C_ERROR_MEMORY;
   if (fprintf(cfile,
               "  cdd_json_serialize_to_string(req_val, &ret);\n  "
-              "if (out) *out = ret; else if (ret) free(ret);\n  "
+              "if (out) *out = ret; else if (ret) "
+              "cdd_json_free_serialized_string(ret);\n  "
               "cdd_json_value_free(req_val);\n  return CDD_C_SUCCESS;\n}\n\n") <
       0)
     rc = CDD_C_ERROR_MEMORY;
@@ -695,14 +746,18 @@ cdd_c_error_t client_gen_emit_mcp(FILE *hfile, FILE *cfile, const char *guard,
   if (fprintf(cfile,
               "  cdd_json_object_set_number(req_obj, \"id\", req_id);\n") < 0)
     rc = CDD_C_ERROR_MEMORY;
-  if (fprintf(cfile,
-              "  if (params) { JSON_Value *cp = NULL; "
-              "cdd_json_value_deep_copy((JSON_Value*)params, &cp); "
-              "cdd_json_object_set_value(req_obj, \"params\", cp); }\n") < 0)
+  if (fprintf(
+          cfile,
+          "  if (params) { JSON_Value *cp = NULL; "
+          "cdd_json_value_deep_copy((JSON_Value*)params, &cp); "
+          "if (cp && cdd_json_object_set_value(req_obj, \"params\", cp) != "
+          "CDD_C_SUCCESS) { cdd_json_value_free(cp); "
+          "cdd_json_value_free(req_val); return CDD_C_ERROR_MEMORY; } }\n") < 0)
     rc = CDD_C_ERROR_MEMORY;
   if (fprintf(cfile,
               "  cdd_json_serialize_to_string(req_val, &ret);\n  "
-              "if (out) *out = ret; else if (ret) free(ret);\n  "
+              "if (out) *out = ret; else if (ret) "
+              "cdd_json_free_serialized_string(ret);\n  "
               "cdd_json_value_free(req_val);\n  return CDD_C_SUCCESS;\n}\n\n") <
       0)
     rc = CDD_C_ERROR_MEMORY;
@@ -726,14 +781,18 @@ cdd_c_error_t client_gen_emit_mcp(FILE *hfile, FILE *cfile, const char *guard,
   if (fprintf(cfile,
               "  cdd_json_object_set_number(req_obj, \"id\", req_id);\n") < 0)
     rc = CDD_C_ERROR_MEMORY;
-  if (fprintf(cfile,
-              "  if (params) { JSON_Value *cp = NULL; "
-              "cdd_json_value_deep_copy((JSON_Value*)params, &cp); "
-              "cdd_json_object_set_value(req_obj, \"params\", cp); }\n") < 0)
+  if (fprintf(
+          cfile,
+          "  if (params) { JSON_Value *cp = NULL; "
+          "cdd_json_value_deep_copy((JSON_Value*)params, &cp); "
+          "if (cp && cdd_json_object_set_value(req_obj, \"params\", cp) != "
+          "CDD_C_SUCCESS) { cdd_json_value_free(cp); "
+          "cdd_json_value_free(req_val); return CDD_C_ERROR_MEMORY; } }\n") < 0)
     rc = CDD_C_ERROR_MEMORY;
   if (fprintf(cfile,
               "  cdd_json_serialize_to_string(req_val, &ret);\n  "
-              "if (out) *out = ret; else if (ret) free(ret);\n  "
+              "if (out) *out = ret; else if (ret) "
+              "cdd_json_free_serialized_string(ret);\n  "
               "cdd_json_value_free(req_val);\n  return CDD_C_SUCCESS;\n}\n\n") <
       0)
     rc = CDD_C_ERROR_MEMORY;
@@ -757,14 +816,18 @@ cdd_c_error_t client_gen_emit_mcp(FILE *hfile, FILE *cfile, const char *guard,
   if (fprintf(cfile,
               "  cdd_json_object_set_number(req_obj, \"id\", req_id);\n") < 0)
     rc = CDD_C_ERROR_MEMORY;
-  if (fprintf(cfile,
-              "  if (params) { JSON_Value *cp = NULL; "
-              "cdd_json_value_deep_copy((JSON_Value*)params, &cp); "
-              "cdd_json_object_set_value(req_obj, \"params\", cp); }\n") < 0)
+  if (fprintf(
+          cfile,
+          "  if (params) { JSON_Value *cp = NULL; "
+          "cdd_json_value_deep_copy((JSON_Value*)params, &cp); "
+          "if (cp && cdd_json_object_set_value(req_obj, \"params\", cp) != "
+          "CDD_C_SUCCESS) { cdd_json_value_free(cp); "
+          "cdd_json_value_free(req_val); return CDD_C_ERROR_MEMORY; } }\n") < 0)
     rc = CDD_C_ERROR_MEMORY;
   if (fprintf(cfile,
               "  cdd_json_serialize_to_string(req_val, &ret);\n  "
-              "if (out) *out = ret; else if (ret) free(ret);\n  "
+              "if (out) *out = ret; else if (ret) "
+              "cdd_json_free_serialized_string(ret);\n  "
               "cdd_json_value_free(req_val);\n  return CDD_C_SUCCESS;\n}\n\n") <
       0)
     rc = CDD_C_ERROR_MEMORY;
@@ -788,30 +851,29 @@ cdd_c_error_t client_gen_emit_mcp(FILE *hfile, FILE *cfile, const char *guard,
   if (fprintf(cfile,
               "  cdd_json_object_set_number(req_obj, \"id\", req_id);\n") < 0)
     rc = CDD_C_ERROR_MEMORY;
-  if (fprintf(cfile,
-              "  if (params) { JSON_Value *cp = NULL; "
-              "cdd_json_value_deep_copy((JSON_Value*)params, &cp); "
-              "cdd_json_object_set_value(req_obj, \"params\", cp); }\n") < 0)
+  if (fprintf(
+          cfile,
+          "  if (params) { JSON_Value *cp = NULL; "
+          "cdd_json_value_deep_copy((JSON_Value*)params, &cp); "
+          "if (cp && cdd_json_object_set_value(req_obj, \"params\", cp) != "
+          "CDD_C_SUCCESS) { cdd_json_value_free(cp); "
+          "cdd_json_value_free(req_val); return CDD_C_ERROR_MEMORY; } }\n") < 0)
     rc = CDD_C_ERROR_MEMORY;
   if (fprintf(cfile,
               "  cdd_json_serialize_to_string(req_val, &ret);\n  "
-              "if (out) *out = ret; else if (ret) free(ret);\n  "
+              "if (out) *out = ret; else if (ret) "
+              "cdd_json_free_serialized_string(ret);\n  "
               "cdd_json_value_free(req_val);\n  return CDD_C_SUCCESS;\n}\n\n") <
       0)
     rc = CDD_C_ERROR_MEMORY;
   if (fprintf(hfile, "#ifdef __cplusplus\n}\n#endif\n") < 0) {
-    rc = CDD_C_SUCCESS;
+    rc = CDD_C_ERROR_IO;
     goto cleanup;
   }
-  rc = (fprintf(hfile, "#endif /* %s */\n", guard) < 0) ? CDD_C_ERROR_IO
-                                                        : CDD_C_SUCCESS;
-  if (rc != CDD_C_SUCCESS) {
+  if (fprintf(hfile, "#endif /* %s */\n", guard) < 0) {
+    rc = CDD_C_ERROR_IO;
     goto cleanup;
   }
 
-cleanup:
-  if (rc != CDD_C_SUCCESS) {
-    return cdd_c_keep_err(rc, rc_esc);
-  }
-  return CDD_C_SUCCESS;
+cleanup: { return cdd_c_keep_err(rc, rc_esc); }
 }

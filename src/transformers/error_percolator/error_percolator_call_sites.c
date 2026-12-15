@@ -269,8 +269,7 @@ C_CDD_EXPORT cdd_c_error_t cdd_rewrite_call_sites(cdd_cst_tree_t *tree,
                   semi_idx += temp->num_children;
                 node = parent_ptr;
 
-                rc_free = (cdd_c_error_t)((int)rc_free |
-                                          (int)cdd_cst_builder_free(&bld));
+                rc_free = CDD_C_FIRST_ERR(rc_free, cdd_cst_builder_free(&bld));
                 C_CDD_FREE(temp->children);
                 C_CDD_FREE(temp);
 
@@ -336,8 +335,7 @@ C_CDD_EXPORT cdd_c_error_t cdd_rewrite_call_sites(cdd_cst_tree_t *tree,
                   node = parent_ptr;
                 }
 
-                rc_free = (cdd_c_error_t)((int)rc_free |
-                                          (int)cdd_cst_builder_free(&bld));
+                rc_free = CDD_C_FIRST_ERR(rc_free, cdd_cst_builder_free(&bld));
                 C_CDD_FREE(temp->children);
                 C_CDD_FREE(temp);
                 break;

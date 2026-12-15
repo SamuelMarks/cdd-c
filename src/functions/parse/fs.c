@@ -120,9 +120,13 @@ cdd_c_error_t errno_to_cdd_error(int err) {
 }
 
 #ifdef _WIN32
+#include <process.h>
 #ifndef WIN32_LEAN_AND_MEAN
 /** @brief Exclude rarely-used stuff from Windows headers. */
 #define WIN32_LEAN_AND_MEAN
+#endif
+#if defined(_MSC_VER)
+#include <share.h>
 #endif
 #if !defined(_MSC_VER) || defined(__INTEL_COMPILER)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -831,4 +835,318 @@ out_error:
   close(fd_from);
   return CDD_C_SUCCESS;
 #endif
+}
+
+/**
+ * @brief Lexically normalize a filesystem path, collapsing duplicate
+ * separators, `.` segments, and `segment/..` components while preserving drive
+ * prefixes and root slashes.
+ *
+ * @param[in] path Input filesystem path string.
+ * @param[out] out_norm Pointer receiving newly allocated normalized path.
+ * @return `CDD_C_SUCCESS` on success, `CDD_C_ERROR_INVALID_ARGUMENT` if NULL,
+ * or `CDD_C_ERROR_MEMORY` on allocation failure.
+ */
+cdd_c_error_t fs_path_normalize(const char *path, char **out_norm) {
+  struct fs_seg_t {
+    const char *s; /**< Segment start pointer */
+    size_t len;    /**< Segment byte length */
+  };
+  struct fs_seg_t *segs = NULL;
+  size_t num_segs = 0;
+  size_t cap_segs = 0;
+  const char *p;
+  char drive[3];
+  int is_abs = 0;
+  int is_unc = 0;
+  size_t out_cap = 4;
+  size_t si;
+  char *res = NULL;
+  size_t w = 0;
+
+  if (!path || !out_norm)
+    return CDD_C_ERROR_INVALID_ARGUMENT;
+  *out_norm = NULL;
+
+  drive[0] = '\0';
+  p = path;
+  if (isalpha((unsigned char)p[0]) && p[1] == ':') {
+    drive[0] = p[0];
+    drive[1] = ':';
+    drive[2] = '\0';
+    p += 2;
+  }
+
+  if (drive[0] == '\0' && (p[0] == '/' || p[0] == '\\') &&
+      (p[1] == '/' || p[1] == '\\') && p[2] != '/' && p[2] != '\\' &&
+      p[2] != '\0') {
+    is_unc = 1;
+    is_abs = 1;
+    p += 2;
+  } else if (p[0] == '/' || p[0] == '\\') {
+    is_abs = 1;
+    while (*p == '/' || *p == '\\')
+      p++;
+  }
+
+  while (*p != '\0') {
+    const char *seg_s;
+    size_t seg_l;
+    while (*p == '/' || *p == '\\')
+      p++;
+    if (*p == '\0')
+      break;
+    seg_s = p;
+    while (*p != '\0' && *p != '/' && *p != '\\')
+      p++;
+    seg_l = (size_t)(p - seg_s);
+    if (seg_l == 1 && seg_s[0] == '.') {
+      continue;
+    }
+    if (seg_l == 2 && memcmp(seg_s, "..", 2) == 0) {
+      if (num_segs > 0 && !(segs[num_segs - 1].len == 2 &&
+                            memcmp(segs[num_segs - 1].s, "..", 2) == 0)) {
+        num_segs--;
+        continue;
+      }
+      if (is_abs)
+        continue;
+    }
+    if (num_segs >= cap_segs) {
+      size_t new_cap = (cap_segs == 0) ? 8u : (cap_segs * 2u);
+      struct fs_seg_t *nb = (struct fs_seg_t *)C_CDD_REALLOC(
+          (void *)segs, new_cap * sizeof(struct fs_seg_t));
+      if (!nb) {
+        C_CDD_FREE((void *)segs);
+        return CDD_C_ERROR_MEMORY;
+      }
+      segs = nb;
+      cap_segs = new_cap;
+    }
+    segs[num_segs].s = seg_s;
+    segs[num_segs].len = seg_l;
+    num_segs++;
+  }
+
+  for (si = 0; si < num_segs; si++) {
+    out_cap += segs[si].len + 1u;
+  }
+  res = (char *)C_CDD_MALLOC(out_cap + 4u);
+  if (!res) {
+    C_CDD_FREE((void *)segs);
+    return CDD_C_ERROR_MEMORY;
+  }
+
+  if (drive[0] != '\0') {
+    res[w++] = drive[0];
+    res[w++] = ':';
+  }
+  if (is_unc) {
+    res[w++] = '/';
+    res[w++] = '/';
+  } else if (is_abs) {
+    res[w++] = '/';
+  }
+
+  for (si = 0; si < num_segs; si++) {
+    if (si > 0)
+      res[w++] = '/';
+    memcpy(res + w, segs[si].s, segs[si].len);
+    w += segs[si].len;
+  }
+  if (w == 0 || (drive[0] != '\0' && !is_abs && num_segs == 0)) {
+    res[w++] = '.';
+  }
+  res[w] = '\0';
+  C_CDD_FREE((void *)segs);
+  *out_norm = res;
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Atomically write string content to `dest_path`, short-circuiting when
+ * existing file bytes match `content` (preserving mtimes) and publishing via a
+ * sibling temporary file rename (`MoveFileExA` on Windows, `rename` on POSIX).
+ *
+ * @param[in] dest_path Target file path to write.
+ * @param[in] content Null-terminated string content to write.
+ * @return `CDD_C_SUCCESS` on success, `CDD_C_ERROR_INVALID_ARGUMENT` if
+ * `dest_path` is NULL or a directory, or `CDD_C_ERROR_IO` /
+ * `CDD_C_ERROR_MEMORY` on failure.
+ */
+cdd_c_error_t fs_atomic_write_file(const char *dest_path, const char *content) {
+  static unsigned long s_tmp_seq = 0;
+  int dest_is_dir = 0;
+  char *parent_dir = NULL;
+  char *tmp_path = NULL;
+  FILE *existing_f = NULL;
+  FILE *tmp_f = NULL;
+  size_t content_len;
+  unsigned long seq;
+  unsigned long pid_ul;
+  size_t tmp_cap;
+  cdd_c_error_t rc;
+
+  if (!content)
+    return CDD_C_ERROR_INVALID_ARGUMENT;
+
+  rc = fs_is_directory(dest_path, &dest_is_dir);
+  if (rc != CDD_C_SUCCESS)
+    return rc;
+  if (dest_is_dir)
+    return CDD_C_ERROR_INVALID_ARGUMENT;
+
+  content_len = strlen(content);
+
+  /* 1. Compare-before-write short-circuit to preserve mtimes and avoid write
+        locks when `dest_path` already contains identical bytes */
+#if defined(_MSC_VER)
+  existing_f = _fsopen(dest_path, "rb", _SH_DENYNO);
+#else
+  existing_f = fopen(dest_path, "rb");
+#endif
+  if (existing_f != NULL) {
+    char cmp_buf[4096];
+    size_t off = 0;
+    int matches = 1;
+    while (off < content_len) {
+      size_t chunk = (content_len - off < sizeof(cmp_buf)) ? (content_len - off)
+                                                           : sizeof(cmp_buf);
+      size_t nrd = fread(cmp_buf, 1, chunk, existing_f);
+      if (nrd != chunk || memcmp(cmp_buf, content + off, chunk) != 0) {
+        matches = 0;
+        break;
+      }
+      off += chunk;
+    }
+    if (matches && fgetc(existing_f) != EOF)
+      matches = 0;
+    fclose(existing_f);
+    if (matches)
+      return CDD_C_SUCCESS;
+  }
+
+  /* 2. Ensure parent directory exists */
+  rc = get_dirname(dest_path, &parent_dir);
+  if (rc != CDD_C_SUCCESS)
+    return rc;
+  if (strcmp(parent_dir, ".") != 0) {
+    rc = makedirs(parent_dir);
+    if (rc != CDD_C_SUCCESS) {
+      C_CDD_FREE(parent_dir);
+      return rc;
+    }
+  }
+
+  /* 3. Format unique sibling temporary path `<dest_path>.<pid>.<seq>.cddtmp` */
+  seq = ++s_tmp_seq;
+#if defined(_WIN32)
+  pid_ul = (unsigned long)_getpid();
+#elif defined(__DOS__) || defined(__WATCOMC__)
+  pid_ul = 0UL;
+#else
+  pid_ul = (unsigned long)getpid();
+#endif
+
+#if defined(__DOS__)
+  tmp_cap = strlen(parent_dir) + 32u;
+  tmp_path = (char *)C_CDD_MALLOC(tmp_cap);
+  if (!tmp_path) {
+    C_CDD_FREE(parent_dir);
+    return CDD_C_ERROR_MEMORY;
+  }
+  CDD_SNPRINTF(tmp_path, tmp_cap, "%s%c$CD%05lu.TMP", parent_dir, PATH_SEP_C,
+               seq % 100000UL);
+#else
+  tmp_cap = strlen(dest_path) + 64u;
+  tmp_path = (char *)C_CDD_MALLOC(tmp_cap);
+  if (!tmp_path) {
+    C_CDD_FREE(parent_dir);
+    return CDD_C_ERROR_MEMORY;
+  }
+#if defined(_MSC_VER)
+  sprintf_s(tmp_path, tmp_cap, "%s.%lu.%lu.cddtmp", dest_path, pid_ul, seq);
+#else
+  CDD_SNPRINTF(tmp_path, tmp_cap, "%s.%lu.%lu.cddtmp", dest_path, pid_ul, seq);
+#endif
+#endif
+  C_CDD_FREE(parent_dir);
+
+#if defined(_MSC_VER)
+  if (fopen_s(&tmp_f, tmp_path, "wb") != 0)
+    tmp_f = NULL;
+#else
+  tmp_f = fopen(tmp_path, "wb");
+#endif
+  if (!tmp_f) {
+    C_CDD_FREE(tmp_path);
+    return CDD_C_ERROR_INVALID_ARGUMENT;
+  }
+
+  {
+    size_t written = fwrite(content, 1, content_len, tmp_f);
+    int fl_rc = fflush(tmp_f);
+    int cl_rc = fclose(tmp_f);
+#ifdef CDD_BUILD_TESTS
+    if (g_fail_io_after == 88) {
+      written = content_len + 1u;
+    }
+#endif
+    if ((written != content_len) | (fl_rc != 0) | (cl_rc != 0)) {
+      delete_file(tmp_path);
+      C_CDD_FREE(tmp_path);
+      return CDD_C_ERROR_IO;
+    }
+  }
+
+  /* 4. Atomically publish `tmp_path` -> `dest_path` */
+#if defined(_WIN32)
+  {
+    int attempt;
+    int moved = 0;
+    for (attempt = 0; attempt < 16; attempt++) {
+      if (MoveFileExA(tmp_path, dest_path, 0x1UL | 0x8UL) != 0) {
+        moved = 1;
+        break;
+      }
+      {
+        unsigned long werr = GetLastError();
+        if (werr != 5UL && werr != 32UL)
+          break;
+        Sleep(2UL);
+      }
+    }
+    if (!moved) {
+      delete_file(tmp_path);
+      C_CDD_FREE(tmp_path);
+      return CDD_C_ERROR_IO;
+    }
+  }
+#elif defined(__DOS__) || defined(__WATCOMC__)
+  if (access(dest_path, F_OK) == 0) {
+    delete_file(dest_path);
+  }
+  if (rename(tmp_path, dest_path) != 0) {
+    delete_file(tmp_path);
+    C_CDD_FREE(tmp_path);
+    return CDD_C_ERROR_IO;
+  }
+#else
+  {
+    int ren_rc = rename(tmp_path, dest_path);
+#ifdef CDD_BUILD_TESTS
+    if (g_fail_io_after == 89) {
+      ren_rc = -1;
+    }
+#endif
+    if (ren_rc != 0) {
+      delete_file(tmp_path);
+      C_CDD_FREE(tmp_path);
+      return CDD_C_ERROR_IO;
+    }
+  }
+#endif
+
+  C_CDD_FREE(tmp_path);
+  return CDD_C_SUCCESS;
 }

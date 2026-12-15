@@ -2,8 +2,6 @@
  * @file test_codegen_enum.h
  * @brief Unit tests and mocks in test_codegen_enum.h.
  */
-#include "cdd_test_helpers_export.h"
-CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
 
 #ifndef TEST_CODEGEN_ENUM_H
 #define TEST_CODEGEN_ENUM_H
@@ -14,12 +12,15 @@ extern "C" {
 
 /* clang-format off */
 #include "c_cdd_export.h"
+#include "cdd_test_helpers_export.h"
 #include "c_cdd/memory.h"
 #include "classes/emit/enum.h"
 #include <greatest.h>
 #include <stdio.h>
 #include <stdlib.h>
 /* clang-format on */
+
+CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
 
 /* Moved extern declarations for C89 compliance */
 extern C_CDD_EXPORT int g_cdd_strdup_fail;

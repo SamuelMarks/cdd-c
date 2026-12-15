@@ -22,7 +22,6 @@ extern "C" {
 #include "functions/parse/str.h"
 #include "greatest.h"
 #include "openapi/parse/openapi.h"
-/* clang-format on */
 
 #ifndef C_CDD_STR_LIT
 /**
@@ -915,6 +914,7 @@ TEST test_client_body_fail_is_primitive_type_branches(void) {
 #include "emit/test_codegen_client_body_io_failures.h"
 #include "emit/test_codegen_client_body_operations.h"
 #include "emit/test_codegen_client_body_params.h"
+/* clang-format on */
 
 /**
  * @brief Executes the client_body_internals_suite test suite.

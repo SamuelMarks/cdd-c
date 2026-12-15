@@ -23,6 +23,13 @@ extern "C" {
 #include "transformers/c_lowering/c_lowering_internal.h"
 /* clang-format on */
 
+#ifdef CDD_BUILD_TESTS
+/** @brief External semantic fault-injection step counter. */
+extern C_CDD_EXPORT int g_cdd_sem_fail_step;
+/** @brief External type-eval fault-injection step counter. */
+extern C_CDD_EXPORT int g_cdd_te_fail_step;
+#endif
+
 /**
  * @brief Golden regression test for Phase 3.1 Modern & Legacy MSVC passes
  * (VLAs + hybrid mode + `sizeof(vla)`, array param qualifiers `[static N]` /
@@ -830,30 +837,30 @@ TEST test_c_lowering_complete_coverage(void) {
         cfg.vla_mode = CDD_VLA_MODE_HYBRID;
       }
       for (fkind = 0; fkind < 5; fkind++) {
+        volatile int *fctr =
+            (fkind == 0)
+                ? &g_cdd_alloc_fail
+                : ((fkind == 1)
+                       ? &g_cdd_strdup_fail
+                       : ((fkind == 2)
+                              ? &g_cdd_cst_realloc_fail
+                              : ((fkind == 3) ? &g_cdd_cst_alloc_token_fail
+                                              : &g_cdd_cst_alloc_node_fail)));
         for (fi = 1; fi <= 35; fi++) {
           cdd_c_error_t rc;
+          int rem;
           ASSERT_EQ(CDD_C_SUCCESS,
                     cdd_cst_parse(az_span_create_from_str(src_p), &tree));
-          if (fkind == 0)
-            g_cdd_alloc_fail = fi;
-          else if (fkind == 1)
-            g_cdd_strdup_fail = fi;
-          else if (fkind == 2)
-            g_cdd_cst_realloc_fail = fi;
-          else if (fkind == 3)
-            g_cdd_cst_alloc_token_fail = fi;
-          else
-            g_cdd_cst_alloc_node_fail = fi;
+          *fctr = fi;
           rc = cdd_transform_c_lowering(tree, &cfg);
-          g_cdd_alloc_fail = 0;
-          g_cdd_strdup_fail = 0;
-          g_cdd_cst_realloc_fail = 0;
-          g_cdd_cst_alloc_token_fail = 0;
-          g_cdd_cst_alloc_node_fail = 0;
+          rem = *fctr;
+          *fctr = 0;
           g_cdd_last_alloc_err = rc;
           ASSERT(rc == CDD_C_SUCCESS || rc == CDD_C_ERROR_MEMORY);
           ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
           tree = NULL;
+          if (rc == CDD_C_SUCCESS && rem > 0)
+            break;
         }
       }
     }
@@ -1067,69 +1074,32 @@ TEST test_c_lowering_complete_coverage(void) {
       tree = NULL;
 
 #ifdef CDD_BUILD_TESTS
-      for (fi = 1; fi <= 28; fi++) {
-        ASSERT_EQ(
-            CDD_C_SUCCESS,
-            cdd_cst_parse(az_span_create_from_str(k_low_micro[mi]), &tree));
-        g_gnu_malloc_fail = fi;
-        g_cdd_last_alloc_err = cdd_transform_c_lowering(tree, &cfg);
-        g_gnu_malloc_fail = 0;
-        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-        tree = NULL;
-
-        ASSERT_EQ(
-            CDD_C_SUCCESS,
-            cdd_cst_parse(az_span_create_from_str(k_low_micro[mi]), &tree));
-        g_gnu_replace_fail = fi;
-        g_cdd_last_alloc_err = cdd_transform_c_lowering(tree, &cfg);
-        g_gnu_replace_fail = 0;
-        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-        tree = NULL;
-
-        ASSERT_EQ(
-            CDD_C_SUCCESS,
-            cdd_cst_parse(az_span_create_from_str(k_low_micro[mi]), &tree));
-        g_gnu_bld_fail = fi;
-        g_cdd_last_alloc_err = cdd_transform_c_lowering(tree, &cfg);
-        g_gnu_bld_fail = 0;
-        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-        tree = NULL;
-
-        ASSERT_EQ(
-            CDD_C_SUCCESS,
-            cdd_cst_parse(az_span_create_from_str(k_low_micro[mi]), &tree));
-        g_cdd_alloc_fail = fi;
-        g_cdd_last_alloc_err = cdd_transform_c_lowering(tree, &cfg);
-        g_cdd_alloc_fail = 0;
-        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-        tree = NULL;
-
-        ASSERT_EQ(
-            CDD_C_SUCCESS,
-            cdd_cst_parse(az_span_create_from_str(k_low_micro[mi]), &tree));
-        g_cdd_cst_alloc_token_fail = fi;
-        g_cdd_last_alloc_err = cdd_transform_c_lowering(tree, &cfg);
-        g_cdd_cst_alloc_token_fail = 0;
-        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-        tree = NULL;
-
-        ASSERT_EQ(
-            CDD_C_SUCCESS,
-            cdd_cst_parse(az_span_create_from_str(k_low_micro[mi]), &tree));
-        g_cdd_cst_realloc_fail = fi;
-        g_cdd_last_alloc_err = cdd_transform_c_lowering(tree, &cfg);
-        g_cdd_cst_realloc_fail = 0;
-        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-        tree = NULL;
-
-        ASSERT_EQ(
-            CDD_C_SUCCESS,
-            cdd_cst_parse(az_span_create_from_str(k_low_micro[mi]), &tree));
-        g_cdd_cst_alloc_node_fail = fi;
-        g_cdd_last_alloc_err = cdd_transform_c_lowering(tree, &cfg);
-        g_cdd_cst_alloc_node_fail = 0;
-        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-        tree = NULL;
+      {
+        volatile int *k_mctrs[7];
+        int ci_m;
+        k_mctrs[0] = &g_gnu_malloc_fail;
+        k_mctrs[1] = &g_gnu_replace_fail;
+        k_mctrs[2] = &g_gnu_bld_fail;
+        k_mctrs[3] = &g_cdd_alloc_fail;
+        k_mctrs[4] = &g_cdd_cst_alloc_token_fail;
+        k_mctrs[5] = &g_cdd_cst_realloc_fail;
+        k_mctrs[6] = &g_cdd_cst_alloc_node_fail;
+        for (ci_m = 0; ci_m < 7; ci_m++) {
+          for (fi = 1; fi <= 28; fi++) {
+            int rem;
+            ASSERT_EQ(
+                CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_low_micro[mi]), &tree));
+            *k_mctrs[ci_m] = fi;
+            g_cdd_last_alloc_err = cdd_transform_c_lowering(tree, &cfg);
+            rem = *k_mctrs[ci_m];
+            *k_mctrs[ci_m] = 0;
+            ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+            tree = NULL;
+            if (g_cdd_last_alloc_err == CDD_C_SUCCESS && rem > 0)
+              break;
+          }
+        }
       }
       {
         int total_steps = 0;
@@ -3345,10 +3315,11 @@ TEST test_c_lowering_repro_1_2_3_anon_atomic_c23_safety(void) {
         "  return n->score + arr[j].score + s.score + o->score + ta.uid;\n"
         "}\n";
     cdd_target_msvc_profile_t keep_profs[4];
+    cdd_target_msvc_profile_t flat_profs[2];
     int pi;
     keep_profs[0] = CDD_TARGET_PROFILE_ISO_C99;
-    keep_profs[1] = CDD_TARGET_PROFILE_MSVC_MODERN;
-    keep_profs[2] = CDD_TARGET_PROFILE_MSVC_LEGACY;
+    keep_profs[1] = CDD_TARGET_PROFILE_ISO_C11;
+    keep_profs[2] = CDD_TARGET_PROFILE_MSVC_MODERN;
     keep_profs[3] = CDD_TARGET_PROFILE_WATCOM;
 
     for (pi = 0; pi < 4; pi++) {
@@ -3359,7 +3330,7 @@ TEST test_c_lowering_repro_1_2_3_anon_atomic_c23_safety(void) {
       ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
       ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
       ASSERT(strstr(out, "_cdd_anon_") == NULL);
-      ASSERT(strstr(out, "__anon_") == NULL);
+      ASSERT(strstr(out, "__cdd_anon_") == NULL);
       ASSERT(strstr(out, "n->score = 1.0;") != NULL);
       ASSERT(strstr(out, "n->str.p = 0;") != NULL);
       ASSERT(strstr(out, "arr[j].score = 2.0;") != NULL);
@@ -3369,24 +3340,29 @@ TEST test_c_lowering_repro_1_2_3_anon_atomic_c23_safety(void) {
       tree = NULL;
     }
 
-    memset(&cfg, 0, sizeof(cfg));
-    cfg.target_profile = CDD_TARGET_PROFILE_ISO_C89;
-    ASSERT_EQ(CDD_C_SUCCESS,
-              cdd_cst_parse(az_span_create_from_str(k_anon_src), &tree));
-    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
-    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
-    ASSERT(strstr(out, "__anon_0;") != NULL ||
-           strstr(out, "} __anon_") != NULL);
-    ASSERT(strstr(out, ".score") != NULL);
-    ASSERT(strstr(out, "arr[j].__anon_") != NULL);
-    ASSERT(strstr(out, "n->__anon_") != NULL);
-    ASSERT(strstr(out, "s.__anon_") != NULL);
-    ASSERT(strstr(out, "ta.__anon_") != NULL);
-    ASSERT(strstr(out, "o->score") != NULL);
-    free(out);
-    out = NULL;
-    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-    tree = NULL;
+    flat_profs[0] = CDD_TARGET_PROFILE_ISO_C89;
+    flat_profs[1] = CDD_TARGET_PROFILE_MSVC_LEGACY;
+    for (pi = 0; pi < 2; pi++) {
+      memset(&cfg, 0, sizeof(cfg));
+      cfg.target_profile = flat_profs[pi];
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_anon_src), &tree));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+      ASSERT(strstr(out, "#pragma warning") == NULL);
+      ASSERT(strstr(out, "__cdd_anon_0;") != NULL ||
+             strstr(out, "} __cdd_anon_") != NULL);
+      ASSERT(strstr(out, ".score") != NULL);
+      ASSERT(strstr(out, "arr[j].__cdd_anon_") != NULL);
+      ASSERT(strstr(out, "n->__cdd_anon_") != NULL);
+      ASSERT(strstr(out, "s.__cdd_anon_") != NULL);
+      ASSERT(strstr(out, "ta.__cdd_anon_") != NULL);
+      ASSERT(strstr(out, "o->score") != NULL);
+      free(out);
+      out = NULL;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+    }
   }
 
   /* 2. C11 `_Atomic`: preserved on `iso-c99`; lowered cleanly on MSVC/Watcom */
@@ -6248,6 +6224,4633 @@ TEST test_c_lowering_wave02_typedef_attrs_ckd_and_hoist(void) {
 }
 
 /**
+ * @brief Verifies compound-literal `{ ... }` vs. block disambiguation
+ * (`diff_main.c:582`), external/local syntactic `typedef` compound literals,
+ * inter-pass CST reparsing + `const` stripping between aggregate decomposition
+ * and C89 mixed-declaration hoisting, hoisted `const` arrays, sized
+ * string-literal array initializers, and `iso-c11`/`iso-c99` keyword passes.
+ *
+ * @return Greatest test result.
+ */
+TEST test_c_lowering_cl_disambig_reparse_and_array_hoist(void) {
+  static const char *const k_r1 =
+      "typedef int wchar_t;\n"
+      "struct diff_result { int left; int right; };\n"
+      "struct diff_state { int a; int b; };\n"
+      "struct diff_state *find_state(const struct diff_state *k);\n"
+      "int run_diff(struct diff_result *result, int a, int b) {\n"
+      "  const struct diff_state key_ref = { a, b };\n"
+      "  struct diff_state *found = find_state(&key_ref);\n"
+      "  const int local_masks[] = { a, b };\n";
+  static const char *const k_r2 =
+      "  *result = (struct diff_result){ 0 };\n"
+      "  struct diff_state state = { a + 1, b + 1 };\n"
+      "  const int hoisted_const_arr[] = { 10, 20, 30 };\n"
+      "  __const int h_carr2[2] = { a, b };\n"
+      "  __const__ int h_carr3[2] = { a, b };\n"
+      "  const char *hoisted_ptrs[] = { \"x\", \"y\" };\n"
+      "  char empty_buf[16] = \"\";\n"
+      "  const char tag_buf[4] = \"abc\";\n"
+      "  wchar_t wide_buf[6] = L\"hi\";\n"
+      "  ZSTD_outBuffer zout = (const ZSTD_outBuffer){ a, b, 0 };\n";
+  static const char *const k_r3 =
+      "  typedef struct diff_result LocalRes_t;\n"
+      "  enum { E_CL_V = 1 };\n"
+      "  *result = (LocalRes_t){ 1, 2 };\n"
+      "  if ((void)0, ((struct diff_result){ 0 }).left || h_carr2[0] ||\n"
+      "      h_carr3[0] || found || local_masks[0] || hoisted_const_arr[0] ||\n"
+      "      hoisted_ptrs[0] || empty_buf[0] || tag_buf[0] ||\n"
+      "      wide_buf[0] || zout.a || E_CL_V) {\n"
+      "    return state.a;\n"
+      "  }\n"
+      "  return state.b;\n"
+      "}\n";
+  static const char *const k_c99_alignas =
+      "#define CL_SZ 64\n"
+      "struct Q { _Alignas((CL_SZ)) int head; };\n"
+      "int _Alignas = 1 + 2;\n";
+  static const char *const k_c11_tls =
+      "__thread int g_t1;\n_Thread_local int g_t2;\n";
+  char k_c89_repro[2048];
+  cdd_cst_tree_t *tree = NULL;
+  cdd_transform_config_t cfg;
+  char *out = NULL;
+
+  /* Exercise malformed/nested compound-literal parser disambiguation paths */
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(
+                              "void fp(void) { g((S){ 0 }); x = (S){ 1; }; "
+                              "y = (S){ { 1; } }; }"),
+                          &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+  ASSERT_NEQ(CDD_C_SUCCESS, cdd_cst_parse(az_span_create_from_str(
+                                              "void fp2(void) { z = (S){ 0"),
+                                          &tree));
+  ASSERT_EQ(
+      CDD_C_SUCCESS,
+      cdd_cst_parse(az_span_create_from_str("_Alignas(64 int x;"), &tree));
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_ISO_C99;
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+
+  CDD_SNPRINTF(k_c89_repro, sizeof(k_c89_repro), "%s%s%s", k_r1, k_r2, k_r3);
+
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_WATCOM;
+  cfg.target_c89 = 1;
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_c89_repro), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+  ASSERT(strstr(out, "state; 0 }") == NULL);
+  ASSERT(strstr(out, "(struct diff_result)") == NULL);
+  ASSERT(strstr(out, "empty_buf = \"\"") == NULL);
+  ASSERT(strstr(out, "__cdd_str_") != NULL);
+  ASSERT(strstr(out, "const int hoisted_const_arr[") == NULL);
+  ASSERT(strstr(out, "const struct diff_state key_ref") == NULL);
+  C_CDD_FREE(out);
+  out = NULL;
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_ISO_C11;
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(
+                az_span_create_from_str("_Alignas(16) int g_a_c11;\n"), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_ISO_C99;
+  cfg.target_c99 = 1;
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_c99_alignas), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+  ASSERT(strstr(out, "__attribute__((__aligned__((CL_SZ))))") != NULL);
+  C_CDD_FREE(out);
+  out = NULL;
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_ISO_C11;
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_c11_tls), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+
+#ifdef CDD_BUILD_TESTS
+  {
+    int fk;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.target_profile = CDD_TARGET_PROFILE_WATCOM;
+    cfg.target_c89 = 1;
+    for (fk = 1; fk <= 1200; fk++) {
+      cdd_c_error_t frc;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_c89_repro), &tree));
+      g_cdd_alloc_fail = fk;
+      frc = cdd_transform_c_lowering(tree, &cfg);
+      g_cdd_alloc_fail = 0;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+      if (frc == CDD_C_SUCCESS)
+        break;
+    }
+    for (fk = 1; fk <= 1500; fk++) {
+      cdd_c_error_t frc;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_c89_repro), &tree));
+      g_cdd_step_fail = fk;
+      frc = cdd_transform_c_lowering(tree, &cfg);
+      g_cdd_step_fail = 0;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+      if (frc == CDD_C_SUCCESS)
+        break;
+    }
+    for (fk = 1; fk <= 80; fk++) {
+      cdd_c_error_t frc;
+      memset(&cfg, 0, sizeof(cfg));
+      cfg.target_profile = CDD_TARGET_PROFILE_ISO_C99;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_c99_alignas), &tree));
+      g_cdd_alloc_fail = fk;
+      frc = cdd_transform_c_lowering(tree, &cfg);
+      g_cdd_alloc_fail = 0;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+      if (frc == CDD_C_SUCCESS)
+        break;
+    }
+    for (fk = 1; fk <= 80; fk++) {
+      cdd_c_error_t frc;
+      memset(&cfg, 0, sizeof(cfg));
+      cfg.target_profile = CDD_TARGET_PROFILE_ISO_C99;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_c99_alignas), &tree));
+      g_cdd_step_fail = fk;
+      frc = cdd_transform_c_lowering(tree, &cfg);
+      g_cdd_step_fail = 0;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+      if (frc == CDD_C_SUCCESS)
+        break;
+    }
+    for (fk = 1; fk <= 60; fk++) {
+      cdd_c_error_t frc;
+      memset(&cfg, 0, sizeof(cfg));
+      cfg.target_profile = CDD_TARGET_PROFILE_ISO_C11;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_c11_tls), &tree));
+      g_cdd_alloc_fail = fk;
+      frc = cdd_transform_c_lowering(tree, &cfg);
+      g_cdd_alloc_fail = 0;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+      if (frc == CDD_C_SUCCESS)
+        break;
+    }
+  }
+#endif
+  PASS();
+}
+
+/**
+ * @brief Verifies Workstream 1 (`3.5`) dynamic heap scaling of `atomic_vars`
+ * beyond 64 `_Atomic` variables (including >=95-char identifier guard and
+ * `g_gnu_malloc_fail` OOM percolation).
+ *
+ * @return Greatest test result.
+ */
+TEST test_c_lowering_dynamic_atomic_vars_scaling_and_oom(void) {
+  char src_buf[4096];
+  size_t pos = 0;
+  int idx;
+  cdd_cst_tree_t *tree = NULL;
+  cdd_transform_config_t cfg;
+  char *out = NULL;
+
+  pos +=
+      (size_t)CDD_SNPRINTF(src_buf + pos, sizeof(src_buf) - pos,
+                           "_Atomic int "
+                           "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                           "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;\n"
+                           "_Atomic int ");
+  for (idx = 0; idx < 70; idx++) {
+    pos += (size_t)CDD_SNPRINTF(src_buf + pos, sizeof(src_buf) - pos, "%sav_%d",
+                                (idx == 0) ? "" : ", ", idx);
+  }
+  pos += (size_t)CDD_SNPRINTF(
+      src_buf + pos, sizeof(src_buf) - pos,
+      ";\nint bump_av69(void) { av_69 += 1; return av_69; }\n");
+
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_MSVC_LEGACY;
+  cfg.target_c89 = 1;
+
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(src_buf), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+  ASSERT(out != NULL);
+  ASSERT(strstr(out, "atomic_fetch_add(&(av_69), (1))") != NULL);
+  ASSERT(strstr(out, "atomic_load(&(av_69))") != NULL);
+  C_CDD_FREE(out);
+  out = NULL;
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+
+#ifdef CDD_BUILD_TESTS
+  {
+    static const char k_ten_at[] =
+        "_Atomic int a0, a1, a2, a3, a4, a5, a6, a7, a8;\n"
+        "_Atomic int b0;\n";
+    int fk;
+    for (fk = 1; fk <= 20; fk++) {
+      cdd_c_error_t frc;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_ten_at), &tree));
+      g_gnu_malloc_fail = fk;
+      frc = cdd_transform_c_lowering(tree, &cfg);
+      g_gnu_malloc_fail = 0;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+      if (frc == CDD_C_SUCCESS)
+        break;
+    }
+  }
+#endif
+  PASS();
+}
+
+/**
+ * @brief Completes 100% line and branch coverage across `c_lowering_modern.c`
+ * (`_Thread_local` / `_Alignas` profile edges) and `c_lowering_legacy.c`
+ * (MSVC_MODERN positional anonymous aggregate init, syntactic compound-literal
+ * typedef disambiguation, `__const`/`__const__` aggregate stripping, wide
+ * string & multi-declarator char-array hoisting, 2D array hoisting, and
+ * multi-token semicolon hoisting).
+ *
+ * @return Greatest test result.
+ */
+TEST test_c_lowering_modern_and_legacy_100pct_completion(void) {
+  cdd_cst_tree_t *tree = NULL;
+  cdd_transform_config_t cfg;
+
+  /* 1. `c_lowering_modern.c:3067-3096`: `__thread`/`_Thread_local` under NULL
+        config, ISO_C99, and ISO_C11; `_Alignas` under ISO_C99 including
+        non-paren, short EOF, unclosed paren, and `g_cdd_step_fail`. */
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(
+                              "__thread int g_t1;\n_Thread_local int g_t2;\n"
+                              "_Alignas(16) int g_a1;\n"),
+                          &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, NULL));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_ISO_C11;
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_parse(az_span_create_from_str(
+                                             "__thread int g_tl_c11;\n"
+                                             "_Alignas(16) int g_a_c11;\n"),
+                                         &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+#ifdef CDD_BUILD_TESTS
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str("__thread int g_tl_c11;\n"),
+                          &tree));
+  g_gnu_replace_fail = 1;
+  ASSERT_NEQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+  g_gnu_replace_fail = 0;
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+#endif
+
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_ISO_C99;
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str("__thread int g_t1;\n"
+                                                  "_Alignas int g_nop;\n"
+                                                  "_Alignas(16\n"),
+                          &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str("_Alignas(1)"), &tree));
+  tree->base_tokens->size = 1;
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+  tree->base_tokens->size = 4;
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+
+#ifdef CDD_BUILD_TESTS
+  {
+    int fk;
+    for (fk = 1; fk <= 60; fk++) {
+      cdd_c_error_t frc;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_parse(az_span_create_from_str(
+                                                 "_Alignas((16)) int g_al;\n"),
+                                             &tree));
+      g_cdd_step_fail = fk;
+      frc = cdd_transform_c_lowering(tree, &cfg);
+      g_cdd_step_fail = 0;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+      if (frc == CDD_C_SUCCESS)
+        break;
+    }
+  }
+#endif
+
+  /* 2. `c_lowering_legacy.c:2841, 2863-2877`: WATCOM (`is_legacy_c89 == 1`,
+        `native_anon == 1`) non-constant positional initializer on struct with
+        nested anonymous union/struct (both unnamed leaf and named leaf)! */
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_WATCOM;
+  {
+    static const char k_mod_anon[] =
+        "struct HasAnon {\n"
+        "  struct { struct { int named_leaf; }; int mid; };\n"
+        "  int tail;\n"
+        "};\n"
+        "int f_mod_anon(int v) {\n"
+        "  struct HasAnon h = { v, 2 };\n"
+        "  return h.tail;\n"
+        "}\n";
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(k_mod_anon), &tree));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+#ifdef CDD_BUILD_TESTS
+    {
+      int fk;
+      for (fk = 1; fk <= 450; fk++) {
+        int rem = 0;
+        cdd_c_error_t frc;
+        ASSERT_EQ(CDD_C_SUCCESS,
+                  cdd_cst_parse(az_span_create_from_str(k_mod_anon), &tree));
+        g_cdd_step_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_cdd_step_fail;
+        g_cdd_step_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 300; fk++) {
+        int rem = 0;
+        cdd_c_error_t frc;
+        ASSERT_EQ(CDD_C_SUCCESS,
+                  cdd_cst_parse(az_span_create_from_str(k_mod_anon), &tree));
+        g_cdd_alloc_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_cdd_alloc_fail;
+        g_cdd_alloc_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+    }
+#endif
+  }
+
+  /* Direct `c_lower_legacy_passes` on `__const` / `__const__` local structs so
+     `c_lower_modern_passes` does not pre-rewrite `__const` -> `const` */
+  {
+    struct c_lowering_ctx_t lctx;
+    static const char k_raw_const[] =
+        "struct SevenCh { int x; };\n"
+        "struct NineChars { int x; };\n"
+        "int f_rc(int v) {\n"
+        "  const int carr[2] = { v, 1 };\n"
+        "  __const struct SevenCh s1 = { v }, s1b = { v };\n"
+        "  __const__ struct NineChars s2 = { v };\n"
+        "  return carr[0] + s1.x + s1b.x + s2.x;\n"
+        "}\n";
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(k_raw_const), &tree));
+    memset(&lctx, 0, sizeof(lctx));
+    lctx.tree = tree;
+    lctx.config = &cfg;
+    lctx.is_legacy_c89 = 1;
+    lctx.is_iso_c89 = 1;
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_build_semantic_info(tree, &lctx.sem_env));
+    ASSERT_EQ(CDD_C_SUCCESS, c_lower_legacy_passes(&lctx));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_scope_env_free(lctx.sem_env));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+#ifdef CDD_BUILD_TESTS
+    {
+      int fk;
+      for (fk = 1; fk <= 20; fk++) {
+        cdd_c_error_t frc;
+        ASSERT_EQ(CDD_C_SUCCESS,
+                  cdd_cst_parse(az_span_create_from_str(k_raw_const), &tree));
+        memset(&lctx, 0, sizeof(lctx));
+        lctx.tree = tree;
+        lctx.config = &cfg;
+        lctx.is_legacy_c89 = 1;
+        lctx.is_iso_c89 = 1;
+        ASSERT_EQ(CDD_C_SUCCESS,
+                  cdd_cst_build_semantic_info(tree, &lctx.sem_env));
+        g_gnu_replace_fail = fk;
+        frc = c_lower_legacy_passes(&lctx);
+        g_gnu_replace_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_scope_env_free(lctx.sem_env));
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS)
+          break;
+      }
+    }
+#endif
+  }
+
+  /* 3. `c_low_is_syntactic_cl_typedef`, `__const`/`__const__` local struct,
+        compound-literal continuations, wide/multi char arrays, 2D array
+        hoisting, and `st_e->length > 1` semicolon hoisting under C89 */
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_WATCOM;
+  cfg.target_c89 = 1;
+  {
+    static const char *const k_leg_parts[] = {
+        "enum { MY_EC_CL = 1 };\n"
+        "struct SConst { int x; };\n"
+        "int fn_sym_cl(int a) { return a; }\n"
+        "void sink_cl(int a, ...);\n"
+        "int test_leg_cov(int v) {\n"
+        "  typedef struct SConst LocalTd;\n"
+        "  __const struct SConst sc1 = { v };\n"
+        "  __const__ struct SConst sc2 = { v };\n"
+        "  struct SConst * const scp = 0;\n"
+        "  int var_sym_cl = 0;\n"
+        "  int arr[4];\n",
+        "  LocalTd lt = (const LocalTd){ 1 };\n"
+        "  v++;\n"
+        "  sink_cl(1, (ExtClTd){ 0 }, (ExtClTd){ 0 });\n"
+        "  arr[0] = (ExtClTd){ 0 }.f;\n"
+        "  arr[1] = (ExtClTd *){ 0 }->f;\n"
+        "  arr[2] = arr[(ExtClTd){ 0 }];\n"
+        "  { ExtClTd e_in = { (ExtClTd){ 0 } }; v += (e_in.f); }\n"
+        "  v += ((ExtClTd){ 0 } ? 1 : 0);\n"
+        "  v += (v ? (ExtClTd){ 0 } : 0);\n"
+        "  v += (ExtClArr[2]){ 1, 2 }[0];\n",
+        "  v += (const ExtClPtr * const){ 0 } != 0;\n"
+        "  wchar_t ws[8] = L\"hi\";\n"
+        "  char s1[4] = \"a\", s2[4] = \"b\";\n"
+        "  char *parr[2] = 0;\n"
+        "  int na1[2] = v;\n"
+        "  int na2[2] = (v);\n"
+        "  int na3[2] = fn_sym_cl(v);\n"
+        "  int mat[2][2] = { { 1, 2 }, { 3, 4 } };\n"
+        "  return sc1.x + sc2.x + (scp != 0) + var_sym_cl + lt.x + ws[0] + "
+        "s1[0] + s2[0] + (parr[0] != 0) + na1[0] + na2[0] + na3[0] + "
+        "mat[0][0] + v;\n"
+        "}\n"};
+    char k_leg_cov[1536];
+    static const char k_cl_edges[] =
+        "enum { EC_E = 1 };\n"
+        "int fn_e(void) { return 0; }\n"
+        "void f_cl_edges(int var_e) {\n"
+        "  (void){ 0 };\n"
+        "  (void *){ 0 };\n"
+        "  (void + 1){ 0 };\n"
+        "  (123){ 0 };\n"
+        "  (ExtBad + 1){ 0 }, (ExtBad + 1){ 0 }.f;\n"
+        "  (ExtBad + 1){ 0 }->f;\n"
+        "  (ExtBadBr[2){ 0 };\n"
+        "  WRAP_MAC(ExtPref){ 0 };\n"
+        "  (var_e){ 0 };\n"
+        "  (EC_E){ 0 };\n"
+        "  (fn_e){ 0 };\n"
+        "  var_e++;\n"
+        "  (ExtPlus){ 0 } + 1;\n"
+        "  (ExtOther){ 0 } ^ 1;\n"
+        "  int post_bad_cl = var_e;\n"
+        "  if (post_bad_cl) { int inner_d = 1; var_e += inner_d; }\n"
+        "}\n";
+    CDD_SNPRINTF(k_leg_cov, sizeof(k_leg_cov), "%s%s%s", k_leg_parts[0],
+                 k_leg_parts[1], k_leg_parts[2]);
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(k_leg_cov), &tree));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(k_cl_edges), &tree));
+    /* Also test wiped token inside `(const ExtTd)` */
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+
+    /* Unclosed `{` and EOF after `}` on syntactic compound literal + `st_e`
+       with `length > 1` semicolon */
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str("(ExtEof){ 0 }"), &tree));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str("(ExtUnc){ 0 }"), &tree));
+    tree->base_tokens->size--;
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+    tree->base_tokens->size++;
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(
+                                "void f_w1(void) { (ExtWipe pad_w *){ 0 }; }"),
+                            &tree));
+    {
+      size_t ti;
+      for (ti = 0; ti < tree->base_tokens->size; ti++) {
+        if (tree->base_tokens->tokens[ti].length == 5 &&
+            memcmp(tree->base_tokens->tokens[ti].start, "pad_w", 5) == 0) {
+          tree->base_tokens->tokens[ti].length = 0;
+        }
+      }
+    }
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+
+    ASSERT_EQ(
+        CDD_C_SUCCESS,
+        cdd_cst_parse(az_span_create_from_str(
+                          "void f_semi2(int x) { x++; int y = x, z = x; }"),
+                      &tree));
+    {
+      size_t ti;
+      for (ti = 0; ti < tree->base_tokens->size; ti++) {
+        if (tree->base_tokens->tokens[ti].kind == CDD_TOKEN_SEMICOLON &&
+            ti > 10) {
+          tree->base_tokens->tokens[ti].start = (const uint8_t *)"; ";
+          tree->base_tokens->tokens[ti].length = 2;
+        }
+      }
+    }
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+
+#ifdef CDD_BUILD_TESTS
+    {
+      static const char k_str_hoist_oom[] =
+          "void f_sh(int v) {\n"
+          "  v++;\n"
+          "  char a[4] = \"x\", b[4] = \"y\";\n"
+          "  (const ExtTdArr[2]){ 1, 2 };\n"
+          "}\n";
+      static const char k_semi_oom[] =
+          "void f_so(int x) { x++; int y = x, z = x; }\n";
+      int fk;
+      for (fk = 1; fk <= 550; fk++) {
+        int rem = 0;
+        cdd_c_error_t frc;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_str_hoist_oom), &tree));
+        g_cdd_alloc_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_cdd_alloc_fail;
+        g_cdd_alloc_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 750; fk++) {
+        int rem = 0;
+        cdd_c_error_t frc;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_str_hoist_oom), &tree));
+        g_cdd_step_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_cdd_step_fail;
+        g_cdd_step_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 450; fk++) {
+        int rem = 0;
+        size_t ti;
+        cdd_c_error_t frc;
+        ASSERT_EQ(CDD_C_SUCCESS,
+                  cdd_cst_parse(az_span_create_from_str(k_semi_oom), &tree));
+        for (ti = 0; ti < tree->base_tokens->size; ti++) {
+          if (tree->base_tokens->tokens[ti].kind == CDD_TOKEN_SEMICOLON &&
+              ti > 10) {
+            tree->base_tokens->tokens[ti].start = (const uint8_t *)"; ";
+            tree->base_tokens->tokens[ti].length = 2;
+          }
+        }
+        g_cdd_step_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_cdd_step_fail;
+        g_cdd_step_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 650; fk++) {
+        int rem = 0;
+        cdd_c_error_t frc;
+        ASSERT_EQ(CDD_C_SUCCESS,
+                  cdd_cst_parse(az_span_create_from_str(k_cl_edges), &tree));
+        g_cdd_step_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_cdd_step_fail;
+        g_cdd_step_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+    }
+#endif
+  }
+  PASS();
+}
+
+/**
+ * @brief Verifies Workstream 3 (`5.3`, `5.7`) `[[noreturn]]` / `_Noreturn`
+ * postfix normalization and non-`void` MSVC `C4646` omission, `restrict` /
+ * `__restrict` / `__restrict__` lowering, and duplicate `STATIC` / `inline` /
+ * `__forceinline` prevention across split-brace conditionals and `-I` headers.
+ *
+ * @return Greatest test result.
+ */
+TEST test_c_lowering_ws3_noreturn_restrict_and_inline_hygiene(void) {
+  cdd_cst_tree_t *tree = NULL;
+  cdd_transform_config_t cfg;
+  const char *inc_d[3];
+  char *out = NULL;
+  FILE *fh = NULL;
+  static const char k_hdr[] =
+      "#ifndef C_LOW_WS3_ST_H\n"
+      "#define C_LOW_WS3_ST_H\n"
+      "\n"
+      "#\n"
+      "int hdr_non_pp_decl;\n"
+      " \t#define\n"
+      "#define_bad 1\n"
+      "#define WS3_HDR_STATIC \\\r\n  abcdef abcdefgh static\r\n"
+      "#define WS3_HDR_EXT \\\n  abcdefghij abcdefghijklm extern\n"
+      "#define WS3_HDR_INL1 inline\n"
+      "#define WS3_HDR_INL2 __inline\n"
+      "#define WS3_HDR_INL3 __inline__\n"
+      "#define WS3_HDR_FINL __forceinline\n"
+      "#define WS3_HDR_AI always_inline";
+  static const char k_hdr_cr[] = "#define WS3_CR_EOF 1 \\\r";
+  static const char k_hdr_bs[] = "#define WS3_BS_EOF 1 \\";
+  static const char k_s1[] = "#include <stdio.h>\n"
+                             "#include \"missing_ws3_hdr.h\"\n"
+                             "#include \"c_low_ws3_cr.h\"\n"
+                             "#include \"c_low_ws3_bs.h\"\n"
+                             "#include \"c_low_ws3_st.h\"\n"
+                             "#define KEEP_RESTR(x) int x;\n"
+                             "#define TU_ST_MAC static\n"
+                             "#define TU_INL_MAC __inline__\n"
+                             "KEEP_RESTR(restrict)\n"
+                             "#ifdef SPLIT_COND\n"
+                             "int pre_split(int a) {\n"
+                             "#else\n"
+                             "int pre_split(int a) {\n"
+                             "#endif\n"
+                             "  return a > 0 ? 1 : 0;\n"
+                             "}\n";
+  static const char k_s2[] =
+      "void exraise_post(int code) _Noreturn;\n"
+      "void exraise_attr(int code) [[noreturn]];\n"
+      "[[maybe_unused]] void mu_nr_fn(int c) _Noreturn;\n"
+      "__declspec(noinline) void ten_fn_nam(int c) _Noreturn;\n"
+      "__attribute__((noinline)) void thirteen_name(int c) _Noreturn;\n"
+      "char ch_nr_fn(int c) _Noreturn;\n"
+      "_Noreturn static int sh_open_fail(const char *s);\n"
+      "[[noreturn]] void *die_ptr(int n);\n";
+  static const char k_s2b[] =
+      "void (*fp_nr_v)(void) _Noreturn;\n"
+      "_Noreturn int non_fn_nr_v;\n"
+      "_Noreturn struct S_nr_tag { int a; };\n"
+      "WS3_HDR_STATIC inline int hdr_stat_fn(int v) { return v + 1; }\n"
+      "WS3_HDR_EXT inline int hdr_ext_fn(int v) { return v; }\n"
+      "WS3_HDR_STATIC WS3_HDR_FINL inline int hdr_finl_fn(int v) { return v; "
+      "}\n"
+      "static WS3_HDR_INL1 WS3_HDR_INL2 WS3_HDR_INL3 WS3_HDR_AI inline int "
+      "hdr_all_inl(int v) { return v; }\n";
+  static const char k_s3[] =
+      "TU_ST_MAC inline int tu_st_fn(int x) { return x; }\n"
+      "static TU_INL_MAC inline int tu_inl_fn(int x) { return x; }\n"
+      "STATIC\n"
+      "#ifdef OPT_G\n"
+      "#endif\n"
+      "__inline__ int pp_mid_inl(int x) { return x; }\n"
+      "static __inline __forceinline int dup_proto(int x);\n"
+      "static __inline __forceinline int dup_def(int x) { return x; }\n"
+      "static inline __forceinline int dup_inl_proto(int x);\n";
+  static const char k_s4a[] =
+      "__inline__ __forceinline int us2_finl_proto(int x);\n"
+      "__forceinline inline int finl_first_proto(int x);\n"
+      "inline __inline int inl_us1_proto(int x);\n"
+      "inline __inline__ int inl_us2_proto(int x);\n"
+      "inline __forceinline int unqual_finl_proto(int x);\n"
+      "inline __forceinline int unqual_finl_def(int x) { return x; }\n";
+  static const char k_s4b[] = "inline int plain_inl_proto(int x);\n"
+                              "__inline int raw_us_proto(int x);\n"
+                              "__inline int raw_us_def(int x) { return x; }\n"
+                              "#undef SOME_UND\n"
+                              "void after_und_nr(void) _Noreturn;\n"
+                              "#undef SOME_UND2\n"
+                              "inline int after_undef_fn(int x) { return x; }\n"
+                              "void r_fn(char *restrict a, char *__restrict b, "
+                              "char *__restrict__ c);\n";
+  char full_src[4096];
+  static const cdd_target_msvc_profile_t k_profs[] = {
+      CDD_TARGET_PROFILE_MSVC_MODERN, CDD_TARGET_PROFILE_MSVC_LEGACY,
+      CDD_TARGET_PROFILE_ISO_C99, CDD_TARGET_PROFILE_ISO_C89,
+      CDD_TARGET_PROFILE_WATCOM};
+  size_t pi;
+
+#if defined(_MSC_VER)
+  if (fopen_s(&fh, "c_low_ws3_st.h", "wb") != 0)
+    fh = NULL;
+#else
+  fh = fopen("c_low_ws3_st.h", "wb");
+#endif
+  ASSERT(fh != NULL);
+  fwrite(k_hdr, 1, strlen(k_hdr), fh);
+  fclose(fh);
+
+#if defined(_MSC_VER)
+  if (fopen_s(&fh, "c_low_ws3_cr.h", "wb") != 0)
+    fh = NULL;
+#else
+  fh = fopen("c_low_ws3_cr.h", "wb");
+#endif
+  ASSERT(fh != NULL);
+  fwrite(k_hdr_cr, 1, strlen(k_hdr_cr), fh);
+  fclose(fh);
+
+#if defined(_MSC_VER)
+  if (fopen_s(&fh, "c_low_ws3_bs.h", "wb") != 0)
+    fh = NULL;
+#else
+  fh = fopen("c_low_ws3_bs.h", "wb");
+#endif
+  ASSERT(fh != NULL);
+  fwrite(k_hdr_bs, 1, strlen(k_hdr_bs), fh);
+  fclose(fh);
+
+  CDD_SNPRINTF(full_src, sizeof(full_src), "%s%s%s%s%s%s", k_s1, k_s2, k_s2b,
+               k_s3, k_s4a, k_s4b);
+  inc_d[0] = "";
+  inc_d[1] = "no_such_ws3_inc_dir";
+  inc_d[2] = ".";
+
+  for (pi = 0; pi < sizeof(k_profs) / sizeof(k_profs[0]); pi++) {
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.target_profile = k_profs[pi];
+    cfg.include_dirs = inc_d;
+    cfg.num_include_dirs = 3;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(full_src), &tree));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+
+    /* Zero postfix `_Noreturn` or `[[noreturn]]` on any profile */
+    ASSERT(strstr(out, ") _Noreturn") == NULL);
+    ASSERT(strstr(out, "[[noreturn]]") == NULL);
+    /* Zero duplicate `static` after `WS3_HDR_STATIC` or `STATIC` */
+    ASSERT(strstr(out, "WS3_HDR_STATIC static") == NULL);
+    ASSERT(strstr(out, "STATIC\n#ifdef OPT_G\n#endif\nstatic") == NULL);
+    /* Zero duplicate `__inline __forceinline` on lowered profiles */
+    if (k_profs[pi] != CDD_TARGET_PROFILE_ISO_C99) {
+      ASSERT(strstr(out, "__inline __forceinline") == NULL);
+    }
+
+    if (k_profs[pi] == CDD_TARGET_PROFILE_MSVC_MODERN ||
+        k_profs[pi] == CDD_TARGET_PROFILE_MSVC_LEGACY) {
+      ASSERT(strstr(out, "__declspec(noreturn) void exraise_post") != NULL);
+      ASSERT(strstr(out, "__declspec(noreturn) void exraise_attr") != NULL);
+      /* Non-void functions omit `__declspec(noreturn)` (`C4646`) */
+      ASSERT(strstr(out, "__declspec(noreturn) static int sh_open_fail") ==
+             NULL);
+      ASSERT(strstr(out, "__declspec(noreturn) void *die_ptr") == NULL);
+      ASSERT(strstr(out, "char *__restrict a") != NULL);
+      ASSERT(strstr(out, "char *__restrict b") != NULL);
+      ASSERT(strstr(out, "char *__restrict c") != NULL);
+    } else if (k_profs[pi] == CDD_TARGET_PROFILE_ISO_C99) {
+      ASSERT(strstr(out, "_Noreturn void exraise_post") != NULL);
+      ASSERT(strstr(out, "_Noreturn void exraise_attr") != NULL);
+      ASSERT(strstr(out, "char *restrict c") != NULL);
+    } else {
+      ASSERT(strstr(out, "__restrict") == NULL);
+    }
+
+    free(out);
+    out = NULL;
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+  }
+
+  /* Edge cases: token-0 postfix noreturn, `{` boundary, `#define` boundary,
+   * EOF without `;`, `(_Noreturn);`, non-fn `inline int v;`, NULL include_dirs,
+   * unterminated `#include "`, and ISO C89 legacy `_Noreturn`. */
+  {
+    static const char *const k_edges[] = {
+        "void f0_nr(void) _Noreturn;\n",
+        "[[maybe_unused]] void mu0_nr(void) _Noreturn;\n",
+        "void wrap_b(void) { void f_lb(void) _Noreturn; }\n",
+        "#define E_M1 1\nvoid f_pp_nr(void) _Noreturn;\n",
+        "_Noreturn int eof_var_no_semi",
+        "(_Noreturn);\n",
+        "inline int non_fn_inl_var;\n",
+        "#include <stdio.h>\ninline int af_inc(int x) { return x; }\n"
+        "#define AF_DEF 1\ninline int af_def(int x) { return x; }\n",
+        "typedef int ty_len10_t;\ntypedef int ty_len13_type;\n"
+        "double inline f_d6(void) { return 0.0; }\n"
+        "unsigned inline f_u8(void) { return 0u; }\n"
+        "ty_len10_t inline f_t10(void) { return 0; }\n"
+        "ty_len13_type inline f_t13(void) { return 0; }\n",
+        "#include \"unterm_inc\n#include \"c_low_ws3_st.h\"\n"
+        "UNKNOWN_Q_WS3 inline int f_unq(int x) { return x; }\n"};
+    size_t ei;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+    for (ei = 0; ei < sizeof(k_edges) / sizeof(k_edges[0]); ei++) {
+      cfg.include_dirs =
+          (ei + 1 == sizeof(k_edges) / sizeof(k_edges[0])) ? inc_d : NULL;
+      cfg.num_include_dirs = cfg.include_dirs ? 3u : 0u;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_edges[ei]), &tree));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+    }
+    {
+      struct c_lowering_ctx_t lctx;
+      memset(&lctx, 0, sizeof(lctx));
+      lctx.config = &cfg;
+      lctx.is_msvc = 0;
+      lctx.is_legacy_c89 = 1;
+      lctx.is_iso_c89 = 1;
+      ASSERT_EQ(
+          CDD_C_SUCCESS,
+          cdd_cst_parse(
+              az_span_create_from_str("_Noreturn void f_l89(void);\n"), &tree));
+      lctx.tree = tree;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_build_semantic_info_ex(tree, NULL, 0, &lctx.sem_env));
+      ASSERT_EQ(CDD_C_SUCCESS, c_lower_legacy_passes(&lctx));
+      C_CDD_FREE(lctx.atomic_vars);
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_scope_env_free(lctx.sem_env));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+    }
+  }
+
+#ifdef CDD_BUILD_TESTS
+  {
+    static const char k_flt_nr[] = "void fp1(void) [[noreturn]];\n"
+                                   "void fp2(void) _Noreturn;\n"
+                                   "__restrict__ char *rp_v;\n";
+    static const char k_flt_hdr[] =
+        "#include \"c_low_ws3_st.h\"\n"
+        "WS3_HDR_STATIC inline int f_flt(int x) { return x; }\n";
+    int fk;
+    size_t m_i;
+    for (m_i = 0; m_i < 2; m_i++) {
+      memset(&cfg, 0, sizeof(cfg));
+      cfg.target_profile = (m_i == 0) ? CDD_TARGET_PROFILE_MSVC_MODERN
+                                      : CDD_TARGET_PROFILE_ISO_C99;
+      for (fk = 1; fk <= 160; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(CDD_C_SUCCESS,
+                  cdd_cst_parse(az_span_create_from_str(k_flt_nr), &tree));
+        g_cdd_step_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_cdd_step_fail;
+        g_cdd_step_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 40; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(CDD_C_SUCCESS,
+                  cdd_cst_parse(az_span_create_from_str(k_flt_nr), &tree));
+        g_cdd_alloc_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_cdd_alloc_fail;
+        g_cdd_alloc_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+    }
+
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+    cfg.include_dirs = inc_d;
+    cfg.num_include_dirs = 3;
+    for (fk = 1; fk <= 260; fk++) {
+      cdd_c_error_t frc;
+      int rem = 0;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_flt_hdr), &tree));
+      g_cdd_step_fail = fk;
+      frc = cdd_transform_c_lowering(tree, &cfg);
+      rem = g_cdd_step_fail;
+      g_cdd_step_fail = 0;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+      if (frc == CDD_C_SUCCESS && rem > 0)
+        break;
+    }
+    for (fk = 1; fk <= 140; fk++) {
+      cdd_c_error_t frc;
+      int rem = 0;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_flt_hdr), &tree));
+      g_cdd_alloc_fail = fk;
+      frc = cdd_transform_c_lowering(tree, &cfg);
+      rem = g_cdd_alloc_fail;
+      g_cdd_alloc_fail = 0;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+      if (frc == CDD_C_SUCCESS && rem > 0)
+        break;
+    }
+
+    for (fk = 1; fk <= 40; fk++) {
+      struct c_lowering_ctx_t lctx;
+      cdd_c_error_t frc;
+      memset(&lctx, 0, sizeof(lctx));
+      lctx.config = &cfg;
+      lctx.is_msvc = 1;
+      lctx.is_legacy_c89 = 1;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(
+                                  "_Noreturn __inline__ void leg_nr_fn(void) "
+                                  "{}\n"),
+                              &tree));
+      lctx.tree = tree;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_build_semantic_info_ex(tree, NULL, 0, &lctx.sem_env));
+      g_cdd_step_fail = fk;
+      frc = c_lower_legacy_passes(&lctx);
+      g_cdd_step_fail = 0;
+      C_CDD_FREE(lctx.atomic_vars);
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_scope_env_free(lctx.sem_env));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+      if (frc == CDD_C_SUCCESS)
+        break;
+    }
+  }
+#endif
+
+  remove("c_low_ws3_st.h");
+  remove("c_low_ws3_cr.h");
+  remove("c_low_ws3_bs.h");
+  PASS();
+}
+
+/**
+ * @brief Verifies Workstream 4 sections 6.1 through 6.4: inter-pass reparsing
+ * after nested non-constant aggregate decomposition and multi-declarator comma
+ * splitting, `-I` header `#define` macro types, syntactic `IDENT1 IDENT2` /
+ * `IDENT1 * IDENT2` hoisting, label/`case`/`default` hoisting, `#if`/`#elif`/
+ * `#else` guard coalescing, split-brace `#ifdef` functions, `const` array &
+ * top-level pointer `const` stripping, and 1D/2D narrow/wide string-initialized
+ * array hoisting + OOM/step fault injection.
+ *
+ * @return Greatest test result.
+ */
+TEST test_c_lowering_ws4_61_64_hoisting_const_and_str_arrays(void) {
+  static const char k_hdr_b[] =
+      "#include \"c_low_ws4_hdr_a.h\"\n"
+      "#define _OBSTACK_CHUNK_SIZE_T size_t\n"
+      "#define RE_TRANSLATE_TYPE unsigned char *\n"
+      "#define STRUCT_INNER_PTR const struct Ws4In *\n"
+      "#define NON_TYPE_STMT_MAC ws4_nop()\n"
+      "#define HDR_DESIG_ENT(v) { .x = (v), .y = 1 }\n"
+      "#define BAD_STAR_MAC *int\n"
+      "#define DANGLING_TAG_MAC struct\n"
+      "#define PUNCT_MAC int + 1\n";
+  static const char k_hdr_a[] = "#include \"c_low_ws4_hdr_b.h\"\n"
+                                "#include <c_low_ws4_hdr_b.h>\n"
+                                "#define ALIAS_CHUNK_T _OBSTACK_CHUNK_SIZE_T\n";
+  static const char *const k_ws4_chunks[] = {
+      "#include \"c_low_ws4_hdr_a.h\"\n"
+      "#include <nonexistent_ws4_hdr.h>\n"
+      "struct Ws4In { int x; int y; };\n"
+      "struct Ws4Out { struct Ws4In in; int z; };\n"
+      "struct timespec_m { long sec; long nsec; };\n"
+      "struct timeval_m { long sec; long usec; };\n"
+      "typedef const char *cstr_td_t;\n"
+      "enum Ws4E { WS4_EVAL = 2 };\n"
+      "void ws4_nop(void);\n"
+      "const struct Ws4In *ws4_find(const struct Ws4In *k);\n",
+      "int ws4_fn1(int a, int b, const char *p0, const char *p1) {\n"
+      "  char top_par[] = (\"top\");\n"
+      "  char top_non_str[] = (1 ? \"x\" : \"y\");\n"
+      "  const struct Ws4In k_cst = { 1, 2 }, k_mut = { a, b };\n"
+      "  const struct Ws4Out o1 = { { a, b }, a + b };\n"
+      "  const struct Ws4In k_ref = { a, b }, *found = ws4_find(&k_ref);\n"
+      "  const char *const ptrs[2] = { p0, p1 };\n",
+      "  struct Ws4Out o2 = { .in = (struct Ws4In){ a, b }, .z = 3 };\n"
+      "  struct BlkIn { int u; };\n"
+      "  typedef struct { struct BlkIn bi; int w; } BlkOutTd;\n"
+      "  BlkOutTd const bo = { { a }, b };\n"
+      "  return (int)top_par[0] + (int)top_non_str[0] + o1.z + bo.w +\n"
+      "         (found != 0) + k_cst.x + k_mut.y + (ptrs[0] != 0) + o2.in.x;\n"
+      "}\n",
+      "int ws4_fn2(int a, int b, must *mp) {\n"
+      "  ws4_nop();\n"
+      "  RE_TRANSLATE_TYPE xlat = 0;\n"
+      "  ALIAS_CHUNK_T csz = 16;\n"
+      "  STRUCT_INNER_PTR sip = 0;\n"
+      "  awk_value_t result;\n"
+      "  awk_value_t const res_init = 1;\n"
+      "  awk_value_t res_arr[2];\n"
+      "  must *lmp = mp;\n"
+      "  must *const cmp = mp;\n"
+      "  a * b;\n"
+      "  WS4_EVAL * a;\n"
+      "  ws4_nop * 0;\n"
+      "  NON_TYPE_STMT_MAC;\n",
+      "  for (idx_t idx = 0; idx < 2; idx++) { a += (int)idx; }\n"
+      "  for (must *it = mp; it != 0; it++) { b++; }\n"
+      "  { ws4_nop(); }\n"
+      "  xo_ssize_t rc_xo = 1;\n"
+      "  if (a > 0)\n"
+      "    ws4_nop();\n"
+      "  uintmax_t um = 2;\n"
+      "lbl_one:\n"
+      "  int after_lbl_init = 1;\n"
+      "lbl_two:\n"
+      "  int after_lbl_uninit;\n"
+      "  after_lbl_uninit = 2;\n"
+      "lbl_three:\n"
+      "  typedef int lbl_td_t;\n"
+      "  lbl_td_t after_td = 3;\n",
+      "  switch (a) {\n"
+      "  case (1 ? 1 : 0):\n"
+      "    int sw_a = 3;\n"
+      "    b += sw_a;\n"
+      "    break;\n"
+      "  default:\n"
+      "    int sw_b;\n"
+      "    sw_b = 4;\n"
+      "    b += sw_b;\n"
+      "    break;\n"
+      "  }\n"
+      "  _Static_assert(sizeof(int) >= 2, \"int_ok\");\n"
+      "  static_assert(sizeof(char) == 1);\n"
+      "  (void)xlat; (void)csz; (void)sip; (void)result; (void)res_init;\n"
+      "  (void)res_arr; (void)lmp; (void)cmp; (void)rc_xo; (void)um;\n"
+      "  return a + b + after_lbl_init + after_lbl_uninit + after_td;\n"
+      "}\n",
+      "int ws4_fn3(int a, int b) {\n"
+      "  int outer_i = 0;\n"
+      "  ws4_nop();\n"
+      "#ifdef HAVE_CLOCK_GETTIME\n"
+      "  struct timespec_m the_time;\n"
+      "  the_time.sec = a;\n"
+      "  int g_coal = 1;\n"
+      "  for (int mux_i = 0; mux_i < 1; mux_i++) { a += mux_i; }\n"
+      "  for (int outer_i = 0; outer_i < 1; outer_i++) {\n"
+      "    for (idx_t outer_i = 0; outer_i < 1; outer_i++) { b++; }\n"
+      "  }\n"
+      "#elif defined(HAVE_GETTIMEOFDAY)\n"
+      "  struct timeval_m the_time;\n"
+      "  the_time.usec = b;\n",
+      "#else\n"
+      "  long the_time = 0;\n"
+      "  for (long mux_i = 0; mux_i < 1; mux_i++) { b += (int)mux_i; }\n"
+      "#endif\n"
+      "#ifdef EMPTY_IF_BR\n"
+      "  ws4_nop();\n"
+      "#elif defined(MID_EMPTY_ELIF)\n"
+      "  ws4_nop();\n"
+      "#else\n"
+      "  int else_only_decl = 9;\n"
+      "  a += else_only_decl;\n"
+      "#endif\n",
+      "#ifdef FOO_SP\n"
+      "  if (a > 0) {\n"
+      "#elif defined(BAR_SP)\n"
+      "  if (b > 0) {\n"
+      "#else\n"
+      "  if (a == 0) {\n"
+      "#endif\n"
+      "    ws4_nop();\n"
+      "    int in_sp = 5;\n"
+      "    a += in_sp;\n"
+      "  }\n"
+      "  int after_sp = 6;\n"
+      "  (void)outer_i; (void)g_coal; (void)the_time;\n"
+      "  return a + b + after_sp;\n"
+      "}\n",
+      "int ws4_fn4(int n) {\n"
+      "  while (n > 0) {\n"
+      "    n--;\n"
+      "    const unsigned long backlight_ioctls[3] = { 1UL, 2UL, 3UL };\n"
+      "    unsigned char const dummy[4] = { 1, 2, 3, 4 };\n"
+      "    __const int gc1[2] = { 1, 2 };\n"
+      "    __const__ int gc2[2] = { 3, 4 };\n"
+      "    const unsigned int table[2][4] = {\n"
+      "      { 1, 2, 3, 4 }, { 5, 6, 7, 8 }\n"
+      "    };\n"
+      "    const char *argv_p[3] = { \"a\", \"b\", 0 };\n",
+      "    const char *const names_cp[2] = { \"u\", \"v\" };\n"
+      "    const char *const p_scalar = \"hi\";\n"
+      "    char buf16[16] = \"\";\n"
+      "    char buf4[4] = \"abcd\";\n"
+      "    char tag[] = \"BSD\";\n"
+      "    const char msg[] = \"hello\" \" \" \"world\\n\";\n"
+      "    signed char esc[] = "
+      "(\"a\\101\\x42\\u0043\\U00000044\\\n\\\r\nz\");\n"
+      "    unsigned char br_s[] = { \"hi\", };\n"
+      "    char empty_br[2] = { };\n",
+      "    wchar_t ws[] = L\"hi\";\n"
+      "    char16_t u16s[] = u\"ab\" u\"c\";\n"
+      "    char32_t u32s[] = U\"xy\";\n"
+      "    char u8s[] = u8\"ok\";\n"
+      "    char names2d[2][8] = { \"foo\", \"bar\" };\n"
+      "    cstr_td_t ptr_arr[] = { \"only_ptr\" };\n",
+      "    if (backlight_ioctls[0] && dummy[0] && gc1[0] && gc2[0] &&\n"
+      "        table[1][3] && argv_p[0] && names_cp[0] && p_scalar &&\n"
+      "        buf16[15] == 0 && buf4[3] == 'd' && tag[2] == 'D' &&\n"
+      "        msg[11] == '\\n' && esc[0] == 'a' && br_s[1] == 'i' &&\n"
+      "        empty_br[0] == 0 && ws[0] && u16s[2] && u32s[1] && u8s[0] &&\n"
+      "        names2d[1][0] == 'b' && ptr_arr[0]) {\n"
+      "      buf16[0] = 'X';\n"
+      "    }\n"
+      "  }\n"
+      "  return n;\n"
+      "}\n"};
+  char full_src[8192];
+  size_t ci;
+  size_t woff = 0;
+  const char *inc_d[1];
+  FILE *hf = NULL;
+  cdd_cst_tree_t *tree = NULL;
+  cdd_transform_config_t cfg;
+  char *out = NULL;
+
+  hf = fopen("c_low_ws4_hdr_b.h", "wb");
+  ASSERT(hf != NULL);
+  ASSERT_EQ(strlen(k_hdr_b), fwrite(k_hdr_b, 1, strlen(k_hdr_b), hf));
+  ASSERT_EQ(0, fclose(hf));
+
+  hf = fopen("c_low_ws4_hdr_a.h", "wb");
+  ASSERT(hf != NULL);
+  ASSERT_EQ(strlen(k_hdr_a), fwrite(k_hdr_a, 1, strlen(k_hdr_a), hf));
+  ASSERT_EQ(0, fclose(hf));
+
+  for (ci = 0; ci < sizeof(k_ws4_chunks) / sizeof(k_ws4_chunks[0]); ci++) {
+    size_t clen = strlen(k_ws4_chunks[ci]);
+    ASSERT(woff + clen + 1 < sizeof(full_src));
+    memcpy(full_src + woff, k_ws4_chunks[ci], clen);
+    woff += clen;
+  }
+  full_src[woff] = '\0';
+
+  inc_d[0] = ".";
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_WATCOM;
+  cfg.target_c89 = 1;
+  cfg.include_dirs = inc_d;
+  cfg.num_include_dirs = 1;
+
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(full_src), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+
+  /* 6.1 assertions: nested decomposition, const strip, dependent ordering */
+  ASSERT(strstr(out, "o1.in.x = a;") != NULL);
+  ASSERT(strstr(out, "o1.in.y = b;") != NULL);
+  ASSERT(strstr(out, "bo.bi.u = a;") != NULL);
+  ASSERT(strstr(out, "const struct Ws4In k_cst = { 1, 2 };") != NULL);
+  {
+    const char *p_kref = strstr(out, "k_ref.x = a;");
+    const char *p_fnd = strstr(out, "found = ws4_find(&k_ref);");
+    ASSERT(p_kref != NULL && p_fnd != NULL && p_kref < p_fnd);
+  }
+  ASSERT(strstr(out, "const char *ptrs[2]") != NULL);
+  ASSERT(strstr(out, "const char *const ptrs") == NULL);
+
+  /* 6.2 assertions: macro types, syntactic decls, labels, PP guards, split */
+  ASSERT(strstr(out, "RE_TRANSLATE_TYPE xlat;") != NULL);
+  ASSERT(strstr(out, "ALIAS_CHUNK_T csz;") != NULL);
+  ASSERT(strstr(out, "awk_value_t result;") != NULL);
+  ASSERT(strstr(out, "must *lmp;") != NULL);
+  ASSERT(strstr(out, "const must *cmp;") == NULL);
+  ASSERT(strstr(out, "must *cmp;") != NULL);
+  ASSERT(strstr(out, "idx_t idx;") != NULL);
+  ASSERT(strstr(out, "xo_ssize_t rc_xo;") != NULL);
+  ASSERT(strstr(out, "uintmax_t um;") != NULL);
+  ASSERT(strstr(out, "lbl_two:\n  ;") != NULL ||
+         strstr(out, "lbl_two: ;") != NULL);
+  ASSERT(strstr(out, "__cdd_for_mux_i") == NULL);
+  ASSERT(strstr(out, "int after_sp;") != NULL);
+  ASSERT(strstr(out, "int in_sp;") != NULL);
+
+  /* 6.3 assertions: const array & pointer const stripping + 2D byte copy */
+  ASSERT(strstr(out, "unsigned long backlight_ioctls[3];") != NULL);
+  ASSERT(strstr(out, "const unsigned long backlight_ioctls") == NULL);
+  ASSERT(strstr(out, "unsigned char dummy[4];") != NULL);
+  ASSERT(strstr(out, "unsigned int table[2][4];") != NULL);
+  ASSERT(strstr(out, "const char *argv_p[3];") != NULL);
+  ASSERT(strstr(out, "const char *names_cp[2];") != NULL);
+  ASSERT(strstr(out, "const char *p_scalar;") != NULL);
+  ASSERT(strstr(out, "table[__cdd_k_") == NULL);
+
+  /* 6.4 assertions: string array sizing, zero illegal array `=`, 2D copy */
+  ASSERT(strstr(out, "char top_par[] = \"top\";") != NULL);
+  ASSERT(strstr(out, "char tag[4];") != NULL);
+  ASSERT(strstr(out, "char msg[13];") != NULL);
+  ASSERT(strstr(out, "signed char esc[7];") != NULL);
+  ASSERT(strstr(out, "unsigned char br_s[3];") != NULL);
+  ASSERT(strstr(out, "wchar_t ws[3];") != NULL);
+  ASSERT(strstr(out, "char16_t u16s[4];") != NULL);
+  ASSERT(strstr(out, "char32_t u32s[3];") != NULL);
+  ASSERT(strstr(out, "char u8s[3];") != NULL);
+  ASSERT(strstr(out, "buf16 = \"\"") == NULL);
+  ASSERT(strstr(out, "names2d[__cdd_k_") == NULL);
+  ASSERT(strstr(out, "cstr_td_t ptr_arr[1];") != NULL);
+
+  C_CDD_FREE(out);
+  out = NULL;
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+
+  /* Direct macro-type, include-hop, and edge-case branch coverage */
+  {
+    static const char *const k_hop_hdrs[7] = {
+        "#include \"c_low_ws4_h1.h\"\n#include MACRO_H\n#include \"\"\n",
+        "#include \"c_low_ws4_h2.h\"\n#include \"unterm\r\n",
+        "#include \"c_low_ws4_h3.h\"\n#include \"unterm2\n",
+        "#include \"c_low_ws4_h4.h\"\n",
+        "#include \"c_low_ws4_h5.h\"\n",
+        "#include \"c_low_ws4_h6.h\"\n",
+        "#include \"c_low_ws4_h0.h\"\n#define WS4_HOP6_TY int\n"};
+    static const char k_mac_e1[] =
+        "#include \"c_low_ws4_h0.h\"\n"
+        "#include \""
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.h"
+        "\"\n"
+        "#define M_D0 M_D1\n"
+        "#define M_D1 M_D2\n"
+        "#define M_D2 M_D3\n"
+        "#define M_D3 M_D4\n"
+        "#define M_D4 int\n"
+        "#define M_EMPTY\n"
+        "#define M_STAR_BAD *int\n"
+        "#define M_TAG_STAR struct *\n"
+        "#define M_WORD_TAG_STAR const struct *\n";
+    static const char k_mac_e2[] =
+        "#define M_TAG_END union\n"
+        "#define M_WORD_TAG_END const struct\n"
+        "#define M_TAB_TY unsigned\tint\n"
+        "#define M_PUNCT int +\n"
+        "#define M_FUNC(x) int\n"
+        "#define M_STRUCT_OK struct Ws4EdgeS *\n"
+        "#define M_OUT_AGG struct Ws4EdgeS\n"
+        "#define M_LONG_W "
+        "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+        "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n"
+        "enum Ws4EdgeE { WS4_EE0 = 1 };\n"
+        "#define M_ENUM_TY enum Ws4EdgeE\n"
+        "typedef int u32;\n"
+        "#define M_U32 u32\n";
+    static const char k_mac_e3[] =
+        "struct Ws4EdgeS { int v; int w; };\n"
+        "typedef struct Ws4EdgeS Ws4EdgeTd;\n"
+        "#define M_TD_OK const Ws4EdgeTd *\n"
+        "int f_m_edges(int x, const char *p0, const char *p1) {\n"
+        "  char top_p1[] = (\"a\"), top_p2[] = (\"b\");\n"
+        "  char top_ns[] = (p0[0]);\n"
+        "  struct Ws4EdgeS kz0 = { .v = 0 }, kz1 = { x, 1 };\n"
+        "  const int ca1[2] = { x, 1 }, *const cap2[2] = { p0, p1 };\n"
+        "  M_OUT_AGG mo = { x, 2 };\n"
+        "  Ws4EdgeTd __const eo1 = { x, 3 };\n"
+        "  Ws4EdgeTd __const__ eo2 = { x, 4 };\n";
+    static const char k_mac_e4[] =
+        "  x++;\n"
+        "#undef\n"
+        "#define BLK_ALIAS M_ENUM_TY\n"
+        "#define BLK_FN_A M_FUNC\n"
+        "#define BLK_SELF_F(z) int\n"
+        "#define BLK_USE_F BLK_SELF_F\n"
+        "  BLK_ALIAS ba = WS4_EE0;\n"
+        "  BLK_FN_A(1) bf = 0; BLK_USE_F(1) bf2 = 0;\n"
+        "  M_TAB_TY tu = 1; M_U32 u3v = 2;\n"
+        "  M_STRUCT_OK p1s = 0; M_TD_OK p2s = 0;\n"
+        "  M_D0(x); M_EMPTY; M_STAR_BAD; M_TAG_STAR; M_WORD_TAG_STAR;\n"
+        "  M_TAG_END; M_WORD_TAG_END; M_LONG_W; M_PUNCT 1; M_FUNC(1) y = 2;\n";
+    static const char k_mac_e5[] =
+        "  must **mpp = 0; must *mp1, *mp2; must *mp3; must *mpa[2];\n"
+        "  must *(not_id2); awk_value_t av1, av2;\n"
+        "  int ma = 1, mt[2][2] = { { 1, 2 }, { 3, 4 } };\n"
+        "  char p_expr = (\"a\")[0];\n"
+        "  char b_expr[2] = { \"a\"[0], 0 };\n"
+        "  char s_oct1[] = \"\\1\\12\\x41g\\u041\\U000041\\r9\";\n"
+        "  switch (x) { case 1 ? 2 : 3: x++; break; default: ; }\n";
+    static const char k_mac_e6[] =
+        "#ifdef FOO_SP2\n  if (x > 0) { ws4_nop();\n#else\n  if (x < 0) "
+        "{\n#endif\n"
+        "    int sp2_v = 1; x += sp2_v; }\n"
+        "  (void)top_p1; (void)top_p2; (void)top_ns; (void)kz0; (void)kz1;\n"
+        "  (void)ca1; (void)cap2; (void)mo; (void)eo1; (void)eo2; (void)ba;\n"
+        "  (void)bf; (void)bf2; (void)tu; (void)u3v; (void)p1s; (void)p2s;\n"
+        "  (void)y; (void)mpp; (void)mp1; (void)mp2; (void)mp3; (void)mpa;\n"
+        "  (void)av1; (void)av2; (void)ma; (void)mt; (void)p_expr;\n"
+        "  (void)b_expr; (void)s_oct1;\n"
+        "  return x;\n}\n";
+    char mac_edges[4096];
+    const char *inc_mix[2];
+    cdd_transform_config_t cfg_sdir;
+    int hi;
+    for (hi = 0; hi < 7; hi++) {
+      char hnm[32];
+      CDD_SNPRINTF(hnm, sizeof(hnm), "c_low_ws4_h%d.h", hi);
+      hf = fopen(hnm, "wb");
+      ASSERT(hf != NULL);
+      ASSERT_EQ(strlen(k_hop_hdrs[hi]),
+                fwrite(k_hop_hdrs[hi], 1, strlen(k_hop_hdrs[hi]), hf));
+      ASSERT_EQ(0, fclose(hf));
+    }
+    CDD_SNPRINTF(mac_edges, sizeof(mac_edges), "%s%s%s%s%s%s", k_mac_e1,
+                 k_mac_e2, k_mac_e3, k_mac_e4, k_mac_e5, k_mac_e6);
+    inc_mix[0] = "";
+    inc_mix[1] = ".";
+    memset(&cfg_sdir, 0, sizeof(cfg_sdir));
+    cfg_sdir.target_profile = CDD_TARGET_PROFILE_ISO_C89;
+    cfg_sdir.target_c89 = 1;
+    cfg_sdir.include_dirs = inc_mix;
+    cfg_sdir.num_include_dirs = 2;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(mac_edges), &tree));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg_sdir));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+
+    /* Also exercise `tree->source_dir != NULL`, `""`, and `NULL` cfg */
+    memset(&cfg_sdir, 0, sizeof(cfg_sdir));
+    cfg_sdir.target_profile = CDD_TARGET_PROFILE_WATCOM;
+    cfg_sdir.target_c89 = 1;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(mac_edges), &tree));
+    tree->source_dir = ".";
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg_sdir));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+
+    cfg_sdir.include_dirs = inc_mix;
+    cfg_sdir.num_include_dirs = 2;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(mac_edges), &tree));
+    tree->source_dir = "";
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg_sdir));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+
+    cfg_sdir.num_include_dirs = 0;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(mac_edges), &tree));
+    tree->source_dir = "";
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg_sdir));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+
+    /* Exercise `unterm_eof` inside `c_lower_legacy_passes` with source_dir */
+    {
+      struct c_lowering_ctx_t nctx;
+      memset(&nctx, 0, sizeof(nctx));
+      memset(&cfg_sdir, 0, sizeof(cfg_sdir));
+      cfg_sdir.target_profile = CDD_TARGET_PROFILE_WATCOM;
+      cfg_sdir.target_c89 = 1;
+      nctx.config = &cfg_sdir;
+      nctx.is_legacy_c89 = 1;
+      nctx.is_iso_c89 = 1;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_parse(az_span_create_from_str(
+                                                 "#include \"c_low_ws4_h0.h\"\n"
+                                                 "#include \"unterm_eof"),
+                                             &tree));
+      tree->source_dir = ".";
+      nctx.tree = tree;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_build_semantic_info_ex(tree, NULL, 0, &nctx.sem_env));
+      ASSERT_EQ(CDD_C_SUCCESS, c_lower_legacy_passes(&nctx));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_scope_env_free(nctx.sem_env));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+    }
+
+    /* Malformed/truncated syntactic decl heads, deep PP stacks, and edges */
+    {
+      static const char *const k_trunc_ws4[] = {
+          "void f(void) { for (must *; 0; ) {} }",
+          "void f(void) { for (must const; 0; ) {} }",
+          "void f(void) { default; }",
+          "void f(void) { default }",
+          "void f(void) { case 1 }",
+          "void f(int *a) { switch (a[0]) { case a[0]: case ): a[0]++; } }",
+          "void f(int x) { x++; { int y; } }",
+          "void f(int x) { x++; if (x) { int y; } }",
+          "void f(int x) { x++; do { int y; } }",
+          "void f(int x) { x++; typedef struct { int a; } LocTd; LocTd z; }",
+          "void f(int x) { x++; int : 0; must *mp_fn(void); }",
+          "void f(void) { char p[] = (\"a\" + (1, 2)); char q[] = (\"a\") + 1; "
+          "}",
+          "void f(int x) { x++; char e1[] = ; int u1[] = x; int u2[] = { }; }",
+          "void f(int x) { x++;\n#else\n int s = 1;\n#endif\n }",
+          "void f(int x) {\n"
+          "#if 1\n#elif 1\n#elif 1\n#elif 1\n#elif 1\n#elif 1\n#elif 1\n"
+          "#elif 1\n#elif 1\n int b9 = x;\n#endif\n }",
+          "void f(int x) {\n"
+          "#if 1\n#if 1\n#if 1\n#if 1\n#if 1\n#if 1\n#if 1\n#if 1\n#if 1\n"
+          "#if 1\n#if 1\n#if 1\n#if 1\n#if 1\n#if 1\n#if 1\n#if 1\n#elif 1\n"
+          "  { for (int b17 = 0; b17 < x; b17++) {\n"
+          "#if 1\n    for (int d18 = 0; d18 < x; d18++) {}\n#endif\n  } }\n"
+          "#endif\n#endif\n#endif\n#endif\n#endif\n#endif\n#endif\n#endif\n"
+          "#endif\n#endif\n#endif\n#endif\n#endif\n#endif\n#endif\n#endif\n"
+          "#endif\n}",
+          "void f(int x) {\n"
+          "#ifdef A\n  for (int sb = 0; sb < x; sb++) {}\n"
+          "  for (int sb = 0; sb < x; sb++) {}\n#endif\n"
+          "#ifndef B\n  for (int gb = 0; gb < x; gb++) {}\n#endif\n"
+          "#ifdef C\n  for (int gb = 0; gb < x; gb++) {}\n#endif\n"
+          "  int ci = 0;\n#else\n#endif\n"
+          "  for (int ci = 0; ci < x; ci++) { for (int no_s) {} for (ci) {} "
+          "}\n}",
+          "void f(int x) {\n"
+          "#ifdef SPO\n  if (x > 0) {\n#ifdef SPI\n#endif\n"
+          "#else\n  if (x < 0) {\n#pragma pack()\n#endif\n"
+          "#ifdef POST_SP\n    int pv = 1;\n#endif\n    x++; int v = 1; }\n}",
+          "#include \"c_low_ws4_hdr_b.h\"\n"
+          "struct Ws4In { int x; int y; };\n"
+          "enum { ws4_low_e = 5 };\n"
+          "typedef int my_cast_td_t;\n"
+          "static const struct Ws4In g_htab[] = { HDR_DESIG_ENT(2) };\n"
+          "void f(void) { struct Ws4In c = { (my_cast_td_t)ws4_low_e, 2 }; "
+          "(void)c; (void)g_htab; }",
+          "struct Ws4Tmp { int a; };\n"
+          "struct Ws4OnlyIn { struct Ws4Tmp in; };\n"
+          "void f(int x, const char *p0, const char *p1) {\n"
+          "  [[maybe_unused]] const struct Ws4Tmp w0 = { 1 }, w1 = { x };\n"
+          "  struct Ws4OnlyIn dz0 = { { 0 }, x }, dz1 = { { x } };\n"
+          "  const char *const cp0[2] = { \"a\", \"b\" }, *const cp1[2] = { "
+          "p0, p1 };\n"
+          "  (void)w0; (void)w1; (void)dz0; (void)dz1; (void)cp0; "
+          "(void)cp1;\n}",
+          "void f(void) { int u = (union UnkExtU){ 1 }.k + (struct UnkExtS){ 1 "
+          "}.k; (void)u; }",
+          "void f(int x) {\n"
+          "  x++;\n"
+          "  char p2[] = (\"a\") + 0; char p3[] = (\"a\") + (\"b\");\n"
+          "  char sw[] = \"a\" inline \"b\";\n"
+          "  char sl[] = L \"b\"; char sx[] = xx\"b\";\n"
+          "  char s1c[] = x\"b\"; char s3c[] = xyz\"b\";\n"
+          "  char se0[] = \"a\\\"\"; char se1[] = \"a\\0!\";\n"
+          "  char se2[] = \"a\\09\"; char se3[] = \"a\\777\";\n"
+          "  char se4[] = \"a\\u04g\"; char se5[] = \"a\\\r\";\n"
+          "  char se6[] = \"a\\\rx\"; char se7[] = \"a\\7\";\n"
+          "  char se8[] = \"a\\x41\"; char se9[] = \"a\\u004\";\n}",
+          "#define M_FN_AGG(a) a\n#define M_EMP_AGG\n"
+          "void f(int x) { int a = (const M_FN_AGG){ x }; int b = (const "
+          "M_EMP_AGG){ x }; (void)a; (void)b; }",
+          "void f(void) {\nint x = 1;\nx++;\n"
+          "#ifdef "
+          "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n"
+          "int y = 2;\n#endif\n}"};
+      size_t ti;
+      cdd_transform_config_t cfg_iso;
+      memset(&cfg_iso, 0, sizeof(cfg_iso));
+      cfg_iso.target_profile = CDD_TARGET_PROFILE_ISO_C89;
+      cfg_iso.target_c89 = 1;
+      cfg_iso.include_dirs = inc_d;
+      cfg_iso.num_include_dirs = 1;
+      for (ti = 0; ti < sizeof(k_trunc_ws4) / sizeof(k_trunc_ws4[0]); ti++) {
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_trunc_ws4[ti]), &tree));
+        if (ti >= 6 && ti <= 8 && tree->base_tokens->size >= 4) {
+          tree->base_tokens->tokens[tree->base_tokens->size - 2].kind =
+              CDD_TOKEN_SEMICOLON;
+        }
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg_iso));
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+      }
+    }
+
+#ifdef CDD_BUILD_TESTS
+    /* Compact header-free + subdir-header micro-snippet fault sweeps hitting
+       every error check in `c_lower_legacy_passes`! */
+    {
+      static const char *const k_micro_faults[] = {
+          "#include \"c_low_ws4_sub/sub.h\"\nint g_hdr_only;\n",
+          "struct FsS { int a; };\n"
+          "void fm_sp1(int a) { const struct FsS k0 = { 1 }, k1 = { a }; "
+          "(void)k0; (void)k1; }\n",
+          "struct FsS { int a; };\n"
+          "void fm_sp2(int a) { struct FsS k0 = { a }, k1 = { 1 }; (void)k0; "
+          "(void)k1; }\n",
+          "void fm_sa(void) { _Static_assert(1, \"ok\"); }\n",
+          "#define ALIAS_M0 size_t\n"
+          "#define LOC_M1 ALIAS_M0\n"
+          "struct FsS { int a; int b; };\n"
+          "int fm1(int a, int b) {\n"
+          "  const int ar0[2] = { a, b }, ar1[2] = { 1, 2 };\n"
+          "  struct FsS clv = { .a = (struct FsS){ a, b }.a, .b = 1 };\n"
+          "  return ar0[0] + ar1[0] + clv.a;\n}\n",
+          "#define RE_XLAT_M unsigned char *\n"
+          "int fm2(int a, must *mp) {\n"
+          "  char top_par[] = (\"tp\");\n"
+          "  int i = 0;\n"
+          "  a += i;\n"
+          "#define IN_BLK_TY RE_XLAT_M\n"
+          "  IN_BLK_TY x = 0;\n"
+          "  must * const * pp = 0;\n"
+          "  awk_value_t const v = 1;\n"
+          "#ifdef G_FOR\n  for (int gi = 0; gi < 1; gi++) {}\n#endif\n"
+          "  for (int i = 0; i < 1; i++) { for (idx_t i = 0; i < 1; i++) {} }\n"
+          "  int\n#ifdef PP_D\n#endif\n  ppv = 1;\n"
+          "#ifdef PP_TD\n  typedef int my_td_t;\n#endif\n"
+          "  return (int)top_par[0] + a + (x != 0) + (pp != 0) + (int)v + "
+          "ppv;\n}\n",
+          "int fm3(int n) {\n"
+          "  n++;\n"
+          "  char eb[2] = { };\n"
+          "  char eb_c[2] = { , };\n"
+          "  char s1[] = { \"hi\", };\n"
+          "  char s2[] = ((\"ab\"));\n"
+          "  wchar_t s3[] = L\"a\" L\"b\";\n"
+          "  char s4[] = \"u\" \"v\";\n"
+          "  char32_t s5[] = U\"a\";\n"
+          "  char s6[] = u8\"a\";\n"
+          "  char s7[] = xy\"a\";\n"
+          "  return n + eb[0] + eb_c[0] + s1[0] + s2[0] + (int)s3[0] + s4[0] "
+          "+\n"
+          "         (int)s5[0] + s6[0] + s7[0];\n}\n"};
+      size_t fsi;
+      cdd_transform_config_t cfg_noinc;
+      ASSERT_EQ(CDD_C_SUCCESS, makedirs("c_low_ws4_sub"));
+      hf = fopen("c_low_ws4_sub/sub.h", "wb");
+      ASSERT(hf != NULL);
+      ASSERT_EQ(strlen(k_hdr_b), fwrite(k_hdr_b, 1, strlen(k_hdr_b), hf));
+      ASSERT_EQ(0, fclose(hf));
+      memset(&cfg_noinc, 0, sizeof(cfg_noinc));
+      cfg_noinc.target_profile = CDD_TARGET_PROFILE_WATCOM;
+      cfg_noinc.target_c89 = 1;
+      for (fsi = 0; fsi < sizeof(k_micro_faults) / sizeof(k_micro_faults[0]);
+           fsi++) {
+        const cdd_transform_config_t *use_fcfg = (fsi == 0) ? &cfg : &cfg_noinc;
+        int fk;
+        for (fk = 1; fk <= 4000; fk++) {
+          struct c_lowering_ctx_t lctx;
+          cdd_c_error_t frc;
+          int rem = 0;
+          memset(&lctx, 0, sizeof(lctx));
+          lctx.config = use_fcfg;
+          lctx.is_legacy_c89 = 1;
+          lctx.is_iso_c89 = 1;
+          ASSERT_EQ(CDD_C_SUCCESS,
+                    cdd_cst_parse(az_span_create_from_str(k_micro_faults[fsi]),
+                                  &tree));
+          lctx.tree = tree;
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_build_semantic_info_ex(
+                                       tree, fsi == 0 ? inc_d : NULL,
+                                       fsi == 0 ? 1 : 0, &lctx.sem_env));
+          g_cdd_step_fail = fk;
+          frc = c_lower_legacy_passes(&lctx);
+          rem = g_cdd_step_fail;
+          g_cdd_step_fail = 0;
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_scope_env_free(lctx.sem_env));
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+          tree = NULL;
+          if (frc == CDD_C_SUCCESS && rem > 0)
+            break;
+        }
+        for (fk = 1; fk <= 800; fk++) {
+          struct c_lowering_ctx_t lctx;
+          cdd_c_error_t frc;
+          int rem = 0;
+          memset(&lctx, 0, sizeof(lctx));
+          lctx.config = use_fcfg;
+          lctx.is_legacy_c89 = 1;
+          lctx.is_iso_c89 = 1;
+          ASSERT_EQ(CDD_C_SUCCESS,
+                    cdd_cst_parse(az_span_create_from_str(k_micro_faults[fsi]),
+                                  &tree));
+          lctx.tree = tree;
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_build_semantic_info_ex(
+                                       tree, fsi == 0 ? inc_d : NULL,
+                                       fsi == 0 ? 1 : 0, &lctx.sem_env));
+          g_gnu_malloc_fail = fk;
+          frc = c_lower_legacy_passes(&lctx);
+          rem = g_gnu_malloc_fail;
+          g_gnu_malloc_fail = 0;
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_scope_env_free(lctx.sem_env));
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+          tree = NULL;
+          if (frc == CDD_C_SUCCESS && rem > 0)
+            break;
+        }
+        for (fk = 1; fk <= 400; fk++) {
+          struct c_lowering_ctx_t lctx;
+          cdd_c_error_t frc;
+          int rem = 0;
+          memset(&lctx, 0, sizeof(lctx));
+          lctx.config = use_fcfg;
+          lctx.is_legacy_c89 = 1;
+          lctx.is_iso_c89 = 1;
+          ASSERT_EQ(CDD_C_SUCCESS,
+                    cdd_cst_parse(az_span_create_from_str(k_micro_faults[fsi]),
+                                  &tree));
+          lctx.tree = tree;
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_build_semantic_info_ex(
+                                       tree, fsi == 0 ? inc_d : NULL,
+                                       fsi == 0 ? 1 : 0, &lctx.sem_env));
+          g_gnu_replace_fail = fk;
+          frc = c_lower_legacy_passes(&lctx);
+          rem = g_gnu_replace_fail;
+          g_gnu_replace_fail = 0;
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_scope_env_free(lctx.sem_env));
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+          tree = NULL;
+          if (frc == CDD_C_SUCCESS && rem > 0)
+            break;
+        }
+        for (fk = 1; fk <= 400; fk++) {
+          struct c_lowering_ctx_t lctx;
+          cdd_c_error_t frc;
+          int rem = 0;
+          memset(&lctx, 0, sizeof(lctx));
+          lctx.config = use_fcfg;
+          lctx.is_legacy_c89 = 1;
+          lctx.is_iso_c89 = 1;
+          ASSERT_EQ(CDD_C_SUCCESS,
+                    cdd_cst_parse(az_span_create_from_str(k_micro_faults[fsi]),
+                                  &tree));
+          lctx.tree = tree;
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_build_semantic_info_ex(
+                                       tree, fsi == 0 ? inc_d : NULL,
+                                       fsi == 0 ? 1 : 0, &lctx.sem_env));
+          g_gnu_bld_fail = fk;
+          frc = c_lower_legacy_passes(&lctx);
+          rem = g_gnu_bld_fail;
+          g_gnu_bld_fail = 0;
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_scope_env_free(lctx.sem_env));
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+          tree = NULL;
+          if (frc == CDD_C_SUCCESS && rem > 0)
+            break;
+        }
+        for (fk = 1; fk <= 400; fk++) {
+          struct c_lowering_ctx_t lctx;
+          cdd_c_error_t frc;
+          int rem = 0;
+          memset(&lctx, 0, sizeof(lctx));
+          lctx.config = use_fcfg;
+          lctx.is_legacy_c89 = 1;
+          lctx.is_iso_c89 = 1;
+          ASSERT_EQ(CDD_C_SUCCESS,
+                    cdd_cst_parse(az_span_create_from_str(k_micro_faults[fsi]),
+                                  &tree));
+          lctx.tree = tree;
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_build_semantic_info_ex(
+                                       tree, fsi == 0 ? inc_d : NULL,
+                                       fsi == 0 ? 1 : 0, &lctx.sem_env));
+          g_cdd_alloc_fail = fk;
+          frc = c_lower_legacy_passes(&lctx);
+          rem = g_cdd_alloc_fail;
+          g_cdd_alloc_fail = 0;
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_scope_env_free(lctx.sem_env));
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+          tree = NULL;
+          if (frc == CDD_C_SUCCESS && rem > 0)
+            break;
+        }
+      }
+      remove("c_low_ws4_sub/sub.h");
+      ASSERT_EQ(0, rmdir("c_low_ws4_sub"));
+    }
+#endif
+    for (hi = 0; hi < 7; hi++) {
+      char hnm[32];
+      CDD_SNPRINTF(hnm, sizeof(hnm), "c_low_ws4_h%d.h", hi);
+      remove(hnm);
+    }
+  }
+
+  remove("c_low_ws4_hdr_a.h");
+  remove("c_low_ws4_hdr_b.h");
+  PASS();
+}
+
+/**
+ * @brief Verifies Workstream 4 section 6.5: external unparsed struct typedef
+ * compound literals (`ZSTD_outBuffer`, `ZSTD_inBuffer`, arbitrary unparsed
+ * typedefs), macro-wrapped `LITERAL(Type){...}`, nested/lvalue/address-of/
+ * `return` and array compound literals, multi-line `#define` compound-literal
+ * helpers (`LZMA_NEXT_CODER_INIT`) and call-site expansions, static/local
+ * `[TOK - FIRST] = val` and `[LO ... HI] = val` array designators, `#ifdef`
+ * conditional struct field designators (`dash` `struct output`), and `{}`
+ * lowering across all target profiles.
+ *
+ * @return Greatest test result.
+ */
+TEST test_c_lowering_ws4_65_compound_literals_and_desig_inits(void) {
+  static const char k_hdr_65[] =
+      "struct HdrFwd65 {\n#ifdef NO_SUCH_H65\n  int a;\n#endif\n};\n"
+      "#define HDR_PAIR_CL (struct Pair65){ .x = 7, .y = 8 }\n"
+      "#define HDR_OFF_65 (10 - 7)\n";
+  static const char *const k_chunks_65[] = {
+      "#include \"c_low_ws4_65.h\"\n"
+      "#define LITERAL_65(T) (T)\n"
+      "#define EMPTY_MAC_65\n"
+      "#define EARLY_LATE_CL (struct Late65){ .a = 9 }\n"
+      "enum Tok65 { TOK_FIRST_65 = 100, TOK_ADD_65 = 103, TOK_SUB_65 = 105 };\n"
+      "struct Pair65 { int x; int y; };\n"
+      "struct Late65 { int a; };\n"
+      "struct OuterCL65 { struct Pair65 *p; int v; };\n",
+
+      "typedef struct { void *coder; int init; long id; } lzma_next_coder65;\n"
+      "#define LZMA_NEXT_CODER_INIT65 \\\n"
+      "  (lzma_next_coder65){ \\\n"
+      "    .coder = 0, /* comment */ \\\n"
+      "    .init = 0, \\\n"
+      "    .id = -1 \\\n"
+      "  }\n"
+      "#define LZMA_ZERO_INIT65 (lzma_next_coder65){ 0 }\n"
+      "#define SCALAR_CL_MAC65 (int){ 12 }\n"
+      "#define SCALAR_EMPTY_MAC65 (int){}\n",
+
+      "#define MAKE_PAIR65(u, v) ((struct Pair65){ .x = (u), .y = (v) })\n"
+      "#define MAKE_PAIR_POS65(u, v) (struct Pair65){ (u), (v) }\n"
+      "#define MAKE_POLY65(u) (struct Pair65){ .x = (u) + 1, .y = 2 }\n"
+      "#define MAKE_ARR_CL65(u) (const int[]){ (u), 9 }\n"
+      "typedef union { int u0; long u1; } Uni65;\n"
+      "#define MAKE_UNI65(u) (Uni65){ .u0 = (u) }\n"
+      "#define MAKE_UNI_POS65(u) (Uni65){ (u) }\n",
+
+      "#define DEF_ACTIVE_65 1\n"
+      "struct dash_out65 {\n"
+      "#ifdef USE_GLIBC_STDIO_65\n"
+      "  void *stream;\n"
+      "#else\n"
+      "  char *nextc;\n"
+      "  char *end;\n"
+      "#ifndef DEF_ACTIVE_65\n"
+      "  int dead_f;\n"
+      "#else\n"
+      "  char buf_inline[4];\n"
+      "#endif\n"
+      "#if 0\n"
+      "  int dead_zero;\n"
+      "#endif\n"
+      "#if 1\n"
+      "  int fd, flags;\n"
+      "#endif\n"
+      "#endif\n"
+      "};\n",
+
+      "struct dash_out65 g_dout65 = { .end = 0, .fd = 1, .flags = 2 };\n"
+      "struct HdrFwd65 *g_hfp65;\n"
+      "static struct Pair65 g_byval1 = (struct Pair65){ .y = 9, .x = 8 };\n"
+      "static struct Pair65 g_byval2 = ((struct Pair65){ .y = 4, .x = 3 });\n"
+      "static lzma_next_coder65 g_lz65 = LZMA_NEXT_CODER_INIT65;\n"
+      "static struct Pair65 g_mp65 = MAKE_PAIR65(11, 22);\n"
+      "static const int g_ops65[] = {\n"
+      "  [TOK_ADD_65 - TOK_FIRST_65] = 42,\n"
+      "  [TOK_SUB_65 - TOK_FIRST_65] = 99,\n"
+      "  [0 ... 1] = 7,\n"
+      "  [HDR_OFF_65 + 3] = 55\n"
+      "};\n",
+
+      "static const struct Pair65 g_rng_st65[] = {\n"
+      "  [1 ... 2] = { .y = 6, .x = 5 }\n"
+      "};\n"
+      "static const int g_exprs65[] = {\n"
+      "  [(+1 + 0x2 + 010 + 0b11 - 4) * 2 / 2 % 9] = 1,\n"
+      "  [(1 << 2) | (8 >> 1) ^ 1 & 3] = 2,\n"
+      "  [((1 < 2) + (2 <= 2) + (3 > 2) + (3 >= 3) + (1 == 1) + (1 != 2))] = "
+      "3,\n"
+      "  [(true && !false) ? ('b' - 'a' + '\\n' - 10 + '\\r' - 13 + '\\t' - 9 +"
+      " '\\x01' + '\\01' + '\\\\' - '\\\\') : 0] = 4,\n"
+      "  [(0 ? (1 + 2) : (1 || unknown_sym)) + (0 && unknown_sym)] = 5\n"
+      "};\n",
+
+      "void other_scope_fn65(void) { int ExtOtherScope65 = 1; "
+      "(void)ExtOtherScope65; }\n"
+      "struct Pair65 ws4_65_ret_fn(int a, int b) {\n"
+      "  return (struct Pair65){ .y = b, .x = a };\n"
+      "}\n"
+      "int ws4_65_main(void *a, unsigned long b, char *s1, char *s2) {\n"
+      "  ZSTD_outBuffer zob;\n"
+      "  ZSTD_inBuffer zib;\n"
+      "  UnparsedExt65 u1, u2;\n"
+      "  ExtOtherScope65 u3;\n"
+      "  lzma_next_coder65 lz;\n",
+
+      "  struct OuterCL65 ocl;\n"
+      "  struct Pair65 *pp;\n"
+      "  const int *cip;\n"
+      "  int const *icp;\n"
+      "  char **cpp;\n"
+      "  const char **ccpp;\n"
+      "  int rng_loc[] = { [1 ... 3] = (int)b, [TOK_ADD_65 - TOK_FIRST_65] = "
+      "4 };\n"
+      "  struct Pair65 rng_st_loc[] = { [0 ... 1] = { (int)b, 2 }, "
+      "[2 ... 3] = { 0 }, [0 ... 1].x = 9 };\n"
+      "  static struct Pair65 st_loc = (struct Pair65){ .y = 2, .x = 1 };\n"
+      "  static struct Pair65 s_mp65 = MAKE_PAIR65(1, 2);\n"
+      "  struct Late65 lt_v;\n",
+
+      "  zob = (ZSTD_outBuffer){ a, b, 0 };\n"
+      "  zib = (ZSTD_inBuffer){ a, b, 0 };\n"
+      "  u1 = (UnparsedExt65){ (int)b, 2 };\n"
+      "  u2 = (UnparsedExt65){ .k = (int)b };\n"
+      "  u3 = (ExtOtherScope65){ (int)b, 1 };\n"
+      "  lz = LZMA_NEXT_CODER_INIT65;\n"
+      "  lz = LZMA_ZERO_INIT65;\n"
+      "  lt_v = EARLY_LATE_CL;\n"
+      "  ocl = (struct OuterCL65){ .p = &(struct Pair65){ (int)b, 5 }, .v = "
+      "LITERAL_65(struct Pair65 const){ 1, 2 }.x };\n",
+
+      "  pp = &MAKE_PAIR65((int)b, 7);\n"
+      "  pp = &(struct Pair65){ (int)b, 8 };\n"
+      "  cip = (const int[]){ 1, 2, 3 };\n"
+      "  icp = (int const[]){ [1 ... 2] = (int)b };\n"
+      "  cpp = (char *[]){ s1, s2, 0 };\n"
+      "  ccpp = (const char *const[]){ \"u\", \"v\" };\n"
+      "  if (UNDECL_FLAG_65) {}\n",
+
+      "  return ((struct Pair65){ (int)b, 3 }).x + MAKE_PAIR_POS65(1, 2).y +\n"
+      "         MAKE_POLY65((int)b).x + MAKE_ARR_CL65((int)b)[0] + HDR_PAIR_CL"
+      ".x + SCALAR_CL_MAC65 + SCALAR_EMPTY_MAC65 + MAKE_UNI65(1).u0 +\n"
+      "         MAKE_UNI_POS65(2).u0 + cip[0] + icp[1] + (cpp[0] != 0) +\n"
+      "         (ccpp[0] != 0) + rng_loc[2] + rng_st_loc[1].x + st_loc.x +\n"
+      "         s_mp65.x + (int)zob.size + (int)zib.size + ocl.p->x + lt_v.a +"
+      " (u1, u2, u3, lz, pp != 0, &(struct HdrFwd65){ .a = 1 } != g_hfp65);\n"
+      "}\n"};
+  FILE *hf;
+  char *src_buf = NULL;
+  size_t total_len = 0;
+  size_t ci;
+  const char *inc_d[1] = {"."};
+  cdd_cst_tree_t *tree = NULL;
+  cdd_transform_config_t cfg;
+  char *out = NULL;
+  int prof_i;
+
+  hf = fopen("c_low_ws4_65.h", "wb");
+  ASSERT(hf != NULL);
+  ASSERT_EQ(strlen(k_hdr_65), fwrite(k_hdr_65, 1, strlen(k_hdr_65), hf));
+  ASSERT_EQ(0, fclose(hf));
+
+  for (ci = 0; ci < sizeof(k_chunks_65) / sizeof(k_chunks_65[0]); ci++)
+    total_len += strlen(k_chunks_65[ci]);
+  src_buf = (char *)malloc(total_len + 1);
+  ASSERT(src_buf != NULL);
+  src_buf[0] = '\0';
+  for (ci = 0; ci < sizeof(k_chunks_65) / sizeof(k_chunks_65[0]); ci++)
+    CDD_STRCAT(src_buf, total_len + 1, k_chunks_65[ci]);
+
+  for (prof_i = 0; prof_i < 2; prof_i++) {
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.target_profile =
+        (prof_i == 0) ? CDD_TARGET_PROFILE_WATCOM : CDD_TARGET_PROFILE_ISO_C89;
+    cfg.target_c89 = 1;
+    cfg.include_dirs = inc_d;
+    cfg.num_include_dirs = 1;
+
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(src_buf), &tree));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+
+    /* 1. Multi-line `#define LZMA_NEXT_CODER_INIT65` helper synthesized */
+    ASSERT(strstr(out, "__cdd_cl_fn_LZMA_NEXT_CODER_INIT65(void)") != NULL);
+    ASSERT(strstr(out, "__cdd_cl_fn_MAKE_PAIR65(int u, int v)") != NULL);
+    /* 2. `ZSTD_outBuffer` & `ZSTD_inBuffer` decomposed member-by-member */
+    ASSERT(strstr(out, ".dst = a;") != NULL);
+    ASSERT(strstr(out, ".src = a;") != NULL);
+    ASSERT(strstr(out, ".size = b;") != NULL);
+    /* 3. Static `[TOK_ADD_65 - TOK_FIRST_65] = 42` & `[0 ... 1] = 7` lowered */
+    ASSERT(strstr(out, "{ 7, 7, 0, 42, 0, 99, 55 }") != NULL);
+    /* 4. Conditional `#ifdef` `struct dash_out65` lowered positionally */
+    ASSERT(strstr(out, "g_dout65 = { 0, 0, 0, 1, 2 }") != NULL);
+    /* 5. File-scope & `static` by-value `(struct Pair65){...}` unwrapped */
+    ASSERT(strstr(out, "g_byval1 = { 8, 9 }") != NULL);
+    ASSERT(strstr(out, "g_byval2 = { 3, 4 }") != NULL);
+    /* 6. Pointee `const` preserved on `const char *const[]` -> `const char *`
+     */
+    ASSERT(strstr(out, "const char * __cdd_cl_") != NULL ||
+           strstr(out, "const char *__cdd_cl_") != NULL);
+    /* 7. `if (UNDECL_FLAG_65) {}` preserved untouched */
+    ASSERT(strstr(out, "if (UNDECL_FLAG_65) {}") != NULL);
+
+    free(out);
+    out = NULL;
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+  }
+  free(src_buf);
+  src_buf = NULL;
+
+  /* Bullet 5: Empty `{}` initializer lowering across ALL target profiles */
+  {
+    static const char k_empty_br[] = "struct EIn { int a; };\n"
+                                     "struct EOut { struct EIn in; int b; };\n"
+                                     "struct EIn g_eb1 = {};\n"
+                                     "struct EOut g_eb2 = { {}, {} };\n"
+                                     "struct EIn g_eb3 = (struct EIn){};\n"
+                                     "void empty_fn(void) {}\n"
+                                     "int test_eb(int x) {\n"
+                                     "  mbstate_t mbst = {};\n"
+                                     "  struct EOut eo = { {}, {} };\n"
+                                     "  mbst = (mbstate_t){};\n"
+                                     "  if (x) {}\n"
+                                     "  while (0) {}\n"
+                                     "  for (; 0; ) {}\n"
+                                     "  switch (x) { default: break; }\n"
+                                     "  switch (x) {}\n"
+                                     "  return eo.b + (int)sizeof(mbst);\n"
+                                     "}\n";
+    static const cdd_target_msvc_profile_t k_profs[] = {
+        CDD_TARGET_PROFILE_DEFAULT,     CDD_TARGET_PROFILE_MSVC_MODERN,
+        CDD_TARGET_PROFILE_MSVC_LEGACY, CDD_TARGET_PROFILE_WATCOM,
+        CDD_TARGET_PROFILE_ISO_C89,     CDD_TARGET_PROFILE_ISO_C99,
+        CDD_TARGET_PROFILE_ISO_C11};
+    size_t pi;
+    for (pi = 0; pi < sizeof(k_profs) / sizeof(k_profs[0]); pi++) {
+      memset(&cfg, 0, sizeof(cfg));
+      cfg.target_profile = k_profs[pi];
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_empty_br), &tree));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+      ASSERT(strstr(out, "= {}") == NULL);
+      ASSERT(strstr(out, "{ {}") == NULL);
+      ASSERT(strstr(out, "void empty_fn(void) {}") != NULL);
+      ASSERT(strstr(out, "if (x) {}") != NULL);
+      free(out);
+      out = NULL;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+    }
+  }
+
+  /* Edge-case branch exercisers for `c_low_eval_const_int_expr`, negative /
+     invalid array designators, macro CL edge shapes, and scope filtering */
+  {
+    static const char *const k_edge_65[] = {
+        /* Division/modulo by zero, out-of-bounds shift, float, call, bad
+           ternary, trailing tokens, dynamic local array index */
+        "int foo65(int);\n"
+        "#define EMP_M65\n"
+        "#define FN_M65(a) (a)\n"
+        "static int b1[] = { [1 / 0] = 1, [1 % 0] = 1, [1 + foo65(1)] = 1 };\n"
+        "static int b2[] = { [(1 << 70) + (1 << -1) + (8 >> -1)] = 1 };\n"
+        "static int b3[] = { [1.5] = 1, [foo65(1)] = 1, [3 ... 1] = 1 };\n",
+
+        "int foo65(int);\n"
+        "#define EMP_M65\n"
+        "#define FN_M65(a) (a)\n"
+        "static int b4[] = { [1 2] = 1, [1 ? 2] = 1, [1 ? 2 3] = 1 };\n"
+        "static int b5[] = { [0 ? 2] = 1, [(1 + 2)] = 1, [] = 1, [1] };\n"
+        "static int b6[] = { [EMP_M65] = 1, [FN_M65] = 1 };\n"
+        "static int b7[] = { [foo65(1) ... 2] = 1, [0 ... foo65(1)] = 1,\n"
+        "                    [-1 ... 1] = 1, [(1 ? (1 || 2) : 3)] = 1 };\n",
+
+        /* Short-circuit skip over nested parens, brackets, ternaries, and
+           lower-precedence operators + local macro in constant expr */
+        "#define REC_M0 1\n"
+        "#define REC_M1 (REC_M0 + 1)\n"
+        "#define BAD_BODY_M +\n"
+        "int fn_sc65a(int v, int arr_p[4]) {\n"
+        "#define LOC_IDX_65 2\n"
+        "  int loc_a[] = {\n"
+        "    [0 ? (arr_p[0] + (1 ? 2 : 3)) : (1 || (arr_p[1] + 2) | 4)] = 1,\n"
+        "    [1 ? (0 && (v ? 1 : 2) & 3) : (v + 1)] = 2,\n"
+        "    [LOC_IDX_65 + REC_M1 + ('\\0' + '\\'' - '\\'' + '\\0z')] = 3,\n"
+        "    [BAD_BODY_M] = 4, [v] = 5\n"
+        "  };\n"
+        "  return loc_a[0];\n"
+        "}\n",
+
+        "enum ESc65 { ESC_V = 2 };\n"
+        "int fn_sc65b(int v) {\n"
+        "  int x0 = (v ? (UnkColon65){ 0 } : (UnkColon65){ 1 }, 0);\n"
+        "  int (*p1) = (v){ 1 };\n"
+        "  int (*p2) = (ESC_V){ 1 };\n"
+        "  int (*p3) = (fn_sc65b){ 1 };\n"
+        "  int *p4 = (void){ 1 };\n"
+        "  int x1 = (UnkArr65[2]){ 1, 2 }[0];\n"
+        "  int x2 = (UnkTd65 * const){ 0 } != 0;\n"
+        "  int x3 = (const UnkTd65 + 1){ 0 };\n"
+        "  (UnkColon65){ 0 } = (UnkColon65){ 1 };\n"
+        "  return (p1 != 0) + (p2 != 0) + (p3 != 0) + (p4 != 0) +\n"
+        "         x0 + x1 + x2 + x3;\n"
+        "}\n",
+
+        /* Macro CL edge forms: variadic, non-CL parens, semicolon body, void
+           cast, array field param, uncalled func macro */
+        "struct ArrFld65 { int a[2]; };\n"
+        "#define VAR_CL65(...) (struct ArrFld65){ 0 }\n"
+        "#define EMPTY_PAR_65 (){ 0 }\n"
+        "#define NOT_CL1_65 (1 + 2)\n"
+        "#define NOT_CL2_65 (int)(1)\n"
+        "#define NOT_CL3_65 (int){ 1; }\n"
+        "#define NOT_CL4_65 (void){ 0 }\n"
+        "#define NOT_CL5_65 (int){ 0 } + 1\n"
+        "#define NOT_TY_CL65 (1 + 2){ 0 }\n"
+        "#define NOT_TY2_CL65 (UnkExt65 + 1){ 0 }\n"
+        "#define CST_UNK_CL65 (const UnkExt65){ 0 }\n",
+
+        "struct ArrFld65b { int a[2]; };\n"
+        "#define EXT_PTR_CL65 (UnkExt65 * const){ 0 }\n"
+        "#define EXT_ARR_CL65 (UnkExt65[2]){ 0 }\n"
+        "#define ARR_FLD_CL65(x) (struct ArrFld65b){ .a = (x) }\n"
+        "#define UNCALLED_FCL65(x) (UnkExt65){ (x) }\n"
+        "#define STR_CL65(x) (UnkExt65){ #x }\n"
+        "int use_edge_m65(void) {\n"
+        "  int u = UNCALLED_FCL65;\n"
+        "  int w = UNCALLED_FCL65(1, 2);\n"
+        "  int s = STR_CL65(1);\n"
+        "  return (EXT_PTR_CL65 != 0) + (EXT_ARR_CL65[0], u + w + s);\n"
+        "}\n",
+
+        "struct PairE65 { int x; int y; };\n"
+        "typedef union { int u0; long u1; } UniE65;\n"
+        "typedef int MyInt65;\n"
+        "struct EmptyS65 { int : 4; };\n"
+        "#define TAB_CL65 \\\n\t(const struct PairE65){ .x = 1, .y = 2 }\n"
+        "#define BAD_F_CL65(u) (struct PairE65){ .missing = (u) }\n"
+        "#define EMPTY_VAL_CL65(u) (struct PairE65){ .x = }\n"
+        "#define TWO_UNI65(u) (UniE65){ (u), 0 }\n"
+        "#define MANY17_65(p0,p1,p2,p3,p4,p5,p6,p7,p8,p9,pa,pb,pc,pd,pe,pf,pg)"
+        " (struct PairE65){ .x = (p0), .y = (pg) }\n",
+
+        "typedef int MyInt65b;\n"
+        "#define MYINT_CL65 (MyInt65b){ 5 }\n"
+        "#define MYINT_F_CL65(x) (MyInt65b){ (x) }\n"
+        "#define EARLY_TD_CL65 (LateInt65){ 5 }\n"
+        "typedef int LateInt65;\n"
+        "struct EmptyS65b {};\n"
+        "#define EMPTY_S_CL65(x) (struct EmptyS65b){ (x) }\n"
+        "#define ZOB_CL65(p) (ZSTD_outBuffer){ (p), 0, 0 }\n"
+        "union EmptyU65 {\n#ifdef NO_65\n  int a;\n#endif\n};\n"
+        "union EmptyU65 gu65 = { .a = 0 };\n",
+
+        "struct CndFwd65;\n"
+        "struct CndFwd65 {\n"
+        "#ifdef UNDEF_OUTER_65\n"
+        "#ifdef UNDEF_INNER_65\n  int d1;\n#else\n  int d2;\n#endif\n"
+        "#else\n#define IN_ST_65 1\n  int : 4;\n  int ok1;\n#endif\n"
+        "};\n"
+        "struct CndFwd65 g_cf65 = { .ok1 = 1 };\n"
+        "struct PairE65 { int x; int y; };\n"
+        "static struct PairE65 g_cm1 = (struct PairE65){ 1, 2 }, g_cm2 = { 3, "
+        "4 };\n",
+
+        "static int e_c1[] = {\n"
+        "  [(~0 & 1) + 0B10 + 0b10U + '\\xAF' - '\\xaf' + '\\077' - 63] = 1,\n"
+        "  [(1<2) + (2>1) + (1&2) + (1|2)] = 2,\n"
+        "  [(1 && 2) + (1 && 0) + (0 || 2) + (0 || 0) + (2 < -1) + (2 > -1)] ="
+        " 3\n};\n",
+
+        "#define SELF_REC65b SELF_REC65b\n"
+        "static int e_c2[] = { [1 >> 70] = 1 };\n"
+        "static int e_c3[] = { [1 ? (1 / 0) : 2] = 1 };\n"
+        "static int e_c4[] = { [SELF_REC65b] = 1 };\n",
+
+        "struct PairE65 { int x; int y; };\n"
+        "int fn_more65a(int v, struct PairE65 s) {\n"
+        "  int a1[] = { [(1 || v ? 1 : 2)] = 1, [(0 ? v ? 1 : 2 : 3)] = 2,\n"
+        "               [(0 && v || 1)] = 3, [3 ... 1] = v, [s.x] = v,\n"
+        "               [v ... 2] = v, [0 ... v] = v, [-1 ... 1] = v,\n"
+        "               [-1] = v };\n"
+        "  return a1[0];\n}\n",
+
+        "struct PairE65 { int x; int y; };\n"
+        "int fn_more65b(int v, struct PairE65 s) {\n"
+        "  const int *e_arr = (const int[]){};\n"
+        "  const int *s_arr = (const int [ ]){ [2] = 1, [0] = 2, [-1] = 3 };\n"
+        "  const int *d_arr = (const int[]){ [s.x] = 1, [v] = 2 };\n"
+        "  int *p_cst = (int * const){ 0 };\n"
+        "  return e_arr[0] + s_arr[0] + d_arr[0] + (p_cst != 0);\n}\n"};
+    size_t ei;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.target_profile = CDD_TARGET_PROFILE_MSVC_LEGACY;
+    cfg.msvc_ver = 1400;
+    cfg.target_c89 = 1;
+    for (ei = 0; ei < sizeof(k_edge_65) / sizeof(k_edge_65[0]); ei++) {
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_edge_65[ei]), &tree));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+    }
+
+    /* Direct sub-slice tests on `c_low_eval_const_int_expr` for unclosed `(`,
+       trailing wiped tokens, and 2-dot non-ellipsis */
+    {
+      struct c_lowering_ctx_t dctx;
+      long ev = 0;
+      int eok = 0;
+      memset(&dctx, 0, sizeof(dctx));
+      dctx.config = &cfg;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_parse(az_span_create_from_str(
+                                                 "int x = (1 + 2) + (1 || 2);"),
+                                             &tree));
+      dctx.tree = tree;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_build_semantic_info_ex(tree, NULL, 0, &dctx.sem_env));
+      /* Slice `(1 + 2` omitting closing `)` -> `st.ok == 0` */
+      ASSERT_EQ(CDD_C_SUCCESS, c_low_eval_const_int_expr(
+                                   &dctx, NULL, NULL, tree->base_tokens->tokens,
+                                   3, 7, 0, &ev, &eok));
+      ASSERT_EQ(0, eok);
+      /* Replace `)` (`tok[7]`) with NUMBER in `3..8` -> non-`)` token after
+         subexpression */
+      tree->base_tokens->tokens[7].kind = CDD_TOKEN_NUMBER;
+      ASSERT_EQ(CDD_C_SUCCESS, c_low_eval_const_int_expr(
+                                   &dctx, NULL, NULL, tree->base_tokens->tokens,
+                                   3, 8, 0, &ev, &eok));
+      ASSERT_EQ(0, eok);
+      /* Wipe `2` (`tok[13]`) of `(1 || 2)` in `10..14` -> skip_dead hits
+         wiped tail `st->pos >= st->end` */
+      tree->base_tokens->tokens[13].length = 0;
+      ASSERT_EQ(CDD_C_SUCCESS, c_low_eval_const_int_expr(
+                                   &dctx, NULL, NULL, tree->base_tokens->tokens,
+                                   10, 14, 0, &ev, &eok));
+      ASSERT_EQ(1, eok);
+      ASSERT_EQ(1L, ev);
+      /* Non-identifier/non-number primary `int` (`tok[0]`) -> `eok == 0` */
+      ASSERT_EQ(CDD_C_SUCCESS, c_low_eval_const_int_expr(
+                                   &dctx, NULL, NULL, tree->base_tokens->tokens,
+                                   0, 1, 0, &ev, &eok));
+      ASSERT_EQ(0, eok);
+      /* Unknown identifier `x` (`tok[1]`) with `mac_tab == NULL` */
+      ASSERT_EQ(CDD_C_SUCCESS, c_low_eval_const_int_expr(
+                                   &dctx, NULL, NULL, tree->base_tokens->tokens,
+                                   1, 2, 0, &ev, &eok));
+      ASSERT_EQ(0, eok);
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_scope_env_free(dctx.sem_env));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+
+      /* Direct `0 ? 2 )` slice (missing `:` before `)`) + fault-injection on
+         `c_low_eval_const_int_expr` unary & short-circuit skip_dead */
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(
+                                  "int y = (0 ? 2 : 3) + ((1 ? (0 && 1) : (1 "
+                                  "|| 2)) + (-1));"),
+                              &tree));
+      dctx.tree = tree;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_build_semantic_info_ex(tree, NULL, 0, &dctx.sem_env));
+      /* Replace `:` (`tok[7]`) kind with `RPAREN` in `0 ? 2 :` slice `4..8` */
+      tree->base_tokens->tokens[7].kind = CDD_TOKEN_RPAREN;
+      ASSERT_EQ(CDD_C_SUCCESS, c_low_eval_const_int_expr(
+                                   &dctx, NULL, NULL, tree->base_tokens->tokens,
+                                   4, 8, 0, &ev, &eok));
+      ASSERT_EQ(0, eok);
+#ifdef CDD_BUILD_TESTS
+      {
+        int cfk;
+        for (cfk = 1; cfk <= 80; cfk++) {
+          cdd_c_error_t crc;
+          g_cdd_step_fail = cfk;
+          crc = c_low_eval_const_int_expr(
+              &dctx, NULL, NULL, tree->base_tokens->tokens, 11,
+              tree->base_tokens->size - 1, 0, &ev, &eok);
+          g_cdd_step_fail = 0;
+          if (crc == CDD_C_SUCCESS)
+            break;
+        }
+      }
+#endif
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_scope_env_free(dctx.sem_env));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+    }
+  }
+
+#ifdef CDD_BUILD_TESTS
+  /* Fault-injection sweeps (`g_cdd_step_fail`, `g_gnu_malloc_fail`,
+     `g_gnu_replace_fail`, `g_gnu_bld_fail`, `g_cdd_alloc_fail`) over 6.5 paths
+   */
+  {
+    static const char *const k_faults_65[] = {
+        "typedef struct { int x; int y; } PairF65;\n"
+        "#define INIT_PF65 (PairF65){ .x = 1, .y = 2 }\n"
+        "#define MK_PF65(a, b) ((PairF65){ .x = (a), .y = (b) })\n"
+        "#define SC_PF65 (int){ 3 }\n"
+        "#define ZB_PF65 (PairF65){ 0 }\n"
+        "static PairF65 g_pf1 = INIT_PF65;\n"
+        "static PairF65 g_pf2 = MK_PF65(1, 2);\n"
+        "static PairF65 g_pf3 = ((PairF65){ .x = 3, .y = 4 });\n",
+
+        "typedef struct { int x; int y; } PairF65b;\n"
+        "#define INIT_PF65b (PairF65b){ .x = 1, .y = 2 }\n"
+        "#define MK_PF65b(a, b) ((PairF65b){ .x = (a), .y = (b) })\n"
+        "#define POLY_PF65(a) (PairF65b){ .x = (a) + 1, .y = 2 }\n"
+        "#define OB_EXT_PF65 (UnkF65){ 1, 2 }\n"
+        "int flt_65_a(void *p, unsigned long n) {\n"
+        "  ZSTD_outBuffer zb = (ZSTD_outBuffer){ p, n, 0 };\n"
+        "  UnkF65 uk = OB_EXT_PF65;\n"
+        "  PairF65b *pp = &MK_PF65b(1, 2), *pp2 = &INIT_PF65b;\n"
+        "  return POLY_PF65((int)n).x + (int)zb.size + (uk, pp != pp2);\n}\n",
+
+        "int flt_65_arr(unsigned long n) {\n"
+        "  const int *ap = (const int[]){ [0 ... 1] = (int)n };\n"
+        "  const char **cp = (const char *const[]){ \"a\" };\n"
+        "  UnkF65 u1 = (UnkF65){ (int)n, 2 };\n"
+        "  UnkF65 *up = (UnkF65 * const){ 0 };\n"
+        "  return ap[0] + (cp[0] != 0) + (u1, up != 0);\n}\n",
+
+        "#define IDX_M65 (1 + 1)\n"
+        "enum E65 { EF65 = 10, EA65 = 12 };\n"
+        "struct Cnd65 {\n"
+        "#ifdef IDX_M65\n  int a[2]; int b;\n#else\n  int dead;\n#endif\n"
+        "#ifndef NO_SUCH_65\n  int c;\n#endif\n"
+        "#if 0\n  int d0;\n#endif\n};\n"
+        "struct Cnd65 g_cnd65 = { .b = 3, .c = 4 };\n"
+        "static const struct Cnd65 g_ca65[] = {\n"
+        "  [0 ... 1] = { .b = 1 }, [EA65 - EF65 + IDX_M65] = { .c = 2 }\n};\n",
+
+        "struct Cnd65b { int b; int c; };\n"
+        "int flt_65_b(int v) {\n"
+        "  int la[] = { [0 ... 1] = v, [(1 ? 2 : v) + (0 ? v : 1)] = 3,\n"
+        "               [(1 || v) + (0 && v)] = 4 };\n"
+        "  struct Cnd65b lca[] = { [0 ... 1] = { .b = v }, [2 ... 3] = { 0 },\n"
+        "                          [0 ... 1].c = v };\n"
+        "  return la[0] + lca[0].b;\n}\n",
+
+        "struct Eb65 { int a; };\n"
+        "struct Eb65 g_eb65 = (struct Eb65){};\n"
+        "int flt_65_c(int x) {\n"
+        "  struct Eb65 e = {};\n"
+        "  e = (struct Eb65){};\n"
+        "  if (x) {}\n"
+        "  while (0) {}\n"
+        "  for (; 0; ) {}\n"
+        "  switch (x) {}\n"
+        "  return e.a;\n"
+        "}\n"};
+    size_t fi;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.target_profile = CDD_TARGET_PROFILE_WATCOM;
+    cfg.target_c89 = 1;
+    for (fi = 0; fi < sizeof(k_faults_65) / sizeof(k_faults_65[0]); fi++) {
+      int fk;
+      for (fk = 1; fk <= 2200; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_faults_65[fi]), &tree));
+        g_cdd_step_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_cdd_step_fail;
+        g_cdd_step_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 600; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_faults_65[fi]), &tree));
+        g_gnu_malloc_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_gnu_malloc_fail;
+        g_gnu_malloc_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 300; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_faults_65[fi]), &tree));
+        g_gnu_replace_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_gnu_replace_fail;
+        g_gnu_replace_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 300; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_faults_65[fi]), &tree));
+        g_gnu_bld_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_gnu_bld_fail;
+        g_gnu_bld_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 300; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_faults_65[fi]), &tree));
+        g_cdd_alloc_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_cdd_alloc_fail;
+        g_cdd_alloc_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+    }
+  }
+#endif
+
+  remove("c_low_ws4_65.h");
+  PASS();
+}
+
+/**
+ * @brief Verifies Workstream 4 section 6.6: `_Bool` and `bool` semantic type
+ * recording across variables, parameters, struct fields, typedefs, and function
+ * return types, C89 `_Bool` -> `unsigned char` lowering (including `#define`
+ * bodies and `<stdbool.h>`), and pointer / wide-scalar `((expr) != 0)`
+ * normalization across `MSVC_MODERN` (`C4047` fix) and C89 profiles.
+ *
+ * @return Greatest test result.
+ */
+TEST test_c_lowering_ws4_66_bool_conversions(void) {
+  static const char *const k_chunks_66[] = {
+      "#include <stdbool.h>\n"
+      "#define DASH_BOOL_66 _Bool /* _Bool comment */ // _Bool tail\n"
+      "#define DASH_BCAST_66(v) ((_Bool)(v))\n"
+      "#define DASH_STR_66 \"_Bool\" '_'\n"
+      "typedef _Bool my_bool_66;\n"
+      "typedef const my_bool_66 cbool_66;\n"
+      "struct SubB66 { bool sb; };\n"
+      "struct BSt66 { _Bool b1; int mid; bool b2; struct SubB66 sub; char *p;"
+      " };\n"
+      "typedef union { bool ub; int ui; } BUni66;\n",
+
+      "int take_proto66(int k, _Bool f1, bool, const char * const p, int a[2],"
+      " ...);\n"
+      "bool is_ok66(int v) { return v > 0; }\n"
+      "_Bool ret_ptr66(char *p) { return p; }\n"
+      "my_bool_66 ret_wide66(unsigned long long u) { return u; }\n"
+      "int take_def66(bool f1, my_bool_66 f2) { return (int)f1 + (int)f2; }\n"
+      "static bool g_bptr66 = \"abc\";\n"
+      "static _Bool g_bzero66 = 0;\n",
+
+      "int ws4_66_main(char *p, void *vp, unsigned long long u64, double d,"
+      " int n, struct BSt66 *stp) {\n"
+      "  _Bool b1 = p, b2 = 1, *bp = &b1;\n"
+      "  bool b3 = true, b4 = false, b5 = (p != 0), b6 = !p;\n"
+      "  bool b7 = (n > 0 && n <= 9) || (n < -1 || n >= 20);\n"
+      "  my_bool_66 bw1 = (1ULL << 32), bw2 = 0.25, bw3 = d;\n"
+      "  bool b8 = b1, b9 = is_ok66(n), b10 = (n, p);\n",
+
+      "  bool b11 = (n ? true : false), b12 = (n ? p : 0);\n"
+      "  bool b13 = ((n == 1) & 2), b14 = (n + 1);\n"
+      "  bool barr[3] = { p, 1, [2] = vp };\n"
+      "  struct BSt66 s1 = { p, 4, .b2 = u64, .sub = { vp }, .p = p };\n"
+      "  BUni66 u1 = { p }, u2 = { .ub = vp };\n"
+      "  int c_sz = (int)sizeof(_Bool) + (int)_Alignof(_Bool);\n",
+
+      "  b1 = vp;\n"
+      "  b1 = take_def66(vp, d);\n"
+      "  *bp = p;\n"
+      "  s1.b2 = p;\n"
+      "  stp->b1 = u64;\n"
+      "  barr[0] = d;\n"
+      "  s1 = (struct BSt66){ .b1 = p, .b2 = 0 };\n"
+      "  c_sz += (int)(_Bool)p + (int)(bool)u64 + (int)(bool)*bp;\n"
+      "  c_sz += (int)(bool)(void *)p + (int)(bool)stp->p + (int)(bool)(p++);\n"
+      "  c_sz += take_proto66(1, p, u64, p, 0, 9) + take_def66(vp, d);\n"
+      "  return c_sz + b2 + b3 + b4 + b5 + b6 + b7 + bw1 + bw2 + bw3 + b8 +\n"
+      "         b9 + b10 + b11 + b12 + b13 + b14 + barr[1] + u1.ui + u2.ui;\n"
+      "}\n"};
+  cdd_cst_type_info_t tinfo;
+  char *src_buf = NULL;
+  size_t total_len = 0;
+  size_t ci;
+  cdd_cst_tree_t *tree = NULL;
+  cdd_transform_config_t cfg;
+  char *out = NULL;
+
+  /* 1. Primitive `_Bool` & `bool` ABI size/alignment */
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_eval_primitive_type("_Bool", CDD_CST_ABI_LLP64, &tinfo));
+  ASSERT_EQ(1u, tinfo.size);
+  ASSERT_EQ(1u, tinfo.alignment);
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_eval_primitive_type("bool", CDD_CST_ABI_LP64, &tinfo));
+  ASSERT_EQ(1u, tinfo.size);
+  ASSERT_EQ(1u, tinfo.alignment);
+
+  for (ci = 0; ci < sizeof(k_chunks_66) / sizeof(k_chunks_66[0]); ci++)
+    total_len += strlen(k_chunks_66[ci]);
+  src_buf = (char *)malloc(total_len + 1);
+  ASSERT(src_buf != NULL);
+  src_buf[0] = '\0';
+  for (ci = 0; ci < sizeof(k_chunks_66) / sizeof(k_chunks_66[0]); ci++)
+    CDD_STRCAT(src_buf, total_len + 1, k_chunks_66[ci]);
+
+  /* 2. `MSVC_MODERN`: pointer rvalues normalized (`C4047` fix), `_Bool` and
+        wide scalars left native C11 */
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+  cfg.msvc_ver = 1944;
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(src_buf), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+  ASSERT(strstr(out, "_Bool b1 = ((p) != 0)") != NULL);
+  ASSERT(strstr(out, "return ((p) != 0);") != NULL);
+  ASSERT(strstr(out, "return u;") != NULL);
+  ASSERT(strstr(out, "bw1 = (1ULL << 32)") != NULL);
+  ASSERT(strstr(out, "b1 = ((vp) != 0);") != NULL);
+  ASSERT(strstr(out, "(_Bool)((p) != 0)") != NULL);
+  ASSERT(strstr(out, "take_proto66(1, ((p) != 0), u64") != NULL);
+  free(out);
+  out = NULL;
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+
+  /* 3. C89 profiles (`MSVC_LEGACY`, `WATCOM`, `ISO_C89`): `_Bool` ->
+        `unsigned char`, `<stdbool.h>` lowered, and BOTH pointer and wide-scalar
+        rvalues normalized to `((expr) != 0)` */
+  {
+    static const cdd_target_msvc_profile_t k_c89_p[] = {
+        CDD_TARGET_PROFILE_MSVC_LEGACY, CDD_TARGET_PROFILE_WATCOM,
+        CDD_TARGET_PROFILE_ISO_C89};
+    size_t pi;
+    for (pi = 0; pi < sizeof(k_c89_p) / sizeof(k_c89_p[0]); pi++) {
+      memset(&cfg, 0, sizeof(cfg));
+      cfg.target_profile = k_c89_p[pi];
+      cfg.target_c89 = 1;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(src_buf), &tree));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+      /* `_Bool` replaced in declarations AND `#define` body, preserved in str
+       */
+      ASSERT(strstr(out, "#define DASH_BOOL_66 unsigned char") != NULL);
+      ASSERT(strstr(out, "#define DASH_BCAST_66(v) ((unsigned char)(v))") !=
+             NULL);
+      ASSERT(strstr(out, "\"_Bool\"") != NULL);
+      ASSERT(strstr(out, "typedef unsigned char my_bool_66;") != NULL);
+      /* Wide scalars & floats normalized on C89 */
+      ASSERT(strstr(out, "(((1ULL << 32)) != 0)") != NULL ||
+             strstr(out, "((1ULL << 32) != 0)") != NULL);
+      ASSERT(strstr(out, "((0.25) != 0)") != NULL);
+      ASSERT(strstr(out, "return ((u) != 0);") != NULL);
+      ASSERT(strstr(out, "((u64) != 0)") != NULL);
+      /* Already-boolean `0`, `1`, `true`, `false`, `!p`, `p != 0` NOT wrapped
+       */
+      ASSERT(strstr(out, "((1) != 0)") == NULL);
+      ASSERT(strstr(out, "((0) != 0)") == NULL);
+      ASSERT(strstr(out, "((true) != 0)") == NULL);
+      ASSERT(strstr(out, "((false) != 0)") == NULL);
+      free(out);
+      out = NULL;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+    }
+  }
+  free(src_buf);
+  src_buf = NULL;
+
+  /* 4. Bare C23 `bool` / `true` / `false` without `<stdbool.h>` on C89 + edge
+        cases (6-hop typedef, unsized `bool[]`, 2D `bool[2][2]`, cast prefixes/
+        postfixes, `1e2`, `0x1`, ternary in assignment, `#define _Bool`,
+        included-header bool typedef/param, and malformed boundary inputs) */
+  {
+    static const char *const k_edge_66[] = {
+        ("char *nest_b66(bool x);\n"
+         "bool c23_b_fn(char *ptr4, unsigned long long w) {\n"
+         "  bool ok = ptr4, nb = nest_b66(nest_b66(nest_b66(ptr4)));\n"
+         "  ok = (w >>= 1); ok = (w += 2); ok = (w = 5);\n"
+         "  ok = w ? ptr4 : 0;\n"
+         "  w ? ok = ptr4 : 0;\n"
+         "  if ((ok = ptr4)) { ok = (w ? (w > 1 ? ptr4 : 0) : ptr4); }\n"
+         "  return (ok + nb) ? true : false;\n"
+         "}\n"),
+
+        ("extern \"C\" { inline int ext_c_inl66(void) { return 0; } }\n"
+         "#define _Bool\n"
+         "#define UNCL66(x _Bool\n"
+         "#define DIVB66 (other + (_Bool)(1 / 2))\n"
+         "#define UCM66 _Bool /* *a\n"
+         "typedef int MACRO66 UPPER66; */\n"
+         "typedef cyc_b_66 cyc_a_66;\n"
+         "typedef cyc_a_66 cyc_b_66;\n"
+         "cyc_b_66 cyc6_fn66(cyc_b_66 a) { return a; }\n"
+         "int edge66_td(bool x) { cyc_b_66 v = cyc6_fn66(1); return (int)x + "
+         "(int)sizeof(v); }\n"),
+
+        "#define END66 _Bool",
+
+        ("struct E66 { bool a; int b; };\n"
+         "bool edge66_a(char *p, int n) {\n"
+         "  bool ba1[] = { p, [1] = p, }, ba2[1][1] = { { 1 } };\n"
+         "  bool *bpa[] = { 0 };\n"
+         "  int **ipp = { 0 };\n"
+         "  struct E66 s = { .missing = 1, .a = p, 2, 3 };\n"
+         "  ba1[0] = 1e2; ba1[1] = 0x1; ba1[0] = (n ^ 2); ba1[1] = (n | 2);\n"
+         "  ba1[0] = (n <= 9); ba1[1] = (n > 0 && n < 9);\n"
+         "  ba1[0] = (n == 1); ba1[1] = (n + -1); ba1[0] = (!n + 2);\n"
+         "  return (ba1[0] + ba2[0][0] + s.b + (ipp != bpa)) ? 0 : 1;\n"
+         "}\n"),
+
+        ("struct E66b { bool a; int b; int (*fn)(int); };\n"
+         "int zero_arg66(void) { return 0; }\n"
+         "int edge66_b(char *p, int (*fp)(int), char **pp, struct E66b *sp) {\n"
+         "  struct E66b sv = { 0, 0, 0 };\n"
+         "  int r = zero_arg66() + sv.fn(1) + sp->fn(1);\n"
+         "  return r + (int)(bool)sizeof(p) + (int)(bool)(struct E66b){ 1, 2 "
+         "}.b\n"
+         "         + (int)(bool)fp(1) + (int)(bool)pp[0] + (int)(bool)p++\n"
+         "         + (int)(bool)p-- + (int)(bool)(p + 1) + (int)(bool)(p+1)\n"
+         "         + (int)(bool)r+-1 + (int)(bool)'a' + (int)(bool)\"s\";\n"
+         "}\n"),
+
+        ("#define bool unsigned char\n"
+         "bool def_b_66 = 0;\n"),
+
+        ("typedef unsigned char bool;\n"
+         "bool td_b_66 = 0;\n"),
+
+        ("int hdr_b_fn66(_Bool x);\n"
+         "int call_hdr_b66(char *p) { return hdr_b_fn66(p); }\n"),
+
+        "{ _Bool }",
+        "= { _Bool };",
+        "() { _Bool }",
+        "; () { _Bool }",
+        ") { _Bool }",
+        "void m66(void) { M66() { _Bool x = 0; (void)x; } M66(1) { _Bool y = "
+        "0; (void)y; } *(p) = { 0 }; unk_v = { 0 }; }",
+        ", no_prev66 = { 0 }; _Bool x;",
+        "; = _Bool;",
+        "_Bool x =",
+        "_Bool g_eof66 = 2",
+        "_Bool g_c_eof1 = (bool)+",
+        "_Bool g_c_eof2 = (bool)(",
+        "void c_eof3(void) { _Bool b; (bool)(); (void)b; }",
+        "_Bool g_c_eof4 = (bool)(int)",
+        "struct S66e { _Bool a; }; struct S66e g_s66e; _Bool g_c_eof5 = "
+        "(bool)g_s66e.",
+        "struct S66f { _Bool a; }; void c_eof6(struct S66f s) { _Bool b = "
+        "(bool)s.0; (void)b; }",
+        "char *g_p66; _Bool g_c_eof7 = (bool)g_p66+",
+        "char *g_p66b; _Bool g_c_eof8 = (bool)g_p66b",
+        "void fb_arr_edge(char *p) { bool ba[4] = { , [1] p, [2] }; (void)ba; "
+        "}",
+        "struct S66m { bool a; int b; }; void fm66(void) { struct S66m s = { , "
+        ".0 = 1, .a, .a.b }; (void)s; }",
+        "_Bool g_eof_kw; bool",
+        "_Bool g_id_eof66 = fn_eof"};
+    size_t ei;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.target_profile = CDD_TARGET_PROFILE_ISO_C89;
+    cfg.target_c89 = 1;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(k_edge_66[0]), &tree));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+    ASSERT(strstr(out, "typedef unsigned char bool;") != NULL);
+    ASSERT(strstr(out, "((ptr4) != 0)") != NULL);
+    ASSERT(strstr(out, "(((w >>= 1)) != 0)") != NULL ||
+           strstr(out, "((w >>= 1) != 0)") != NULL);
+    free(out);
+    out = NULL;
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+
+    for (ei = 1; ei < sizeof(k_edge_66) / sizeof(k_edge_66[0]); ei++) {
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_edge_66[ei]), &tree));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+    }
+
+    /* Stray file-scope `}` token & truncated `return p` without `;`/`}` */
+    ASSERT_EQ(
+        CDD_C_SUCCESS,
+        cdd_cst_parse(az_span_create_from_str("int z66; _Bool x;"), &tree));
+    tree->base_tokens->tokens[1].kind = CDD_TOKEN_RBRACE;
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+
+    /* Truncated `return 1` without `;` or `}` at EOF on `MSVC_MODERN` */
+    cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+    cfg.target_c89 = 0;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(
+                  az_span_create_from_str("_Bool f_eof66(void) { return 1; }"),
+                  &tree));
+    tree->base_tokens->tokens[tree->base_tokens->size - 3].length = 0;
+    tree->base_tokens->tokens[tree->base_tokens->size - 3].kind =
+        CDD_TOKEN_OTHER;
+    tree->base_tokens->tokens[tree->base_tokens->size - 2].length = 0;
+    tree->base_tokens->tokens[tree->base_tokens->size - 2].kind =
+        CDD_TOKEN_OTHER;
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+    cfg.target_profile = CDD_TARGET_PROFILE_ISO_C89;
+    cfg.target_c89 = 1;
+
+    /* Header-only `_Bool` typedef and `_Bool` parameter discovery (TU mentions
+       no `_Bool`/`bool`/`true`/`false` tokens directly) */
+    {
+      const char *inc_dirs[1] = {"."};
+      FILE *fh1 = fopen("c66_tmp_h1.h", "wb");
+      FILE *fh2 = fopen("c66_tmp_h2.h", "wb");
+      ASSERT(fh1 != NULL && fh2 != NULL);
+      fputs("typedef _Bool hdr_b66_td;\nstatic _Bool hb_a[1] = { 0 }, hb_b = { "
+            "0 };\n",
+            fh1);
+      fclose(fh1);
+      fputs("void hdr_only_fn66(_Bool x);\n", fh2);
+      fclose(fh2);
+      cfg.include_dirs = inc_dirs;
+      cfg.num_include_dirs = 1;
+
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(
+                    az_span_create_from_str(
+                        "#include \"c66_tmp_h1.h\"\n"
+                        "void u1_66(char *p) { hdr_b66_td x = p; (void)x; }\n"),
+                    &tree));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+      ASSERT(strstr(out, "((p) != 0)") != NULL);
+      free(out);
+      out = NULL;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+
+      ASSERT_EQ(
+          CDD_C_SUCCESS,
+          cdd_cst_parse(az_span_create_from_str(
+                            "#include \"c66_tmp_h2.h\"\n"
+                            "void u2_66(char *p) { hdr_only_fn66(p); }\n"),
+                        &tree));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+      ASSERT(strstr(out, "hdr_only_fn66(((p) != 0))") != NULL);
+      free(out);
+      out = NULL;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+
+      remove("c66_tmp_h1.h");
+      remove("c66_tmp_h2.h");
+    }
+  }
+
+#ifdef CDD_BUILD_TESTS
+  /* 5. Fault-injection sweep across 6.6 paths (including micro-snippet for
+        `c_low_rewrite_preproc_define_bool_kw`, `g_cdd_sem_fail_step`, and
+        `g_cdd_te_fail_step`) */
+  {
+    static const char *const k_faults_66[] = {
+        "#include <stdio.h>\n"
+        "#define DB66 _Bool /* c */ // t\n"
+        "#define DBC66(x) ((_Bool)\"s\"'c'(x))\n"
+        "_Bool g_db66;\n",
+
+        "void mf66(char *p) { M66(1) { _Bool x = (bool)p; (void)x; } }\n",
+
+        ("#include <stdbool.h>\n"
+         "typedef _Bool mb66;\n"
+         "struct SubF66 { bool sb; };\n"
+         "struct SB66 { bool a; struct SubF66 sub; };\n"
+         "bool fb66(char *p, void *vp, mb66 q) {\n"
+         "  bool x = p, ar[2] = { p, [1] = p }, au[] = { p };\n"
+         "  struct SB66 s = { .a = p, .sub = { p } };\n"
+         "  x = (q + 1); x = (q ? p : vp);\n"
+         "  x = (bool)sizeof(p) + (bool)(struct SB66){ 0 }.a + (bool)ar[0];\n"
+         "  return q ? (p, p) : s.a;\n"
+         "}\n"),
+
+        ("int cal66(UnkP66 u, bool a, int * const p, int b[2], ...);\n"
+         "bool r66(char *p) {\n"
+         "  bool fa[2] = { p, p }, fb = { p };\n"
+         "  cal66(0, p, 0, 0, 1);\n"
+         "  return (bool)p++ + fa[0] + fb;\n"
+         "}\n")};
+    size_t fi;
+    {
+      int sfk;
+      for (sfk = 1; sfk <= 200; sfk++) {
+        cdd_cst_scope_env_t *senv = NULL;
+        cdd_c_error_t src;
+        int srem;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_faults_66[2]), &tree));
+        g_cdd_sem_fail_step = sfk;
+        src = cdd_cst_build_semantic_info_ex(tree, NULL, 0, &senv);
+        srem = g_cdd_sem_fail_step;
+        g_cdd_sem_fail_step = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_scope_env_free(senv));
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (src == CDD_C_SUCCESS && srem > 0)
+          break;
+      }
+    }
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.target_profile = CDD_TARGET_PROFILE_ISO_C89;
+    cfg.target_c89 = 1;
+    for (fi = 0; fi < sizeof(k_faults_66) / sizeof(k_faults_66[0]); fi++) {
+      int fk;
+      for (fk = 1; fk <= 4000; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_faults_66[fi]), &tree));
+        g_cdd_step_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_cdd_step_fail;
+        g_cdd_step_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 400; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_faults_66[fi]), &tree));
+        g_cdd_te_fail_step = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_cdd_te_fail_step;
+        g_cdd_te_fail_step = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 300; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_faults_66[fi]), &tree));
+        g_gnu_malloc_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_gnu_malloc_fail;
+        g_gnu_malloc_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 200; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_faults_66[fi]), &tree));
+        g_gnu_replace_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_gnu_replace_fail;
+        g_gnu_replace_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 200; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_faults_66[fi]), &tree));
+        g_cdd_sem_fail_step = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_cdd_sem_fail_step;
+        g_cdd_sem_fail_step = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 200; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_faults_66[fi]), &tree));
+        g_cdd_alloc_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_cdd_alloc_fail;
+        g_cdd_alloc_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+    }
+  }
+#endif
+
+  PASS();
+}
+
+/**
+ * @brief Covers Workstream 4 Section 6.7 IEEE-754 compile-time & runtime
+ * floating-point division-by-zero lowering (`#define` macros, file-scope static
+ * & struct initializers, `float`/`double`/`long double`, hex floats, and
+ * `C4723` zero-initialized variable divisions via `__awm_fzero_val`).
+ *
+ * @return Greatest test result.
+ */
+TEST test_c_lowering_ws4_67_ieee754_div0(void) {
+  static const char *const k_chunks_67[] = {
+      "#define REDISMODULE_POSITIVE_INFINITE (1.0/0.0)\n"
+      "#define REDISMODULE_NEGATIVE_INFINITE (-1.0/0.0)\n"
+      "#define VALKEYMODULE_POSITIVE_INFINITE (+1.0 / +0.0)\n"
+      "#define VALKEYMODULE_NEGATIVE_INFINITE (-(1.0/0.0))\n"
+      "#define MY_NAN_67 (0.0/0.0)\n"
+      "#define MY_NZERO_67 (1.0/-0.0)\n"
+      "#define MY_PZERO_67 (-1.0/-0.0)\n",
+
+      "#define MY_FN_INF67(a, b) ((a)[0] - 1.0/0.0 + (b) + 1.0f/0.0f + "
+      "1.0L/0.0L + .5/.0 + 1e0/0e-0 + 0x1.0p0/0x0.0p0 + 0x0.0p0/0x0.0p0)\n"
+      "#define MY_SKIP67 \"1.0/0.0\" '/' /* 1.0/0.0 */ \\\r\n"
+      "  (2.0 / 4.0 + 1 / 0 + -x67 / 2) // 1.0/0.0\n"
+      "#define MY_DIVEQ67(x) ((x) /= 2.0)\n"
+      "#define MY_UNCL_CMT67 1.0 /* unclosed\n"
+      "int end_cmt67; */\n",
+
+      "struct InfS67 { double a; double b; double c; float f; long double l; "
+      "};\n"
+      "static double g_pinf67 = +1.0/0.0, g_ninf67 = -1.0/0.0;\n"
+      "static double g_nan67 = -0.0/0.0, g_rneg67 = 1.0/-0.0;\n"
+      "static struct InfS67 g_st67 = {\n"
+      "  1.0/0.0, -(1.0/0.0), 0.0/-0.0, -1.0f/0.0f, 0.0L/0.0L\n"
+      "};\n",
+
+      "double g_rz_glob = 0.0;\n"
+      "double run_ieee67(double x, double *outp) {\n"
+      "  double R_Zero, R_PosInf, R_NegInf, R_Nan;\n"
+      "  double z_addr = 0.0, z_pre = 0.0, z_pre2 = 0.0;\n"
+      "  double z_post = 0.0, z_post2 = 0.0, z_comp = 0.0, z_re = 0.0;\n"
+      "  R_Zero = 0.0; R_Zero = -0.0;\n"
+      "  R_PosInf = 1.0 / R_Zero + 1.0 / +R_Zero;\n"
+      "  R_NegInf = -1.0 / R_Zero + 1.0 / -R_Zero;\n"
+      "  R_Nan = R_Zero / R_Zero;\n",
+
+      "  *outp = *(double *)&z_addr;\n"
+      "  ++z_pre; --z_pre2; z_post++; z_post2--; z_comp += 1.0; z_re = 2.0;\n"
+      "  return (x / 0.0) + (x / -0.0) + (1.0 / g_rz_glob) + R_PosInf +\n"
+      "         R_NegInf + R_Nan + (1.0 / z_addr) + (1.0 / z_pre) +\n"
+      "         (1.0 / z_pre2) + (1.0 / z_post) + (1.0 / z_post2) +\n"
+      "         (1.0 / z_comp) + (1.0 / z_re) + g_pinf67 + g_ninf67 +\n"
+      "         g_nan67 + g_rneg67 + g_st67.a + (double)g_st67.f +\n"
+      "         (double)g_st67.l;\n"
+      "}\n"};
+  static const cdd_target_msvc_profile_t k_profs[] = {
+      CDD_TARGET_PROFILE_MSVC_MODERN, CDD_TARGET_PROFILE_MSVC_LEGACY,
+      CDD_TARGET_PROFILE_WATCOM, CDD_TARGET_PROFILE_ISO_C89};
+  char *src_buf = NULL;
+  size_t total_len = 0;
+  size_t ci, pi;
+  cdd_cst_tree_t *tree = NULL;
+  cdd_transform_config_t cfg;
+  char *out = NULL;
+
+  for (ci = 0; ci < sizeof(k_chunks_67) / sizeof(k_chunks_67[0]); ci++)
+    total_len += strlen(k_chunks_67[ci]);
+  src_buf = (char *)malloc(total_len + 1);
+  ASSERT(src_buf != NULL);
+  src_buf[0] = '\0';
+  for (ci = 0; ci < sizeof(k_chunks_67) / sizeof(k_chunks_67[0]); ci++)
+    CDD_STRCAT(src_buf, total_len + 1, k_chunks_67[ci]);
+
+  /* 1. Preserved unchanged on `ISO_C11` */
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_ISO_C11;
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(src_buf), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+  ASSERT(strstr(out, "#define REDISMODULE_POSITIVE_INFINITE (1.0/0.0)") !=
+         NULL);
+  ASSERT(strstr(out, "R_PosInf = 1.0 / R_Zero") != NULL);
+  free(out);
+  out = NULL;
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+
+  /* 2. Lowered across `MSVC_MODERN`, `MSVC_LEGACY`, `WATCOM`, and `ISO_C89` */
+  for (pi = 0; pi < sizeof(k_profs) / sizeof(k_profs[0]); pi++) {
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.target_profile = k_profs[pi];
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(src_buf), &tree));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+    ASSERT(strstr(out, "#define REDISMODULE_POSITIVE_INFINITE "
+                       "(((double)((float)(1e+300))))") != NULL);
+    ASSERT(strstr(out, "#define REDISMODULE_NEGATIVE_INFINITE "
+                       "((-((double)((float)(1e+300)))))") != NULL);
+    ASSERT(
+        strstr(out, "#define MY_NAN_67 (((double)((float)(1e+300) * 0.0f)))") !=
+        NULL);
+    ASSERT(strstr(out, "((float)(1e+300))") != NULL);
+    ASSERT(strstr(out, "((long double)((float)(1e+300)))") != NULL);
+    ASSERT(strstr(out, "\"1.0/0.0\"") != NULL);
+    ASSERT(strstr(out, "__awm_fzero_val(R_Zero)") != NULL);
+    ASSERT(strstr(out, "__awm_fzero_val(-R_Zero)") != NULL);
+    ASSERT(strstr(out, "__awm_fzero_val(0.0)") != NULL);
+    ASSERT(strstr(out, "__awm_fzero_val(-0.0)") != NULL);
+    ASSERT(strstr(out, "__awm_fzero_val(z_addr)") == NULL);
+    ASSERT(strstr(out, "__awm_fzero_val(z_re)") == NULL);
+    free(out);
+    out = NULL;
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+  }
+  free(src_buf);
+  src_buf = NULL;
+
+  /* 3. Boundary & table-cap edge snippets */
+  {
+    static const char *const k_edge_67[] = {
+        "1.0 / 0.0;",
+        "-1.0 / 0.0;",
+        "+1.0 / 0.0;",
+        "1.0 /",
+        "1.0 / -",
+        "/ 0.0;",
+        "#define /* / */",
+        "#define /* / */ id_eof67",
+        "#define DEF_DOT_EOF67 /* / */ .",
+        "#define DEF_DOT_ID67 /* / */ .abc",
+        "#define DEF_SUB_ADJ67 (2.0-1.0/0.0)\n",
+        "#define DEF_NUM_DIVEQ67 (1.0 /= 2.0)\n",
+        "#define DEF_LINE_CMT67 // /\n1.0/0.0\n",
+        "#define DEF_EOF_SLASH67 1.0 /",
+        "#define DEF_EOF_SIGN67 1.0 / -",
+        "#define DEF_EOF_PLUS67 +",
+        "#define DEF_UNCL_FN67(a 1.0/0.0",
+        "#define DEF_TRAIL_WS67 1.0/0.0   \\\n   ",
+        "#define DEF_LONG_NUM67 "
+        "123456789012345678901234567890123456789012345678901234567890123456.0/"
+        "0.0\n",
+        "int g_int_z67 = x67 / 0.0;\n",
+        "void fz_post67(int x) { double z = 0.0, z2 = 1.0; int b = x / 0; "
+        "double a = 1.0 / z(1) + 1.0 / z2; (void)a; (void)b; }\n",
+        "struct ZP67 { double x; };\n"
+        "double fz_cap67(struct ZP67 z0) {\n"
+        "  double a0=0.0,a1=0.0,a2=0.0,a3=0.0,a4=0.0,a5=0.0,a6=0.0,a7=0.0;\n"
+        "  double a8=0.0,a9=0.0,b0=0.0,b1=0.0,b2=0.0,b3=0.0,b4=0.0,b5=0.0;\n"
+        "  double b6=0.0;\n"
+        "  { double inner_z = 0.0; (void)inner_z; }\n"
+        "  return 1.0 / z0.x + "
+        "a0+a1+a2+a3+a4+a5+a6+a7+a8+a9+b0+b1+b2+b3+b4+b5+b6;\n"
+        "}\n"};
+    size_t ei;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+    for (ei = 0; ei < sizeof(k_edge_67) / sizeof(k_edge_67[0]); ei++) {
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_edge_67[ei]), &tree));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+    }
+    /* Truncated in-block EOF tokens (wipe trailing `;}` post-parse) */
+    {
+      static const char *const k_trunc_67[] = {
+          "double fz_eof_id(void) { double z = 0.0; return 1.0 / z; }",
+          "void fz_eof_amp(void) { double z = 0.0; (void)&z; }",
+          "void fz_eof_asgn(void) { double z = 0.0; }",
+          "void fz_eof_asgn2(void) { double z = -0.0; }",
+          "void fz_eof_id2(void) { double z; }",
+          "double fz_eof_post(void) { double z = 0.0; return 1.0 / z; }"};
+      for (ei = 0; ei < sizeof(k_trunc_67) / sizeof(k_trunc_67[0]); ei++) {
+        size_t sz;
+        size_t wipe = (ei == 5) ? 2u : ((ei == 1 || ei == 3) ? 4u : 3u);
+        size_t wi;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_trunc_67[ei]), &tree));
+        sz = tree->base_tokens->size;
+        for (wi = 1; wi <= wipe; wi++) {
+          tree->base_tokens->tokens[sz - wi].length = 0;
+          tree->base_tokens->tokens[sz - wi].kind = CDD_TOKEN_OTHER;
+        }
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+      }
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str("double g_zeof67 = 0.0"),
+                              &tree));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+    }
+  }
+
+#ifdef CDD_BUILD_TESTS
+  /* 4. Fault-injection sweep across 6.7 paths */
+  {
+    static const char *const k_faults_67[] = {
+        "#define DF67(a) (\"s\" + -1.0 / -0.0 + 2.0 / 3.0) /* c */\n",
+        "static double gf67 = -1.0 / -0.0;\n"
+        "double ff67(double x) {\n"
+        "  double z = +0.0, y = 0.0;\n"
+        "  (void)&y;\n"
+        "  return (-1.0 / 0.0) + (x / -0.0) + (1.0 / -z);\n"
+        "}\n"};
+    size_t fi;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+    for (fi = 0; fi < sizeof(k_faults_67) / sizeof(k_faults_67[0]); fi++) {
+      int fk;
+      for (fk = 1; fk <= 600; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_faults_67[fi]), &tree));
+        g_cdd_step_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_cdd_step_fail;
+        g_cdd_step_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 120; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_faults_67[fi]), &tree));
+        g_gnu_malloc_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_gnu_malloc_fail;
+        g_gnu_malloc_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 120; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_faults_67[fi]), &tree));
+        g_gnu_replace_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_gnu_replace_fail;
+        g_gnu_replace_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 120; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_faults_67[fi]), &tree));
+        g_cdd_alloc_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_cdd_alloc_fail;
+        g_cdd_alloc_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+    }
+  }
+#endif
+
+  PASS();
+}
+
+/**
+ * @brief Covers Workstream 4 Section 6.8 constant-zero dead-branch elimination
+ * (`if (0)`, `if (!ENABLE_FOO)`, `if (1) ... else ...`, standalone `while (0)`
+ * excluding `do ... while (0)`, constant ternary `0 ? dead : live` /
+ * `1 ? live : dead`, `-I` `autoconf.h` `#define` indexing, and label/PP
+ * preservation).
+ *
+ * @return Greatest test result.
+ */
+TEST test_c_lowering_ws4_68_const_zero_dce(void) {
+  static const char k_autoconf_68[] = "#define ENABLE_FEATURE_CLEAN_UP 0\n"
+                                      "#define CONFIG_GUNZIP_Z 0\n"
+                                      "#define ENABLE_ACTIVE_68 1\n";
+  static const char *const k_chunks_68[] = {
+      "#include \"autoconf_68.h\"\n"
+      "#define IN_TU_ZERO_68 0\n"
+      "void reset_ino_dev_hashtable(void);\n"
+      "void sed_free_and_close_stuff(void);\n"
+      "int unpack_Z_stream(void);\n"
+      "int dead_rhs68(void);\n"
+      "int dead_else68(void);\n"
+      "int dead_tern68(void);\n"
+      "int live_fn68(int v) { return v + 1; }\n",
+
+      "int run_dce68(int x) {\n"
+      "  int r = 0;\n"
+      "  if (0) reset_ino_dev_hashtable();\n"
+      "  if ((0)) { sed_free_and_close_stuff(); }\n"
+      "  if (!1) reset_ino_dev_hashtable(); else r += live_fn68(1);\n"
+      "  if (!ENABLE_ACTIVE_68) sed_free_and_close_stuff();\n"
+      "  else if (0 && unpack_Z_stream()) reset_ino_dev_hashtable();\n"
+      "  else r += live_fn68(2);\n",
+
+      "  if (1 || dead_rhs68()) r += live_fn68(3); else r += dead_else68();\n"
+      "  if (ENABLE_ACTIVE_68 == 1) { r += live_fn68(4); } else { r += "
+      "dead_else68(); }\n"
+      "  if (ENABLE_ACTIVE_68) r += live_fn68(5);\n"
+      "  if (ENABLE_FEATURE_CLEAN_UP) { sed_free_and_close_stuff(); }\n"
+      "  if (IN_TU_ZERO_68) {\n"
+      "    int x7chars = 0;\n"
+      "    (void)x7chars;\n"
+      "#ifdef INNER_BAL_68\n"
+      "    sed_free_and_close_stuff();\n"
+      "#else\n"
+      "#endif\n"
+      "  }\n",
+
+      "  while (0) { r += unpack_Z_stream(); }\n"
+      "  while (CONFIG_GUNZIP_Z) unpack_Z_stream();\n"
+      "  while (x < 0) { break; }\n"
+      "  do { r += live_fn68(6); } while (0);\n",
+
+      "  r += (0 ? dead_tern68() : live_fn68(7));\n"
+      "  r += (1 ? live_fn68(8) : dead_tern68());\n"
+      "  r = ENABLE_FEATURE_CLEAN_UP <= 0 ? live_fn68(r) : dead_tern68();\n"
+      "  r <<= 0 ? dead_tern68() : 0;\n"
+      "  r += (0 ? (1 ? dead_tern68() : dead_rhs68()) : (1 ? live_fn68(9) : "
+      "dead_tern68()));\n"
+      "  if (0) { keep_lbl68: r++; }\n"
+      "  if (x == 99) goto keep_lbl68;\n"
+      "  switch (x) {\n"
+      "    if (0) { case 77: r += 10; break; }\n"
+      "    if (0) { default: break; }\n"
+      "  }\n"
+      "  return ENABLE_FEATURE_CLEAN_UP ? dead_tern68() : r;\n"
+      "}\n"};
+  const char *inc_d[1] = {"."};
+  FILE *fh = NULL;
+  char *src_buf = NULL;
+  size_t total_len = 0, ci;
+  cdd_cst_tree_t *tree = NULL;
+  cdd_transform_config_t cfg;
+  char *out = NULL;
+
+  fh = fopen("autoconf_68.h", "wb");
+  ASSERT(fh != NULL);
+  fputs(k_autoconf_68, fh);
+  fclose(fh);
+
+  for (ci = 0; ci < sizeof(k_chunks_68) / sizeof(k_chunks_68[0]); ci++)
+    total_len += strlen(k_chunks_68[ci]);
+  src_buf = (char *)malloc(total_len + 1);
+  ASSERT(src_buf != NULL);
+  src_buf[0] = '\0';
+  for (ci = 0; ci < sizeof(k_chunks_68) / sizeof(k_chunks_68[0]); ci++)
+    CDD_STRCAT(src_buf, total_len + 1, k_chunks_68[ci]);
+
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+  cfg.include_dirs = inc_d;
+  cfg.num_include_dirs = 1;
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(src_buf), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+
+  /* Dead calls inside `if (0)` / `else` / `while (0)` / `0 ? ...` are
+     completely pruned (only their top-level prototypes remain!) */
+  ASSERT(strstr(out, "reset_ino_dev_hashtable();") == NULL);
+  ASSERT(strstr(out, "sed_free_and_close_stuff();") == NULL);
+  ASSERT(strstr(out, "unpack_Z_stream()") == NULL);
+  ASSERT(strstr(out, "dead_rhs68()") == NULL);
+  ASSERT(strstr(out, "dead_else68()") == NULL);
+  ASSERT(strstr(out, "dead_tern68()") == NULL);
+  /* `do { ... } while (0);` and labeled/switch blocks are preserved! */
+  ASSERT(strstr(out, "do { r += live_fn68(6); } while (0);") != NULL);
+  ASSERT(strstr(out, "keep_lbl68:") != NULL);
+  ASSERT(strstr(out, "case 77:") != NULL);
+  ASSERT(strstr(out, "default:") != NULL);
+  free(out);
+  out = NULL;
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+  free(src_buf);
+  src_buf = NULL;
+  remove("autoconf_68.h");
+
+  /* Edge, preprocessor-split, and malformed boundary snippets */
+  {
+    static const char *const k_edge_68[] = {
+        "int no_dce_tokens68 = 1;\n",
+        "int top_tern68 = 0 ? 10 : 20, top_t2 = 1 ? 30 : 40;\n",
+        "int top_pp_tern68 =\n#ifdef TP68\n1\n#else\n0\n#endif\n? 1 : 2;\n",
+        "void split_pp68(int x) {\n"
+        "#ifdef SP68\n  if (x) {\n#else\n  if (!x) {\n#endif\n"
+        "    x++;\n  }\n"
+        "  if (0) { int t = (x ? 1 : 2); (void)t; }\n"
+        "#ifdef UNB_A\n  if (0) { x = 1;\n#endif\n"
+        "#ifdef UNB_B\n  }\n#endif\n"
+        "#ifdef UNB_C\n  if (0) { x = 1;\n#else\n  }\n#endif\n"
+        "}\n",
+        "void many_do68(void){\n"
+        "do{}while(0);do{}while(0);do{}while(0);do{}while(0);do{}while(0);\n"
+        "do{}while(0);do{}while(0);do{}while(0);do{}while(0);do{}while(0);\n"
+        "do{}while(0);do{}while(0);do{}while(0);do{}while(0);do{}while(0);\n"
+        "do{}while(0);do{}while(0);do{}while(0);do{}while(0);do{}while(0);\n"
+        "do{}while(0);do{}while(0);do{}while(0);do{}while(0);do{}while(0);\n"
+        "do{}while(0);do{}while(0);do{}while(0);do{}while(0);do{}while(0);\n"
+        "do{}while(0);do{}while(0);do{}while(0);}\n",
+        "int bad_t1 = ? 1 : 2;",
+        "int bad_t2 = 1 ? 2;",
+        "int bad_t3 = (1 ? 2);",
+        "int bad_t4 = 1 ? : 2;",
+        "int bad_t5 = 0 ? 1 : ;",
+        "int bad_t6 = 0 ? 1 : 2 ? 3 : 4;",
+        "0 ? 1 : 2;",
+        "= 0 ? 1 : 2;",
+        "<= 0 ? 1 : 2;",
+        "int adj_le68 = 1<=0 ? 1 : 2;",
+        "int eof_t1 = 1 ? 2",
+        "int eof_t2 = 0 ? 1 : 2",
+        "#ifdef P68\nint pp_u68 = 0 ? 1 :\n#endif\n2;\n",
+        "#else\nvoid orphan_el68(void) { if (0) {} }\n#endif\n",
+        "void unp_t68(int x) {\n"
+        "  int a = 0 ? 1 : x ? 2 : 3;\n"
+        "  int b = (x ? 0 ? 1 : 2 : 3);\n"
+        "  if (0) { x = x ? 1 : 2; }\n"
+        "  while (x) { do {} break; }\n"
+        "  do {} x++;\n"
+        "  if (x == 7) goto wl68;\n"
+        "  while (0) { wl68: x++; }\n"
+        "  if (x == 8) goto l0_68;\n"
+        "  if (0) { l0_68: x++; } else { x--; }\n"
+        "  if (x == 9) goto l1_68;\n"
+        "  if (1) { x++; } else { l1_68: x--; }\n"
+        "  (void)a; (void)b;\n"
+        "}\n",
+        "void bad_if68(void) { if; if (); while; while (); "
+        "while (0) } void bad_if68b(void) { if (0) } "
+        "void bad_if68c(void) { if (0) {} else } "
+        "void bad_if68d(void) { if (1) {} else }"};
+    size_t ei;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+    for (ei = 0; ei < sizeof(k_edge_68) / sizeof(k_edge_68[0]); ei++) {
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_edge_68[ei]), &tree));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+    }
+    /* Truncated `if (0)` / `if (0) a(); else` / `if (1) a(); else` / `while
+       (0)` without body at EOF */
+    {
+      static const char *const k_trunc_68[] = {
+          "void t68_a(void) { if (0) ; }",
+          "void t68_b(void) { if (0) {} else ; }",
+          "void t68_c(void) { if (1) {} else ; }",
+          "void t68_d(void) { while (0) ; }",
+          "void t68_e(void) { while ; }",
+          "void t68_f(void) { if ; }",
+          "void t68_g(void) { if (1) ; do {} ; }",
+          "void t68_h(void) { while (0) ; }",
+          "void t68_i(void) { if (0) ; }"};
+      for (ei = 0; ei < sizeof(k_trunc_68) / sizeof(k_trunc_68[0]); ei++) {
+        size_t sz, wi;
+        size_t wipe = (ei >= 7) ? 3u : 2u;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_trunc_68[ei]), &tree));
+        sz = tree->base_tokens->size;
+        for (wi = 1; wi <= wipe; wi++) {
+          tree->base_tokens->tokens[sz - wi].length = 0;
+          tree->base_tokens->tokens[sz - wi].kind = CDD_TOKEN_OTHER;
+        }
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+      }
+    }
+  }
+
+#ifdef CDD_BUILD_TESTS
+  /* Fault-injection sweep across 6.8 paths */
+  {
+    static const char *const k_faults_68[] = {
+        "#define FZ68 0\n"
+        "int ff68(int x) {\n"
+        "  do { x++; } while (0);\n"
+        "  while (0) { x++; }\n"
+        "  if (FZ68) x++; else x += 2;\n"
+        "  if (0) x++;\n"
+        "  if (1) x++; else x += 3;\n"
+        "  return (0 ? x : 1) + (1 ? 2 : x);\n"
+        "}\n"};
+    size_t fi;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+    for (fi = 0; fi < sizeof(k_faults_68) / sizeof(k_faults_68[0]); fi++) {
+      int fk;
+      for (fk = 1; fk <= 2500; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_faults_68[fi]), &tree));
+        g_cdd_step_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_cdd_step_fail;
+        g_cdd_step_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 120; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_faults_68[fi]), &tree));
+        g_cdd_sem_fail_step = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_cdd_sem_fail_step;
+        g_cdd_sem_fail_step = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 200; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_faults_68[fi]), &tree));
+        g_gnu_malloc_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_gnu_malloc_fail;
+        g_gnu_malloc_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 120; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_faults_68[fi]), &tree));
+        g_gnu_replace_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_gnu_replace_fail;
+        g_gnu_replace_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 120; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_faults_68[fi]), &tree));
+        g_cdd_alloc_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_cdd_alloc_fail;
+        g_cdd_alloc_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+    }
+  }
+#endif
+
+  PASS();
+}
+
+/**
+ * @brief Covers Workstream 4 Section 6.9: universal `static_assert` /
+ * `_Static_assert` lowering (1-arg -> 2-arg on `MSVC_MODERN`/`ISO_C99`,
+ * file/block typedef + struct/union bit-field on C89), `cdd_max_align_t` union
+ * fallback, C23 `_Countof`/`countof` & `<stdcountof.h>`, structural FAM
+ * (`T f[];`/`T f[0];` -> `T f[1];` on C89 and MSVC `C4815` aligned union stack
+ * wrapper without `#pragma warning`), C89 `va_copy` shim, `f()` -> `f(void)`,
+ * and `main` explicit `return 0;`.
+ *
+ * @return Greatest test result.
+ */
+TEST test_c_lowering_ws4_69_sa_maxalign_countof_fam_c89(void) {
+  static const char *const k_mod_69[] = {
+      "#include <stdcountof.h>\n"
+      "#define MACRO_MA_69 max_align_t\n"
+      "static_assert(sizeof(int) >= 2);\n"
+      "_Static_assert(sizeof(char) == 1);\n"
+      "static_assert((1, 2) == 2, \"comma_expr\");\n"
+      "_Static_assert(1 == 1, \"already_2arg\");\n",
+
+      "typedef struct hnswNodeLayer { int num_links; } hnswNodeLayer;\n"
+      "typedef struct hnswNode {\n"
+      "  void *vector;\n"
+      "  int level;\n"
+      "  hnswNodeLayer layers[];\n"
+      "} hnswNode;\n"
+      "struct ZeroFam69 { int n; char buf[0]; };\n"
+      "struct NonFam69 { int max_align_t; int countof; int _Countof; "
+      "int query; int arr[4]; void (*cb)(int a[]); };\n",
+
+      "int use_fam_69(hnswNode *p, struct NonFam69 *nf, hnswNode other) {\n"
+      "  int items[5] = {1, 2, 3, 4, 5};\n"
+      "  int grid[2][3] = {{1, 2, 3}, {4, 5, 6}};\n"
+      "  max_align_t ma = {0};\n"
+      "  hnswNode query;\n"
+      "  const hnswNode q_init = { .level = 3 };\n"
+      "  hnswNode q_copy = other;\n"
+      "  struct ZeroFam69 zf;\n"
+      "  struct NonFam69 nf_v = { { 0 } };\n"
+      "  typedef hnswNode *hnswNodePtr;\n"
+      "  hnswNodePtr p_td = p;\n"
+      "  int v_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa = 0;\n",
+
+      "  if (p_td) query.level = 0; else query.level = 1;\n"
+      "  for (; zf.n < 0;) {}\n",
+
+      "  query.level = (int)_Countof(items) + (int)countof(grid[countof(items) "
+      "- 4]);\n"
+      "  zf.n = nf->max_align_t + nf->countof + nf->_Countof + nf->query + "
+      "nf_v.query + v_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;\n"
+      "  { int query = 10; zf.n += query; }\n"
+      "  if (zf.n < 0) goto query;\n"
+      "query:\n"
+      "  return (int)sizeof(ma) + (zf.n ? query : q_init).level +\n"
+      "         q_copy.level + (p == &query ? 1 : 0);\n"
+      "}\n"};
+  static const char *const k_c89_69[] = {
+      "#include <stdarg.h>\n"
+      "#include <stdcountof.h>\n"
+      "#include \"ext_fam69.h\"\n"
+      "static_assert(sizeof(int) >= 2);\n"
+      "struct _gl_verify_type {\n"
+      "  _Static_assert(sizeof(char) == 1, \"gl_verify\");\n"
+      "  static_assert(1 == 1);\n"
+      "  int _gl_dummy;\n"
+      "};\n",
+
+      "struct C89FamA { int h; char tail[]; };\n"
+      "struct C89FamB { int h; int tail[0]; };\n"
+      "void flushall();\n"
+      "static int cdopt();\n"
+      "static int docd();\n"
+      "static int has_body_arg();\n"
+      "int hdr_takes_arg();\n"
+      "typedef void (*generic_fp69)();\n"
+      "TOP_MACRO_69();\n",
+
+      "static int cdopt() { return 2; }\n"
+      "static int docd(int x) { return x + 1; }\n"
+      "static int has_body_arg(int y) { return y; }\n"
+      "int sum_va69(int n, ...) {\n"
+      "  va_list ap;\n"
+      "  va_start(ap, n);\n"
+      "  extern int blk_proto69();\n"
+      "  va_list cp;\n"
+      "  va_copy(cp, ap);\n"
+      "  va_copy(cp, ap);\n"
+      "  int v = va_arg(cp, int);\n"
+      "  va_end(cp);\n"
+      "  va_end(ap);\n"
+      "  return v + blk_proto69() + cdopt() + docd(3) + has_body_arg(1);\n"
+      "}\n",
+
+      "void flushall() {\n"
+      "  int a69[4] = {1, 2, 3, 4};\n"
+      "  int b69[_Countof(a69)];\n"
+      "  max_align_t ma;\n"
+      "  b69[0] = (int)sizeof(struct { _Static_assert(1, \"e\"); int d; });\n"
+      "  _Static_assert(sizeof(a69) >= 4);\n"
+      "  ExtFam69 ef;\n"
+      "  struct C89FamA loc_in_tu;\n"
+      "  ef.hdr = b69[0] + (int)sizeof(ma); (void)loc_in_tu;\n"
+      "}\n"
+      "int main() {\n"
+      "  flushall();\n"
+      "}\n"};
+  static const char k_ext_hdr_69[] =
+      "typedef struct ExtFam69 { int hdr; double items[]; } ExtFam69;\n"
+      "int hdr_takes_arg(int z);\n";
+  const char *inc_d[1] = {"."};
+  FILE *fh = NULL;
+  char *src_buf = NULL;
+  size_t total_len = 0, ci, pi;
+  cdd_cst_tree_t *tree = NULL;
+  cdd_transform_config_t cfg;
+  char *out = NULL;
+
+  /* 1. `MSVC_MODERN` & `ISO_C99` & `ISO_C11` verification */
+  for (ci = 0; ci < sizeof(k_mod_69) / sizeof(k_mod_69[0]); ci++)
+    total_len += strlen(k_mod_69[ci]);
+  src_buf = (char *)malloc(total_len + 1);
+  ASSERT(src_buf != NULL);
+  src_buf[0] = '\0';
+  for (ci = 0; ci < sizeof(k_mod_69) / sizeof(k_mod_69[0]); ci++)
+    CDD_STRCAT(src_buf, total_len + 1, k_mod_69[ci]);
+
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(src_buf), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+  ASSERT(strstr(out, "/* <stdcountof.h> lowered */") != NULL);
+  ASSERT(strstr(out, "_Static_assert(sizeof(int) >= 2, \"static_assert\");") !=
+         NULL);
+  ASSERT(strstr(out, "_Static_assert(sizeof(char) == 1, \"static_assert\");") !=
+         NULL);
+  ASSERT(strstr(out, "_Static_assert((1, 2) == 2, \"comma_expr\");") != NULL);
+  ASSERT(strstr(out, "#ifndef CDD_MAX_ALIGN_T_DEFINED") != NULL);
+  ASSERT(strstr(out, "cdd_max_align_t ma") != NULL);
+  ASSERT(strstr(out, "nf->max_align_t") != NULL);
+  ASSERT(strstr(out, "nf->countof") != NULL);
+  ASSERT(strstr(out, "nf->_Countof") != NULL);
+  ASSERT(strstr(out, "((size_t)(sizeof(items) / sizeof((items)[0])))") != NULL);
+  ASSERT(strstr(out, "char buf[];") != NULL);
+  ASSERT(strstr(out, "union { hnswNode node; unsigned char __cdd_fam_pad["
+                     "sizeof(hnswNode) + sizeof(hnswNodeLayer)]; } "
+                     "__cdd_fam_query;") != NULL);
+  ASSERT(strstr(out, "(__cdd_fam_query.node).level") != NULL);
+  ASSERT(strstr(out, "&(__cdd_fam_query.node)") != NULL);
+  ASSERT(strstr(out, "int query = 10; zf.n += query;") == NULL);
+  ASSERT(strstr(out, "int query = 10; (__cdd_fam_zf.node).n += query;") !=
+         NULL);
+  ASSERT(strstr(out, "#pragma warning") == NULL);
+  free(out);
+  out = NULL;
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+
+  /* `ISO_C99` also gets 2-arg `_Static_assert` and `cdd_max_align_t`, while
+     `ISO_C11` keeps native `max_align_t` and `buf[0]` untouched */
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_ISO_C99;
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(src_buf), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+  ASSERT(strstr(out, "_Static_assert(sizeof(int) >= 2, \"static_assert\");") !=
+         NULL);
+  ASSERT(strstr(out, "#ifndef CDD_MAX_ALIGN_T_DEFINED") != NULL);
+  free(out);
+  out = NULL;
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_ISO_C11;
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(src_buf), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+  ASSERT(strstr(out, "#ifndef CDD_MAX_ALIGN_T_DEFINED") == NULL);
+  ASSERT(strstr(out, "max_align_t ma") != NULL);
+  free(out);
+  out = NULL;
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+  free(src_buf);
+  src_buf = NULL;
+
+  /* 2. C89 profiles (`MSVC_LEGACY`, `WATCOM`, `ISO_C89`) verification */
+  fh = fopen("ext_fam69.h", "wb");
+  ASSERT(fh != NULL);
+  fputs(k_ext_hdr_69, fh);
+  fclose(fh);
+
+  total_len = 0;
+  for (ci = 0; ci < sizeof(k_c89_69) / sizeof(k_c89_69[0]); ci++)
+    total_len += strlen(k_c89_69[ci]);
+  src_buf = (char *)malloc(total_len + 1);
+  ASSERT(src_buf != NULL);
+  src_buf[0] = '\0';
+  for (ci = 0; ci < sizeof(k_c89_69) / sizeof(k_c89_69[0]); ci++)
+    CDD_STRCAT(src_buf, total_len + 1, k_c89_69[ci]);
+
+  {
+    static const cdd_target_msvc_profile_t k_c89_p[] = {
+        CDD_TARGET_PROFILE_MSVC_LEGACY, CDD_TARGET_PROFILE_WATCOM,
+        CDD_TARGET_PROFILE_ISO_C89};
+    for (pi = 0; pi < sizeof(k_c89_p) / sizeof(k_c89_p[0]); pi++) {
+      const char *inc_pos, *va_pos;
+      memset(&cfg, 0, sizeof(cfg));
+      cfg.target_profile = k_c89_p[pi];
+      cfg.include_dirs = inc_d;
+      cfg.num_include_dirs = 1;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(src_buf), &tree));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+      /* Bit-field `_Static_assert` inside `struct _gl_verify_type` and anon */
+      ASSERT(strstr(out, "unsigned int __cdd_sa_") != NULL);
+      ASSERT(strstr(out, ": ((sizeof(char) == 1) ? 1 : -1);") != NULL);
+      ASSERT(strstr(out, "typedef char __cdd_sa_") != NULL);
+      /* Trailing FAM `[]` and `[0]` lowered to `[1]` */
+      ASSERT(strstr(out, "char tail[1];") != NULL);
+      ASSERT(strstr(out, "int tail[1];") != NULL);
+      /* External-header FAM struct wrapped on `MSVC_LEGACY` */
+      if (k_c89_p[pi] == CDD_TARGET_PROFILE_MSVC_LEGACY) {
+        ASSERT(strstr(out, "__cdd_fam_ef") != NULL);
+        ASSERT(strstr(out, "sizeof(ExtFam69)") != NULL ||
+               strstr(out, "sizeof (ExtFam69)") != NULL);
+      }
+      /* `#ifndef va_copy` placed AFTER `#include <stdarg.h>` */
+      inc_pos = strstr(out, "#include <stdarg.h>");
+      va_pos = strstr(out, "#ifndef va_copy");
+      ASSERT(inc_pos != NULL && va_pos != NULL && va_pos > inc_pos);
+      /* `f()` -> `f(void)` when 0-arg, preserved when >=1 arg or macro/fp */
+      ASSERT(strstr(out, "void flushall(void);") != NULL);
+      ASSERT(strstr(out, "static int cdopt(void);") != NULL);
+      ASSERT(strstr(out, "static int cdopt(void) {") != NULL);
+      ASSERT(strstr(out, "extern int blk_proto69(void);") != NULL ||
+             strstr(out, "extern int blk_proto69 (void);") != NULL);
+      ASSERT(strstr(out, "static int docd();") != NULL);
+      ASSERT(strstr(out, "static int has_body_arg();") != NULL);
+      ASSERT(strstr(out, "int hdr_takes_arg();") != NULL);
+      ASSERT(strstr(out, "typedef void (*generic_fp69)();") != NULL);
+      ASSERT(strstr(out, "TOP_MACRO_69();") != NULL);
+      /* `main()` -> `main(void)` + explicit `return 0;` */
+      ASSERT(strstr(out, "int main(void) {") != NULL);
+      ASSERT(strstr(out, "flushall(); return 0;") != NULL ||
+             strstr(out, "flushall();\n return 0;") != NULL);
+      free(out);
+      out = NULL;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+    }
+  }
+  free(src_buf);
+  src_buf = NULL;
+  remove("ext_fam69.h");
+
+  /* 3. `main` `return 0;`, `countof` shadowing, local `max_align_t`, and
+        malformed/truncated boundary snippets */
+  {
+    static const char *const k_edge_69[] = {
+        /* Local `typedef` of `max_align_t` + user `countof` function */
+        "typedef double max_align_t;\n"
+        "int countof(int x) { return x; }\n"
+        "int f_td_ma69(void) { max_align_t m = 0; return countof((int)m); }\n",
+        /* User `countof` variable */
+        "int countof = 3;\n"
+        "int f_var_co69(void) { return countof; }\n",
+        /* User `#define countof` + `#define va_copy` */
+        "#define OTHER_M69 1\n"
+        "#define countof(x) (sizeof(x))\n"
+        "#define va_copy(d, s) ((d) = (s))\n"
+        "void f_def_co69(int *a, int d, int s) { "
+        "(void)countof(a); va_copy(d, s); }\n",
+        /* `_Countof` malformed/multi-arg/member cases */
+        "struct SC69 { int _Countof; };\n"
+        "void f_bad_co69(struct SC69 s) { (void)s._Countof; "
+        "_Countof; _Countof(); _Countof(1, 2); }\n",
+        /* `main` already returning (with label & PP) -> no extra `return 0` */
+        "int main(int c, char **v) {\n"
+        "  (void)v;\n"
+        "done_lbl:\n"
+        "  return c ? 1 : 0;\n"
+        "#ifdef TRAILING_PP_69\n"
+        "#endif\n"
+        "}\n",
+        /* Empty `main` */
+        "int main(void) {}\n",
+        /* `main` ending in compound block */
+        "int main(int c, char **v) { (void)v; if (c) { c = 0; } }\n",
+        /* `main` ending in `if (c) return 1;` -> needs `return 0;` */
+        "int main(int c, char **v) { (void)v; if (c) return 1; }\n",
+        /* `main` ending in `_Noreturn` helper and standard `exit(0)` */
+        "_Noreturn void exitshell69(int s);\n"
+        "int main(void) { exitshell69(0); }\n",
+        "void exit(int s);\n"
+        "int main(void) { exit(0); }\n",
+        /* `void main` & `void *fn()` & multi-decl `void f1(), f2();` */
+        "void *ptr_fn69() { return (void *)0; }\n"
+        "void f_m1_69(), f_m2_69();\n"
+        "int g_eq_fn69 = sizeof(int);\n"
+        "void main(void) { (void)ptr_fn69(); }\n",
+        /* Implicit-int `main() {}` at token 0 + `(void)` call/proto */
+        "main() {}",
+        "struct FP69 { int (*zfn69)(int); };\n"
+        "int zfn69();\n"
+        "int zfn69(void) { struct FP69 s = {0}; (void)zfn69; "
+        "return s.zfn69 ? s.zfn69(1) : 0; }\n",
+        "_Countof(a);", "max_align_t g_top_ma69;",
+        "struct MultiFam69 { char a[], b[]; char c[0 + 1]; char d[0], e[0]; };",
+        "int f4_69(); int fvp_69(); int f1_69();\n"
+        "void call_4v69(int xxxx) { f4_69(xxxx); fvp_69(void + 1); f1_69(1); "
+        "}\n",
+        "struct FB69 { int a; char b[]; };\n"
+        "void fb69(void) { int x = { 1; }; (void)x; }\n",
+        "void work(void);\n"
+        "__declspec(noreturn) int main(void) { work(); }\n",
+        "typedef struct { union { int same_u69; }; } TdA69;\n"
+        "typedef struct { union { int same_u69; }; } TdB69;\n"
+        "void f_tdu69(TdB69 b) { b.same_u69 = 1; }\n",
+        "void f_td69(void){int size_t[2]={[1]=7};(void)size_t;}",
+        "void fv_id69(void) { int va_copy = 1; (void)va_copy; }\n"
+        "int g_call69 = fv_id69_init();\n"
+        "typedef int main(void);",
+        "int main(void);\n"
+        "int bad_af69() )",
+        "int main(void) { int x = 0; (void)x; [[unused]] }",
+        "int main(void) { [[unused]] }",
+        "int main(void) {\n#ifdef M_PP69\n#endif\n [[unused]] return\n"
+        "#ifdef M_PP69B\n#endif\n 0; }\n",
+        "int main(void) { ; }", "int main(void) { x69; }",
+        "int main(int *p, char **v) { (void)v; *p = 1; }",
+        "int main(void) { int x; x = 1; }",
+        "[[unused]] _Noreturn void die1(void);\n"
+        "_Noreturn void die2(void) { for (;;) {} }\n"
+        "void work(void);\n"
+        "int main(void) { work(); }\n",
+        /* Local struct with FAM inside nested scope + pointers/arrays/static */
+        "void f_local_fam69(void) {\n"
+        "  { struct LocF69 { int a; char b[]; };\n"
+        "    static struct LocF69 st_f;\n"
+        "    struct LocF69 *ptr_f = &st_f;\n"
+        "    typedef struct LocF69 TdLocF69;\n"
+        "    struct LocF69 lf1, lf2;\n"
+        "    (void)ptr_f; (void)lf1; (void)lf2;\n"
+        "  }\n"
+        "}\n",
+        /* Non-zero / float / malformed struct brackets & static_assert edges */
+        "struct BadBr69 { int a[1.0]; int b[2]; };\n"
+        "static_assert; static_assert(); _Static_assert(1"};
+    size_t ei;
+    for (ei = 0; ei < sizeof(k_edge_69) / sizeof(k_edge_69[0]); ei++) {
+      static const cdd_target_msvc_profile_t k_ep[3] = {
+          CDD_TARGET_PROFILE_MSVC_MODERN, CDD_TARGET_PROFILE_MSVC_LEGACY,
+          CDD_TARGET_PROFILE_ISO_C89};
+      for (pi = 0; pi < 3; pi++) {
+        memset(&cfg, 0, sizeof(cfg));
+        cfg.target_profile = k_ep[pi];
+        ASSERT_EQ(CDD_C_SUCCESS,
+                  cdd_cst_parse(az_span_create_from_str(k_edge_69[ei]), &tree));
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+        if (pi == 1 && (ei == 4 || ei == 8 || ei == 10)) {
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+          if (ei == 4) {
+            /* Already has `return`, no second `return 0;` appended */
+            ASSERT(strstr(out, "return 0;") == NULL);
+          } else if (ei == 8) {
+            ASSERT(strstr(out, "#if !defined(_MSC_VER)") != NULL);
+          } else if (ei == 10) {
+            ASSERT(strstr(out, "void *ptr_fn69(void)") != NULL);
+            ASSERT(strstr(out, "return 0; }") == NULL);
+          }
+          free(out);
+          out = NULL;
+        }
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+      }
+    }
+    /* Truncated post-parse EOF tokens for 6.9 helpers */
+    {
+      static const char *const k_trunc_69[] = {
+          "void ft1(void) { _Countof(a); }",
+          "static_assert(1);",
+          "struct FT3 { char a[]; };",
+          "struct FT4 { char a[0]; };",
+          "void ft5(void) { va_copy(a, b); }",
+          "int ft6(); void ft6_u(void) { ft6(); (void)ft6; }",
+          "int fve_69(); void cve69(void) { fve_69(void); }",
+          "struct F7{int a;char b[];};void f7(void){struct F7 q;q;}",
+          "int main(void) {}"};
+      for (ei = 0; ei < sizeof(k_trunc_69) / sizeof(k_trunc_69[0]); ei++) {
+        size_t orig_sz, cut;
+        for (pi = 0; pi < 2; pi++) {
+          ASSERT_EQ(
+              CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(k_trunc_69[ei]), &tree));
+          orig_sz = tree->base_tokens->size;
+          for (cut = 1; cut < orig_sz; cut++) {
+            cdd_cst_tree_t *t2 = NULL;
+            size_t wi;
+            ASSERT_EQ(
+                CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_trunc_69[ei]), &t2));
+            for (wi = cut; wi < orig_sz; wi++) {
+              t2->base_tokens->tokens[wi].length = 0;
+              t2->base_tokens->tokens[wi].kind = CDD_TOKEN_OTHER;
+            }
+            memset(&cfg, 0, sizeof(cfg));
+            cfg.target_profile = (pi == 0) ? CDD_TARGET_PROFILE_MSVC_MODERN
+                                           : CDD_TARGET_PROFILE_MSVC_LEGACY;
+            ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(t2, &cfg));
+            ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(t2));
+          }
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+          tree = NULL;
+        }
+      }
+    }
+  }
+
+#ifdef CDD_BUILD_TESTS
+  /* 4. Fault-injection sweep across all 6.9 paths (Modern & Legacy C89) */
+  {
+    static const char *const k_faults_69[] = {
+        "#include <stdcountof.h>\n"
+        "#define M_MA69 max_align_t\n"
+        "WRAP_PTR_69(int *) g_atp69;\n"
+        "static_assert(sizeof(int) >= 2);\n"
+        "typedef struct FNode69 { int lv; char d[]; } FNode69;\n"
+        "struct ZF69 { int a; int b[0]; };\n"
+        "int ff_mod69(FNode69 o) {\n"
+        "  int a[3] = {1, 2, 3};\n"
+        "  max_align_t m = {0};\n"
+        "  FNode69 q;\n"
+        "  FNode69 q2 = {0};\n"
+        "  FNode69 q3 = o;\n"
+        "  q.lv = (int)_Countof(a) + (int)countof(a);\n"
+        "  return q.lv + q2.lv + q3.lv + (int)sizeof(m);\n"
+        "}\n",
+        "#include <stdarg.h>\n"
+        "struct V69 { _Static_assert(1, \"v\"); int d; };\n"
+        "struct CF69 { int h; char t[]; int z[0]; };\n"
+        "_Noreturn void die69(int s);\n"
+        "void helper69();\n"
+        "void helper69(void);\n"
+        "void helper69() { max_align_t m; (void)m; }\n"
+        "int vfn69(int n, ...) {\n"
+        "  va_list a, b; va_start(a, n); va_copy(b, a);\n"
+        "  va_end(b); va_end(a); helper69(); return n;\n"
+        "}\n"
+        "int main() { if (vfn69(1, 2) < 0) die69(1); helper69(); }\n",
+        "_Noreturn void die69b(int s); int main() { lbl69: die69b(0); }\n"};
+    size_t fi;
+    for (fi = 0; fi < sizeof(k_faults_69) / sizeof(k_faults_69[0]); fi++) {
+      int fk;
+      memset(&cfg, 0, sizeof(cfg));
+      cfg.target_profile = (fi == 0) ? CDD_TARGET_PROFILE_MSVC_MODERN
+                                     : CDD_TARGET_PROFILE_MSVC_LEGACY;
+      for (fk = 1; fk <= 2500; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_faults_69[fi]), &tree));
+        g_cdd_step_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_cdd_step_fail;
+        g_cdd_step_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 200; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_faults_69[fi]), &tree));
+        g_cdd_sem_fail_step = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_cdd_sem_fail_step;
+        g_cdd_sem_fail_step = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 250; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_faults_69[fi]), &tree));
+        g_gnu_malloc_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_gnu_malloc_fail;
+        g_gnu_malloc_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 200; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_faults_69[fi]), &tree));
+        g_gnu_replace_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_gnu_replace_fail;
+        g_gnu_replace_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 600; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_faults_69[fi]), &tree));
+        g_cdd_alloc_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_cdd_alloc_fail;
+        g_cdd_alloc_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+    }
+  }
+#endif
+
+  PASS();
+}
+
+/**
+ * @brief Verifies Workstream 5 Section 7.3 in `c_lowering`: `_Atomic` pointer
+ * `(void *)`/`(const void *)` casts on memory APIs, `#define _Atomic` /
+ * `#define valkey_atomic _Atomic` macro lowering, and 1-byte packed
+ * `_Atomic(uint8_t)` / `atomic_uchar` / `atomic_bool` storage preservation.
+ * @return greatest_test_res
+ */
+TEST test_c_lowering_ws5_73_packed_atomic_u8_and_mem_casts(void) {
+  cdd_cst_tree_t *tree = NULL;
+  cdd_transform_config_t cfg;
+  char *out = NULL;
+  const char *c73_a =
+      "#include <stdatomic.h>\n"
+      "typedef unsigned char uint8_t;\n"
+      "typedef unsigned long size_t;\n"
+      "#define valkey_atomic _Atomic\n"
+      "#define DECL_AT_U8(x) _Atomic ( uint8_t ) x\n"
+      "#define DECL_AT_PTR(x) _Atomic(void *) x\n"
+      "#define DECL_AT_FP(x) _Atomic(int (*)(int)) x\n"
+      "#define NOOP_AT \"_Atomic(int) \\\"q\\\"\" /* _Atomic */ 'a' x_Atomic "
+      "_Atomic_y\n";
+  const char *c73_b =
+      "void free(void *p);\n"
+      "void zfree(void *p);\n"
+      "void *memset(void *p, int c, size_t n);\n"
+      "void *memcpy(void *d, const void *s, size_t n);\n"
+      "int memcmp(const void *a, const void *b, size_t n);\n"
+      "struct payloadHeader {\n"
+      "  _Atomic(uint8_t) type;\n"
+      "  atomic_uchar flags;\n"
+      "  atomic_bool ok;\n"
+      "  uint8_t pad;\n"
+      "};\n"
+      "struct queue { _Atomic(void *) *buffer; };\n"
+      "struct Vtbl { void (*free)(void *); };\n"
+      "struct ExtQ { _Atomic(int) *ext_buf; atomic_uchar ext_arr[4]; };\n";
+  const char *c73_c1 =
+      "int run_q(struct queue *q, struct queue qv, struct payloadHeader *ph,\n"
+      "          struct Vtbl *vt, struct UnkQ *uq, _Atomic int *ap,\n"
+      "          atomic_int *aip, int *np) {\n"
+      "  _Atomic int av = 0;\n"
+      "  int old = atomic_fetch_add_explicit(&ph->type, 1, "
+      "memory_order_relaxed);\n"
+      "  zfree(q->buffer);\n"
+      "  zfree(qv.buffer);\n"
+      "  free(ap);\n"
+      "  memset(&av, 0, sizeof(av));\n";
+  const char *c73_c2 =
+      "  memcpy(q->buffer, aip, 4);\n"
+      "  if (memcmp(q->buffer, ap, 4) == 0) {}\n"
+      "  free((void *)ap);\n"
+      "  if (memcmp((const void *)ap, (const void *)aip, 4) == 0) {}\n"
+      "  free(np);\n"
+      "  vt->free(ap);\n"
+      "  zfree(uq->ext_buf);\n"
+      "  zfree(uq->ext_arr);\n"
+      "  return old;\n"
+      "}\n";
+  static const char *const k_def_edges[] = {
+      "#define _Atomic(T) struct { T v; }\nint g;\n",
+      "#define _Atomic( ) bad\nint g;\n",
+      "#define _Atomic __fallback_at",
+      "#define _Atomic(T) T",
+      "#define _Atomic",
+      "#define _Atomic(",
+      "#define _Atomic(\tT_long_0123456789012345678901234567890123456789012345"
+      "67890123456789) T",
+      "  #  define valkey_atomic2 _Atomic\nvoid fn_at_unnamed(_Atomic int);\n",
+      "#define PREFIX_Atomic",
+      "#define TAIL_U _Atomic + _a",
+      "#define OTHER_U _Alignas(4) _Atomic",
+      "#define DBL_U __Atomic + _Atomic",
+      "#define SUF_ALNUM _Atomic2 + _Atomic",
+      "#define TAB_AT _Atomic\t(int)",
+      "#define PAR_STAR _Atomic(int (*)(int) *)",
+      "#define BAD_UNCLOSED(x _Atomic",
+      "#define END_AT x + _Atomic",
+      "#define UNCL_AT _Atomic((int)",
+      "#define EMPTY_AT _Atomic( ) x",
+      "#define ESC_EOF \"_Atomic\\",
+      "#define SLASH_AT 1 / 2 + _Atomic /",
+      "#define CMT_STAR /* a * b */ _Atomic\nint g;\n",
+      "#define UNTERM_Q \"_Atomic\nint g;\n",
+      "#define UNTERM_C /* _Atomic\nint g;\n",
+      "typedef int MyAtTd;\n_Atomic int;\nvoid zfree(void *p){if(p){}}\n",
+      ("MY_DECL(_Atomic int *unk_ap, *unk_ap2);\n"
+       "MY_DECL(_Atomic int unk_av); MY_DECL(int unk_plain);\n"
+       "void zfree(void *p); void *memset(void *, int, unsigned long);\n"
+       "void f(int *np) {\n"
+       "  zfree(unk_ap); zfree(unk_ap2); zfree(unk_plain); zfree(0);\n"
+       "  zfree(*np); zfree(sizeof np);\n"
+       "  memset(&unk_av, 0, 4); memset(&unk_plain, 0, 4);\n"
+       "  zfree(); zfree(1 + 2);\n"
+       "}\n"),
+      ("void f_pre(struct UnkQ *uq, struct UnkQ uqv) {\n"
+       "  uq->after_rb = 0; uqv.after_rb = 0;\n"
+       "}\n"
+       "void dummy_rb(void) {}\n"
+       "MY_DECL(_Atomic int *after_rb);\n"
+       "struct ExtQ2 {\n"
+       "  _Atomic int non_at_sc;\n"
+       "  unsigned int *plain_u;\n"
+       "};\n"
+       "void zfree(void *p);\n"
+       "void f2(struct UnkQ *uq, struct UnkQ uqv) {\n"
+       "  zfree(uqv.after_rb); zfree(uq->non_at_sc); zfree(uq->plain_u);\n"
+       "  zfree((void *)uq->after_rb);\n"
+       "}\n")};
+  static const char *const k_oom_defs[] = {
+      "#define _Atomic(T) struct { T v; }\nint g;\n",
+      "#define _Atomic( ) bad\nint g;\n",
+      ("#define M_PTR_012345678901234567890123456789012345 "
+       "_Atomic(unsigned long int /* 012345678901234567890123456789012345 */ "
+       "*)\n"
+       "int g;\n"),
+      ("#define M_VAL_012345678901234567890123456789012345678901234 "
+       "_Atomic(unsigned long int /* 012345678901234567890123456789012345 */)\n"
+       "int g;\n"),
+      ("#define M_PRE_0123456789012345678901234567890123456789012345 _Atomic "
+       "/* 0123456789012345678901234567890123456789012345678901234567890123 "
+       "*/\n"
+       "int g;\n")};
+  char full_c73[2600];
+  size_t di;
+
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_MSVC_LEGACY;
+  cfg.target_c89 = 1;
+
+  ASSERT(CDD_SNPRINTF(full_c73, sizeof(full_c73), "%s%s%s%s", c73_a, c73_b,
+                      c73_c1, c73_c2) > 0);
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(full_c73), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+
+  /* 1-byte atomic typedefs & lowered packed struct field */
+  ASSERT(strstr(out, "#ifndef CDD_STDATOMIC_TYPES_DEFINED") != NULL);
+  ASSERT(strstr(out, "typedef volatile unsigned char atomic_bool;") != NULL);
+  ASSERT(strstr(out, "typedef volatile unsigned char atomic_uchar;") != NULL);
+  ASSERT(strstr(out, "volatile uint8_t type;") != NULL);
+  /* 1-byte `uint8_t` temporary inferred for `atomic_fetch_add(&ph->type, 1)` */
+  ASSERT(strstr(out, "uint8_t __cdd_at_1;") != NULL);
+  /* `#define` atomic lowering */
+  ASSERT(strstr(out, "#define valkey_atomic volatile") != NULL);
+  ASSERT(strstr(out, "#define DECL_AT_U8(x) volatile uint8_t x") != NULL);
+  ASSERT(strstr(out, "#define DECL_AT_PTR(x) void * volatile x") != NULL);
+  ASSERT(strstr(out, "#define DECL_AT_FP(x) volatile int (*)(int) x") != NULL);
+  /* Memory API `(void *)` / `(const void *)` casts */
+  ASSERT(strstr(out, "zfree((void *)(q->buffer));") != NULL);
+  ASSERT(strstr(out, "zfree((void *)(qv.buffer));") != NULL);
+  ASSERT(strstr(out, "free((void *)(ap));") != NULL);
+  ASSERT(strstr(out, "memset((void *)(&av), 0,") != NULL);
+  ASSERT(strstr(out, "memcpy((void *)(q->buffer), (const void *)(aip), 4);") !=
+         NULL);
+  ASSERT(strstr(out, "memcmp((const void *)(q->buffer), (const void *)(ap),") !=
+         NULL);
+  ASSERT(strstr(out, "free((void *)ap);") != NULL);
+  ASSERT(strstr(out, "memcmp((const void *)ap, (const void *)aip, 4)") != NULL);
+  ASSERT(strstr(out, "free(np);") != NULL);
+  ASSERT(strstr(out, "vt->free(ap);") != NULL);
+  ASSERT(strstr(out, "zfree((void *)(uq->ext_buf));") != NULL);
+  ASSERT(strstr(out, "zfree((void *)(uq->ext_arr));") != NULL);
+  free(out);
+  out = NULL;
+
+  for (di = 0; di < sizeof(k_def_edges) / sizeof(k_def_edges[0]); di++) {
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(k_def_edges[di]), &tree));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+    if (di == 0)
+      ASSERT(strstr(out, "#define _Atomic(T) volatile T\n") != NULL);
+    else if (di == 1 || di == 2)
+      ASSERT(strstr(out, "#define _Atomic volatile") != NULL);
+    else if (di == 3)
+      ASSERT(strstr(out, "#define _Atomic(T) volatile T") != NULL);
+    free(out);
+    out = NULL;
+  }
+
+  /* Mutated `CDD_TOKEN_KEYWORD_ATOMIC` coverage */
+  {
+    size_t mi;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str("_Atomic int g_kw_at;\n"),
+                            &tree));
+    for (mi = 0; mi < tree->base_tokens->size; mi++) {
+      if (tree->base_tokens->tokens[mi].length == 7 &&
+          memcmp(tree->base_tokens->tokens[mi].start, "_Atomic", 7) == 0) {
+        tree->base_tokens->tokens[mi].kind = CDD_TOKEN_KEYWORD_ATOMIC;
+      }
+    }
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+  }
+
+  /* Token-trim loop on memory API call */
+  {
+    const char *trim_src = "void zfree(void *p); void f(int *p){ zfree(p); }\n";
+    size_t saved_sz;
+    size_t tr;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(trim_src), &tree));
+    saved_sz = tree->base_tokens->size;
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+    for (tr = 1; tr < saved_sz; tr++) {
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(trim_src), &tree));
+      tree->base_tokens->size = saved_sz - tr;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+      tree->base_tokens->size = saved_sz;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+    }
+  }
+
+#ifdef CDD_BUILD_TESTS
+  {
+    int fk;
+    for (fk = 1; fk <= 600; fk++) {
+      cdd_c_error_t frc;
+      int rem = 0;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(full_c73), &tree));
+      g_cdd_sem_fail_step = fk;
+      frc = cdd_transform_c_lowering(tree, &cfg);
+      rem = g_cdd_sem_fail_step;
+      g_cdd_sem_fail_step = 0;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+      if (frc == CDD_C_SUCCESS && rem > 0)
+        break;
+    }
+    for (fk = 1; fk <= 6000; fk++) {
+      cdd_c_error_t frc;
+      int rem = 0;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(full_c73), &tree));
+      g_cdd_step_fail = fk;
+      frc = cdd_transform_c_lowering(tree, &cfg);
+      rem = g_cdd_step_fail;
+      g_cdd_step_fail = 0;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+      if (frc == CDD_C_SUCCESS && rem > 0)
+        break;
+    }
+    for (fk = 1; fk <= 150; fk++) {
+      cdd_c_error_t frc;
+      int rem = 0;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(full_c73), &tree));
+      g_gnu_malloc_fail = fk;
+      frc = cdd_transform_c_lowering(tree, &cfg);
+      rem = g_gnu_malloc_fail;
+      g_gnu_malloc_fail = 0;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+      if (frc == CDD_C_SUCCESS && rem > 0)
+        break;
+    }
+    for (fk = 1; fk <= 120; fk++) {
+      cdd_c_error_t frc;
+      int rem = 0;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(full_c73), &tree));
+      g_gnu_replace_fail = fk;
+      frc = cdd_transform_c_lowering(tree, &cfg);
+      rem = g_gnu_replace_fail;
+      g_gnu_replace_fail = 0;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+      if (frc == CDD_C_SUCCESS && rem > 0)
+        break;
+    }
+    for (fk = 1; fk <= 200; fk++) {
+      cdd_c_error_t frc;
+      int rem = 0;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(full_c73), &tree));
+      g_cdd_alloc_fail = fk;
+      frc = cdd_transform_c_lowering(tree, &cfg);
+      rem = g_cdd_alloc_fail;
+      g_cdd_alloc_fail = 0;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+      if (frc == CDD_C_SUCCESS && rem > 0)
+        break;
+    }
+    for (di = 0; di < sizeof(k_oom_defs) / sizeof(k_oom_defs[0]); di++) {
+      for (fk = 1; fk <= 500; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_oom_defs[di]), &tree));
+        g_cdd_step_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_cdd_step_fail;
+        g_cdd_step_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 40; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_oom_defs[di]), &tree));
+        g_gnu_malloc_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_gnu_malloc_fail;
+        g_gnu_malloc_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 40; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_oom_defs[di]), &tree));
+        g_cdd_alloc_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_cdd_alloc_fail;
+        g_cdd_alloc_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+    }
+  }
+#endif
+  PASS();
+}
+
+/**
+ * @brief Verifies Workstream 5 Section 7.5.3e: MSVC preprocessor `C4067` and
+ * `C5106`/`C5105` sanitization (`c_low_sanitize_msvc_preproc_c4067_c5106`).
+ * @return greatest_test_res
+ */
+TEST test_c_lowering_ws5_75_preproc_c4067_c5106(void) {
+  cdd_cst_tree_t *tree = NULL;
+  cdd_transform_config_t cfg;
+  char *out = NULL;
+  static const char *const k_75_chunks[] = {
+      ("#define NO_DEF_LIT \"defined(X)\" + 'a' /* defined(Y) */ // "
+       "defined(Z)\n"
+       "#define VERY_LONG_MACRO_NAME_EXCEEDING_SIXTY_FOUR_CHARACTERS_LIMIT_"
+       "0123456789 (defined(A))\n"
+       "#define HAS_AB ( // cmt \\\n a\\b || defined(A) \\\r\n || \"q\"[0] == "
+       "'q' || 1 / 2 || \\\n defined(B))\t/* a * b */ // ln   \t\n"
+       "#define FN0() (defined(A) || defined(B))\n"
+       "#define FN1( x ) (defined(A) && (x))\n"
+       "#define FN_EMP_B(defined)   \t\n"
+       "#define FN_LONGP("
+       "param_name_over_sixty_four_characters_long_01234567890123456789012345"
+       ") (defined(A))\n"),
+      ("#define FN_OVER256(x) (defined(A) && "
+       "(1111111111+2222222222+3333333333+4444444444+5555555555+6666666666+"
+       "7777777777+8888888888+9999999999+1111111111+2222222222+3333333333+"
+       "4444444444+5555555555+6666666666+7777777777+8888888888+9999999999+"
+       "1111111111+2222222222+3333333333+4444444444+5555555555+6666666666+"
+       "7777777777+8888888888+9999999999+(x)))\n"),
+      ("#define FN2(a, b) (defined(A) && (a) && (b))\n"
+       "#define FN_C1(x) (defined(C1) && (x))\n"
+       "#define FN_C2(x) (defined(C2) && (x))\n"
+       "#define FN_C3(x) (defined(C3) && (x))\n"
+       "#define FN_C4(x) (defined(C4) && (x))\n"
+       "#define FN_C5(x) (defined(C5) && (x))\n"
+       "#define FN_C6(x) (defined(C6) && (x))\n"
+       "#define FN_OVER8(x) (defined(C7) && (x))\n"),
+      ("#if FN0() && FN1(1 + (2 * 3)) && FN1 + 1 && FN1;   \n"
+       "int g_fn_exp = 1;\n"
+       "#elif FN1(0);\n"
+       "int g_fn_exp = 2;\n"
+       "#else EXTRA_ELSE_TOK   \n"
+       "int g_fn_exp = 3;\n"
+       "#endif FOO_GUARD * MID */ *   \n"
+       "#if FN1\n#endif\n"
+       "#if PLAIN_X == 1\n"
+       "#else /* already_ok */\n"
+       "#endif // already_ln\n"),
+      ("#ifdef 0\nint g_d0 = 1;\n#endif\n"
+       "#ifdef 1 /* ok */\nint g_d1 = 1;\n#endif\n"
+       "#ifndef 0\nint g_nd0 = 1;\n#endif\n"
+       "#ifndef 1\nint g_nd1 = 1;\n#endif\n"
+       "#ifdef (PAR_A)\nint g_pa = 1;\n#endif\n"
+       "#ifndef (PAR_B)\nint g_pb = 1;\n#endif\n"),
+      ("#ifdef ID_A && ID_B\nint g_ab = 1;\n#endif\n"
+       "#ifndef ID_C || ID_D\nint g_cd = 1;\n#endif\n"
+       "#ifdef ID_CMT /* trailing_ok */\nint g_ic = 1;\n#endif\n"
+       "#ifdef ID_PLAIN\nint g_ip = 1;\n#endif\n")};
+  char full_75[3200];
+  size_t ci;
+  size_t pos = 0;
+
+  for (ci = 0; ci < sizeof(k_75_chunks) / sizeof(k_75_chunks[0]); ci++) {
+    size_t cl = strlen(k_75_chunks[ci]);
+    memcpy(full_75 + pos, k_75_chunks[ci], cl);
+    pos += cl;
+  }
+  full_75[pos] = '\0';
+
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(full_75), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+
+  ASSERT(strstr(out, "#define NO_DEF_LIT") != NULL);
+  ASSERT(strstr(out, "#define HAS_AB 1\n#else\n#define HAS_AB 0\n#endif") !=
+         NULL);
+  ASSERT(strstr(out, "#if ((defined(A) || defined(B))) && "
+                     "((defined(A) && ((1 + (2 * 3))))) && FN1 + 1 && FN1\n") !=
+         NULL);
+  ASSERT(strstr(out, "#elif ((defined(A) && ((0))))\n") != NULL);
+  ASSERT(strstr(out, "#else /* EXTRA_ELSE_TOK */") != NULL);
+  ASSERT(strstr(out, "#endif /* FOO_GUARD * MID  / * */") != NULL);
+  ASSERT(strstr(out, "#if 0\nint g_d0 = 1;") != NULL);
+  ASSERT(strstr(out, "#if 1\nint g_d1 = 1;") != NULL);
+  ASSERT(strstr(out, "#if 1\nint g_nd0 = 1;") != NULL);
+  ASSERT(strstr(out, "#if 0\nint g_nd1 = 1;") != NULL);
+  ASSERT(strstr(out, "#if defined(PAR_A)") != NULL);
+  ASSERT(strstr(out, "#if !defined(PAR_B)") != NULL);
+  ASSERT(strstr(out, "#if defined(ID_A) && ID_B") != NULL);
+  ASSERT(strstr(out, "#if !defined(ID_C) || ID_D") != NULL);
+  ASSERT(strstr(out, "#ifdef ID_CMT") != NULL);
+  ASSERT(strstr(out, "#ifdef ID_PLAIN") != NULL);
+
+  free(out);
+  out = NULL;
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+
+  /* Malformed/edge directive token slices via post-parse token mutation */
+  {
+    static const char *const k_mut_pp = "#define M_UNCL(x defined\n"
+                                        "#define M_EMP (defined(A))\n"
+                                        "#define M_BSL (defined(A))\n"
+                                        "#define M_SLH (defined(A))\n"
+                                        "#define M_UNCL_CMT 1 /* unclosed\n"
+                                        "#define FN_OK(x) (defined(A) && (x))\n"
+                                        "#if FN_OK((1)\n"
+                                        "#else\n"
+                                        "#endif\n"
+                                        "#ifdef 0x\n#endif\n"
+                                        "#ifdef +\n#endif\n"
+                                        "#ifdef \n#endif\n"
+                                        "#if;\n#endif\n";
+    size_t ti;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(k_mut_pp), &tree));
+    for (ti = 0; ti < tree->base_tokens->size; ti++) {
+      cdd_token_t *tk = &tree->base_tokens->tokens[ti];
+      if (tk->kind == CDD_TOKEN_PREPROC_DEFINE && tk->length > 14 &&
+          memcmp(tk->start, "#define M_EMP", 13) == 0) {
+        tk->start = (const uint8_t *)"#define M_EMP defined(A) /* uncl";
+        tk->length = 32;
+      } else if (tk->kind == CDD_TOKEN_PREPROC_DEFINE && tk->length > 14 &&
+                 memcmp(tk->start, "#define M_BSL", 13) == 0) {
+        tk->start = (const uint8_t *)"#define M_BSL defined(A) \\";
+        tk->length = 26;
+      } else if (tk->kind == CDD_TOKEN_PREPROC_DEFINE && tk->length > 14 &&
+                 memcmp(tk->start, "#define M_SLH", 13) == 0) {
+        tk->start = (const uint8_t *)"#define M_SLH defined(A) /";
+        tk->length = 26;
+      } else if (tk->kind == CDD_TOKEN_PREPROC_ELSE) {
+        tk->start = (const uint8_t *)"#";
+        tk->length = 1;
+      } else if (tk->kind == CDD_TOKEN_PREPROC_IFDEF && tk->length == 8 &&
+                 memcmp(tk->start, "#ifdef +", 8) == 0) {
+        /* Test `#ifdef +` plus a 1-char `#` IFDEF on the next `#ifdef ` */
+      } else if (tk->kind == CDD_TOKEN_PREPROC_IFDEF && tk->length == 7 &&
+                 memcmp(tk->start, "#ifdef ", 7) == 0) {
+        tk->start = (const uint8_t *)"# ";
+        tk->length = 2;
+      }
+    }
+    if (tree->base_tokens->size > 0) {
+      ASSERT_EQ(CDD_C_SUCCESS, c_low_sanitize_msvc_preproc_c4067_c5106(tree));
+      /* Exercise `#ifdef ` empty arg separately as well */
+      tree->base_tokens->tokens[0].kind = CDD_TOKEN_PREPROC_IFDEF;
+      tree->base_tokens->tokens[0].start = (const uint8_t *)"#ifdef ";
+      tree->base_tokens->tokens[0].length = 7;
+      tree->base_tokens->tokens[tree->base_tokens->size - 1].length = 0;
+      ASSERT_EQ(CDD_C_SUCCESS, c_low_sanitize_msvc_preproc_c4067_c5106(tree));
+    }
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+  }
+
+#ifdef CDD_BUILD_TESTS
+  {
+    static const char *const k_75_faults[] = {
+        ("#define M_LIT \"q\" /* c */ // l\n"
+         "#define HAS_D (defined(A) \\\r\n || \"s\"[0] || /* c */ // l\n"
+         " defined(B))   \n"
+         "#define F0() (defined(A))\n"
+         "#define F1(x) (defined(A) && (x))\n"
+         "#if F0() && F1(1);\n#elif F1(0);\n#else EX */\n#endif EN\n"),
+        ("#ifdef 0\n#endif\n#ifdef 1 /* c */\n#endif\n"
+         "#ifdef (A)\n#endif\n#ifndef B && C\n#endif\n"
+         "#ifdef D /* c */\n#endif\n")};
+    size_t fi;
+    int fk;
+    for (fi = 0; fi < sizeof(k_75_faults) / sizeof(k_75_faults[0]); fi++) {
+      for (fk = 1; fk <= 800; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_75_faults[fi]), &tree));
+        g_cdd_step_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_cdd_step_fail;
+        g_cdd_step_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 40; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_75_faults[fi]), &tree));
+        g_gnu_malloc_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_gnu_malloc_fail;
+        g_gnu_malloc_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 40; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_75_faults[fi]), &tree));
+        g_gnu_replace_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_gnu_replace_fail;
+        g_gnu_replace_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 500; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_75_faults[fi]), &tree));
+        g_cdd_alloc_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_cdd_alloc_fail;
+        g_cdd_alloc_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+    }
+  }
+#endif
+  PASS();
+}
+
+/**
  * @brief Suite registration for `transformer_c_lowering_suite`.
  */
 SUITE(transformer_c_lowering_suite) {
@@ -6271,6 +10874,18 @@ SUITE(transformer_c_lowering_suite) {
   RUN_TEST(test_c_lowering_repro_8_desig_struct_arrays_and_cl);
   RUN_TEST(test_c_lowering_repro_branch_and_fault_completion);
   RUN_TEST(test_c_lowering_wave02_typedef_attrs_ckd_and_hoist);
+  RUN_TEST(test_c_lowering_cl_disambig_reparse_and_array_hoist);
+  RUN_TEST(test_c_lowering_dynamic_atomic_vars_scaling_and_oom);
+  RUN_TEST(test_c_lowering_modern_and_legacy_100pct_completion);
+  RUN_TEST(test_c_lowering_ws3_noreturn_restrict_and_inline_hygiene);
+  RUN_TEST(test_c_lowering_ws4_61_64_hoisting_const_and_str_arrays);
+  RUN_TEST(test_c_lowering_ws4_65_compound_literals_and_desig_inits);
+  RUN_TEST(test_c_lowering_ws4_66_bool_conversions);
+  RUN_TEST(test_c_lowering_ws4_67_ieee754_div0);
+  RUN_TEST(test_c_lowering_ws4_68_const_zero_dce);
+  RUN_TEST(test_c_lowering_ws4_69_sa_maxalign_countof_fam_c89);
+  RUN_TEST(test_c_lowering_ws5_73_packed_atomic_u8_and_mem_casts);
+  RUN_TEST(test_c_lowering_ws5_75_preproc_c4067_c5106);
 }
 
 #ifdef __cplusplus

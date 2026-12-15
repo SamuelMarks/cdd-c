@@ -670,6 +670,27 @@ TEST test_ffi_extractor_missing_branches(void) {
   g_cdd_last_alloc_err = cdd_ffi_ir_free(&test_ir);
   ASSERT_EQ(0, remove("s2.h"));
 
+  /* 6. Empty derived struct overwritten by full derived struct definition */
+  {
+    const char *code_dup1 = "struct BaseA { int a; };\n"
+                            "struct EmptyDerived : public BaseA {};\n";
+    const char *code_dup2 = "struct BaseB { int b; };\n"
+                            "struct EmptyDerived : public BaseB { int x; };\n";
+    memset(&test_ir, 0, sizeof(test_ir));
+    ASSERT_EQ(CDD_C_SUCCESS, write_to_file("dup_base1.h", code_dup1));
+    ASSERT_EQ(CDD_C_SUCCESS, write_to_file("dup_base2.h", code_dup2));
+    rc = cdd_ffi_extract_single_file_exports_test(&test_ir, "dup_base1.h",
+                                                  code_dup1, &config);
+    ASSERT_EQ(CDD_C_SUCCESS, rc);
+    rc = cdd_ffi_extract_single_file_exports_test(&test_ir, "dup_base2.h",
+                                                  code_dup2, &config);
+    ASSERT_EQ(CDD_C_SUCCESS, rc);
+    g_cdd_last_alloc_err = cdd_ffi_ir_free(&test_ir);
+    memset(&test_ir, 0, sizeof(test_ir));
+    ASSERT_EQ(0, remove("dup_base1.h"));
+    ASSERT_EQ(0, remove("dup_base2.h"));
+  }
+
   /* 7. NULL arguments to extract_single_file_exports_test */
   ASSERT_EQ(CDD_C_ERROR_INVALID_ARGUMENT,
             cdd_ffi_extract_single_file_exports_test(NULL, NULL, NULL, NULL));

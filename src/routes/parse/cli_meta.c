@@ -235,50 +235,50 @@ cdd_c_error_t copy_doc_server_variables(struct OpenAPI_Server *dst,
     struct OpenAPI_ServerVariable *dv = &dst->variables[i];
 
     if (!sv->name || !sv->default_value) {
-      return (cdd_c_error_t)((int)CDD_C_ERROR_INVALID_ARGUMENT |
-                             (int)free_openapi_server_variables(dst));
+      rc = CDD_C_ERROR_INVALID_ARGUMENT;
+      goto cleanup;
     }
 
     rc = c_cdd_strdup(sv->name, &dv->name);
     if (rc != CDD_C_SUCCESS) {
-      return (cdd_c_error_t)((int)rc | (int)free_openapi_server_variables(dst));
+      goto cleanup;
     }
     rc = c_cdd_strdup(sv->default_value, &dv->default_value);
     if (rc != CDD_C_SUCCESS) {
-      return (cdd_c_error_t)((int)rc | (int)free_openapi_server_variables(dst));
+      goto cleanup;
     }
     if (sv->description) {
       rc = c_cdd_strdup(sv->description, &dv->description);
       if (rc != CDD_C_SUCCESS) {
-        return (cdd_c_error_t)((int)rc |
-                               (int)free_openapi_server_variables(dst));
+        goto cleanup;
       }
     }
     if (sv->enum_values && sv->n_enum_values > 0) {
       dv->enum_values =
           (char **)C_CDD_CALLOC(sv->n_enum_values, sizeof(char *));
       if (!dv->enum_values) {
-        return (cdd_c_error_t)((int)CDD_C_ERROR_MEMORY |
-                               (int)free_openapi_server_variables(dst));
+        rc = CDD_C_ERROR_MEMORY;
+        goto cleanup;
       }
       dv->n_enum_values = sv->n_enum_values;
       for (e = 0; e < sv->n_enum_values; ++e) {
         rc = c_cdd_strdup(sv->enum_values[e], &dv->enum_values[e]);
         if (rc != CDD_C_SUCCESS) {
-          return (cdd_c_error_t)((int)rc |
-                                 (int)free_openapi_server_variables(dst));
+          goto cleanup;
         }
         if (strcmp(sv->enum_values[e], sv->default_value) == 0)
           found_default = 1;
       }
       if (!found_default) {
-        return (cdd_c_error_t)((int)CDD_C_ERROR_INVALID_ARGUMENT |
-                               (int)free_openapi_server_variables(dst));
+        rc = CDD_C_ERROR_INVALID_ARGUMENT;
+        goto cleanup;
       }
     }
   }
 
   return CDD_C_SUCCESS;
+
+cleanup: { return cdd_c_keep_err(rc, free_openapi_server_variables(dst)); }
 }
 
 /**

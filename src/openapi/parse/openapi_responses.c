@@ -9,16 +9,6 @@
 /* clang-format on */
 
 /**
- * @brief Frees an `OpenAPI_MediaType` item via a `*_free` wrapper.
- *
- * @param[in,out] mt MediaType structure to release.
- * @return CDD_C_SUCCESS.
- */
-static cdd_c_error_t oa_resp_media_type_free(struct OpenAPI_MediaType *mt) {
-  return free_media_type(mt);
-}
-
-/**
  * @brief Frees an `OpenAPI_RequestBody` item via a `*_free` wrapper.
  *
  * @param[in,out] rb RequestBody structure to release.
@@ -299,16 +289,8 @@ static cdd_c_error_t parse_request_body_object_inner(
     rc = parse_content_object(content, &out_rb->content_media_types,
                               &out_rb->n_content_media_types, spec,
                               resolve_refs);
-    if (rc != CDD_C_SUCCESS) {
-      size_t k;
-      cdd_c_error_t clean_rc = CDD_C_SUCCESS;
-      for (k = 0; k < out_rb->n_content_media_types; k++)
-        clean_rc = oa_resp_media_type_free(&out_rb->content_media_types[k]);
-      C_CDD_FREE(out_rb->content_media_types);
-      out_rb->content_media_types = NULL;
-      out_rb->n_content_media_types = 0;
-      return cdd_c_keep_err(rc, clean_rc);
-    }
+    if (rc != CDD_C_SUCCESS)
+      return rc;
     rc = select_primary_media_type_index(out_rb->content_media_types,
                                          out_rb->n_content_media_types,
                                          &primary_idx);
@@ -900,8 +882,10 @@ cdd_c_error_t parse_callbacks_object(const JSON_Object *callbacks,
 
 cleanup_err: {
   cdd_c_error_t clean_rc = CDD_C_SUCCESS;
-  for (j = 0; j < count; ++j)
-    clean_rc = oa_callback_free(&(*out_callbacks)[j]);
+  for (j = 0; j < count; ++j) {
+    clean_rc =
+        CDD_C_FIRST_ERR(clean_rc, oa_callback_free(&(*out_callbacks)[j]));
+  }
   C_CDD_FREE(*out_callbacks);
   *out_callbacks = NULL;
   *out_count = 0;

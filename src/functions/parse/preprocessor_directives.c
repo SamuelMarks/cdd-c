@@ -402,6 +402,8 @@ cdd_c_error_t pp_parse_embed_params(const struct TokenList *tokens,
                                     struct PreprocessorContext *ctx,
                                     struct EmbedParams *out_params) {
   size_t i;
+  char *name = NULL;
+  char *scope = NULL;
   enum TokenKind kw_kind;
   cdd_c_error_t rc;
 
@@ -410,9 +412,6 @@ cdd_c_error_t pp_parse_embed_params(const struct TokenList *tokens,
 
   i = start;
   while (i < end) {
-    char *name = NULL;
-    char *scope = NULL;
-
     while (i < end && tokens->tokens[i].kind == TOKEN_WHITESPACE)
       i++;
 
@@ -423,12 +422,12 @@ cdd_c_error_t pp_parse_embed_params(const struct TokenList *tokens,
       rc = identify_keyword_or_id(tokens->tokens[i].start,
                                   tokens->tokens[i].length, &kw_kind);
       if (rc != CDD_C_SUCCESS)
-        return rc;
+        goto cleanup;
     }
 
     rc = pp_token_to_string(&tokens->tokens[i], &name);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
 
     i++;
 
@@ -448,18 +447,16 @@ cdd_c_error_t pp_parse_embed_params(const struct TokenList *tokens,
         if (i < end) {
           if (tokens->tokens[i].kind == TOKEN_IDENTIFIER) {
             rc = pp_token_to_string(&tokens->tokens[i], &name);
-            if (rc != CDD_C_SUCCESS) {
-              C_CDD_FREE(scope);
-              return rc;
-            }
+            if (rc != CDD_C_SUCCESS)
+              goto cleanup;
             i++;
           } else {
-            C_CDD_FREE(scope);
-            return CDD_C_ERROR_INVALID_ARGUMENT;
+            rc = CDD_C_ERROR_INVALID_ARGUMENT;
+            goto cleanup;
           }
         } else {
-          C_CDD_FREE(scope);
-          return CDD_C_ERROR_INVALID_ARGUMENT;
+          rc = CDD_C_ERROR_INVALID_ARGUMENT;
+          goto cleanup;
         }
       }
     }
@@ -468,10 +465,8 @@ cdd_c_error_t pp_parse_embed_params(const struct TokenList *tokens,
       i++;
 
     if (i >= end || tokens->tokens[i].kind != TOKEN_LPAREN) {
-      C_CDD_FREE(name);
-      if (scope)
-        C_CDD_FREE(scope);
-      return CDD_C_ERROR_INVALID_ARGUMENT;
+      rc = CDD_C_ERROR_INVALID_ARGUMENT;
+      goto cleanup;
     }
 
     {
@@ -494,51 +489,53 @@ cdd_c_error_t pp_parse_embed_params(const struct TokenList *tokens,
       }
 
       if (depth != 0) {
-        C_CDD_FREE(name);
-        if (scope)
-          C_CDD_FREE(scope);
-        return CDD_C_ERROR_INVALID_ARGUMENT;
+        rc = CDD_C_ERROR_INVALID_ARGUMENT;
+        goto cleanup;
       }
 
       if (strcmp(name, "limit") == 0 && !scope) {
         long val = 0;
         rc = pp_eval_expression(tokens, open_idx + 1, close_idx, ctx, &val);
-        if (rc != CDD_C_SUCCESS) {
-          C_CDD_FREE(name);
-          return rc;
-        }
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup;
         out_params->limit = val;
       } else if (strcmp(name, "prefix") == 0 && !scope) {
+        C_CDD_FREE(out_params->prefix);
+        out_params->prefix = NULL;
         rc = pp_reconstruct_path(tokens, open_idx + 1, close_idx,
                                  &out_params->prefix);
-        if (rc != CDD_C_SUCCESS) {
-          C_CDD_FREE(name);
-          return rc;
-        }
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup;
       } else if (strcmp(name, "suffix") == 0 && !scope) {
+        C_CDD_FREE(out_params->suffix);
+        out_params->suffix = NULL;
         rc = pp_reconstruct_path(tokens, open_idx + 1, close_idx,
                                  &out_params->suffix);
-        if (rc != CDD_C_SUCCESS) {
-          C_CDD_FREE(name);
-          return rc;
-        }
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup;
       } else if (strcmp(name, "if_empty") == 0 && !scope) {
+        C_CDD_FREE(out_params->if_empty);
+        out_params->if_empty = NULL;
         rc = pp_reconstruct_path(tokens, open_idx + 1, close_idx,
                                  &out_params->if_empty);
-        if (rc != CDD_C_SUCCESS) {
-          C_CDD_FREE(name);
-          return rc;
-        }
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup;
       }
     }
 
     C_CDD_FREE(name);
-    if (scope)
-      C_CDD_FREE(scope);
+    name = NULL;
+    C_CDD_FREE(scope);
+    scope = NULL;
     i++;
   }
 
   return CDD_C_SUCCESS;
+
+cleanup:
+  C_CDD_FREE(name);
+  C_CDD_FREE(scope);
+  return cdd_c_keep_err(rc, pp_embed_params_free(out_params));
 }
 
 /* --- Include Scanning & Conditional Logic --- */

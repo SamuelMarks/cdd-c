@@ -278,8 +278,9 @@ cdd_c_error_t parse_paths_object(const JSON_Object *paths_obj,
   if (rc != CDD_C_SUCCESS && *out_paths) {
     size_t i;
     cdd_c_error_t clean_rc = CDD_C_SUCCESS;
-    for (i = 0; i < *out_count; ++i)
-      clean_rc = oa_path_item_free(&(*out_paths)[i]);
+    for (i = 0; i < *out_count; ++i) {
+      clean_rc = CDD_C_FIRST_ERR(clean_rc, oa_path_item_free(&(*out_paths)[i]));
+    }
     C_CDD_FREE(*out_paths);
     *out_paths = NULL;
     *out_count = 0;
@@ -529,6 +530,7 @@ cdd_c_error_t validate_path_templates(const struct OpenAPI_Path *paths,
                                       size_t n_paths) {
   size_t i;
   cdd_c_error_t rc = CDD_C_SUCCESS;
+  cdd_c_error_t rc_free = CDD_C_SUCCESS;
   for (i = 0; i < n_paths; ++i) {
     const struct OpenAPI_Path *path = &paths[i];
     char **template_names = NULL;
@@ -545,19 +547,22 @@ cdd_c_error_t validate_path_templates(const struct OpenAPI_Path *paths,
 
     rc = collect_path_template_names(path->route, &template_names,
                                      &n_template_names);
-    if (rc != CDD_C_SUCCESS)
-      return rc;
+    if (rc != CDD_C_SUCCESS) {
+      return cdd_c_keep_err(rc, rc_free);
+    }
 
     rc = validate_path_params_list(path->parameters, path->n_parameters,
                                    template_names, n_template_names);
     if (rc != CDD_C_SUCCESS) {
       return cdd_c_keep_err(
-          rc, oa_name_list_free(template_names, n_template_names));
+          rc, cdd_c_keep_err(rc_free, oa_name_list_free(template_names,
+                                                        n_template_names)));
     }
 
     has_ops = (path->n_operations + path->n_additional_operations) > 0;
     if (!has_ops) {
-      rc = oa_name_list_free(template_names, n_template_names);
+      rc_free = CDD_C_FIRST_ERR(
+          rc_free, oa_name_list_free(template_names, n_template_names));
       continue;
     }
 
@@ -566,7 +571,8 @@ cdd_c_error_t validate_path_templates(const struct OpenAPI_Path *paths,
           path, &path->operations[op_idx], template_names, n_template_names);
       if (rc != CDD_C_SUCCESS) {
         return cdd_c_keep_err(
-            rc, oa_name_list_free(template_names, n_template_names));
+            rc, cdd_c_keep_err(rc_free, oa_name_list_free(template_names,
+                                                          n_template_names)));
       }
     }
 
@@ -576,14 +582,16 @@ cdd_c_error_t validate_path_templates(const struct OpenAPI_Path *paths,
           n_template_names);
       if (rc != CDD_C_SUCCESS) {
         return cdd_c_keep_err(
-            rc, oa_name_list_free(template_names, n_template_names));
+            rc, cdd_c_keep_err(rc_free, oa_name_list_free(template_names,
+                                                          n_template_names)));
       }
     }
 
-    rc = oa_name_list_free(template_names, n_template_names);
+    rc_free = CDD_C_FIRST_ERR(
+        rc_free, oa_name_list_free(template_names, n_template_names));
   }
 
-  return CDD_C_SUCCESS;
+  return rc_free;
 }
 
 /**
@@ -727,6 +735,7 @@ static cdd_c_error_t parse_operation_inner(const char *verb_str,
   int deprecated_present = 0;
   int deprecated_val = 0;
   cdd_c_error_t rc;
+  cdd_c_error_t rc_rb_free = CDD_C_SUCCESS;
 
   if (!verb_str || !op_obj || !out_op)
     return CDD_C_ERROR_INVALID_ARGUMENT;
@@ -846,16 +855,18 @@ static cdd_c_error_t parse_operation_inner(const char *verb_str,
         return cdd_c_keep_err(rc, oa_request_body_free(&rb));
       }
     }
-    rc = oa_request_body_free(&rb);
+    rc_rb_free = oa_request_body_free(&rb);
   }
 
   /* 3. Responses */
   rc = oa_json_opt_object(op_obj, "responses", &responses);
-  if (rc != CDD_C_SUCCESS)
-    return rc;
+  if (rc != CDD_C_SUCCESS) {
+    return cdd_c_keep_err(rc, rc_rb_free);
+  }
   rc = parse_responses(responses, out_op, spec, out_op->operation_id);
-  if (rc != CDD_C_SUCCESS)
-    return rc;
+  if (rc != CDD_C_SUCCESS) {
+    return cdd_c_keep_err(rc, rc_rb_free);
+  }
 
   /* 4. Callbacks */
   {
@@ -896,8 +907,9 @@ static cdd_c_error_t parse_operation_inner(const char *verb_str,
     }
   }
 
-  return parse_servers_array(op_obj, "servers", &out_op->servers,
-                             &out_op->n_servers);
+  return cdd_c_keep_err(parse_servers_array(op_obj, "servers", &out_op->servers,
+                                            &out_op->n_servers),
+                        rc_rb_free);
 }
 
 /**
@@ -1003,8 +1015,10 @@ cdd_c_error_t parse_additional_operations(const JSON_Object *path_obj,
   if (rc != CDD_C_SUCCESS && path->additional_operations) {
     size_t i;
     cdd_c_error_t clean_rc = CDD_C_SUCCESS;
-    for (i = 0; i < path->n_additional_operations; ++i)
-      clean_rc = oa_operation_free(&path->additional_operations[i]);
+    for (i = 0; i < path->n_additional_operations; ++i) {
+      clean_rc = CDD_C_FIRST_ERR(
+          clean_rc, oa_operation_free(&path->additional_operations[i]));
+    }
     C_CDD_FREE(path->additional_operations);
     path->additional_operations = NULL;
     path->n_additional_operations = 0;

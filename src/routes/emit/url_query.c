@@ -137,13 +137,12 @@ cdd_c_error_t codegen_url_write_query_params(FILE *fp,
                            "'\\0') {\n"));
       CHECK_IO(fprintf(
           fp, "      if (asprintf(&query_str, \"?%%s\", "
-              "qs_form_body) == -1) { rc = CDD_C_ERROR_MEMORY; goto cleanup; "
-              "}\n"));
+              "qs_form_body) == -1) { free(qs_form_body); query_str = NULL; "
+              "rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"));
       CHECK_IO(fprintf(fp, "    } else {\n"));
       CHECK_IO(fprintf(fp, "      query_str = strdup(\"\");\n"));
-      CHECK_IO(fprintf(
-          fp, "      if (!query_str) { rc = CDD_C_ERROR_MEMORY; goto cleanup; "
-              "}\n"));
+      CHECK_IO(fprintf(fp, "      if (!query_str) { free(qs_form_body); rc = "
+                           "CDD_C_ERROR_MEMORY; goto cleanup; }\n"));
       CHECK_IO(fprintf(fp, "    }\n"));
       CHECK_IO(fprintf(fp, "    free(qs_form_body);\n"));
       CHECK_IO(fprintf(fp, "  } else {\n"));
@@ -168,29 +167,35 @@ cdd_c_error_t codegen_url_write_query_params(FILE *fp,
       CHECK_IO(fprintf(
           fp, "    if (!qs_val) { rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"));
       CHECK_IO(fprintf(fp, "    cdd_json_value_get_array(qs_val, &qs_arr);\n"));
-      CHECK_IO(fprintf(fp, "    if (!qs_arr) { rc = "
-                           "CDD_C_ERROR_INVALID_ARGUMENT; goto cleanup; }\n"));
+      CHECK_IO(fprintf(fp,
+                       "    if (!qs_arr) { cdd_json_value_free(qs_val); rc = "
+                       "CDD_C_ERROR_INVALID_ARGUMENT; goto cleanup; }\n"));
       CHECK_IO(fprintf(fp, "    for (i = 0; i < %s_len; ++i) {\n", qs_name));
       CHECK_IO(fprintf(fp, "      char *item_json = NULL;\n"));
       CHECK_IO(fprintf(fp, "      JSON_Value *item_val = NULL;\n"));
       CHECK_IO(fprintf(fp, "      if (!%s[i]) {\n", qs_name));
       CHECK_IO(fprintf(
-          fp, "        if (cdd_json_array_append_null(qs_arr) != "
-              "CDD_C_SUCCESS) { rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"));
+          fp,
+          "        if (cdd_json_array_append_null(qs_arr) != CDD_C_SUCCESS) { "
+          "cdd_json_value_free(qs_val); rc = CDD_C_ERROR_MEMORY; goto cleanup; "
+          "}\n"));
       CHECK_IO(fprintf(fp, "        continue;\n"));
       CHECK_IO(fprintf(fp, "      }\n"));
       CHECK_IO(fprintf(fp, "      rc = %s_to_json(%s[i], &item_json);\n",
                        qs_json_obj, qs_name));
-      CHECK_IO(fprintf(fp, "      if (rc != CDD_C_SUCCESS) goto cleanup;\n"));
+      CHECK_IO(fprintf(fp, "      if (rc != CDD_C_SUCCESS) { free(item_json); "
+                           "cdd_json_value_free(qs_val); goto cleanup; }\n"));
       CHECK_IO(
           fprintf(fp, "      cdd_json_parse_string(item_json, &item_val);\n"));
       CHECK_IO(fprintf(fp, "      free(item_json);\n"));
-      CHECK_IO(fprintf(fp, "      if (!item_val) { rc = "
-                           "CDD_C_ERROR_INVALID_ARGUMENT; goto cleanup; }\n"));
-      CHECK_IO(fprintf(fp, "      if (cdd_json_array_append_value(qs_arr, "
-                           "item_val) != CDD_C_SUCCESS) { "
-                           "cdd_json_value_free(item_val); rc = "
-                           "ENOMEM; goto cleanup; }\n"));
+      CHECK_IO(fprintf(fp,
+                       "      if (!item_val) { cdd_json_value_free(qs_val); rc "
+                       "= CDD_C_ERROR_INVALID_ARGUMENT; goto cleanup; }\n"));
+      CHECK_IO(fprintf(
+          fp, "      if (cdd_json_array_append_value(qs_arr, item_val) != "
+              "CDD_C_SUCCESS) { cdd_json_value_free(item_val); "
+              "cdd_json_value_free(qs_val); rc = CDD_C_ERROR_MEMORY; goto "
+              "cleanup; }\n"));
       CHECK_IO(fprintf(fp, "    }\n"));
       CHECK_IO(
           fprintf(fp, "    cdd_json_serialize_to_string(qs_val, &qs_json);\n"));
@@ -227,38 +232,45 @@ cdd_c_error_t codegen_url_write_query_params(FILE *fp,
       CHECK_IO(fprintf(
           fp, "    if (!qs_val) { rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"));
       CHECK_IO(fprintf(fp, "    cdd_json_value_get_array(qs_val, &qs_arr);\n"));
-      CHECK_IO(fprintf(fp, "    if (!qs_arr) { rc = "
-                           "CDD_C_ERROR_INVALID_ARGUMENT; goto cleanup; }\n"));
+      CHECK_IO(fprintf(fp,
+                       "    if (!qs_arr) { cdd_json_value_free(qs_val); rc = "
+                       "CDD_C_ERROR_INVALID_ARGUMENT; goto cleanup; }\n"));
       CHECK_IO(fprintf(fp, "    for (i = 0; i < %s_len; ++i) {\n", qs_name));
       if (strcmp(qs_json_item, "string") == 0) {
         CHECK_IO(fprintf(fp, "      if (!%s[i]) {\n", qs_name));
         CHECK_IO(fprintf(
-            fp, "        if (cdd_json_array_append_null(qs_arr) != "
-                "CDD_C_SUCCESS) { rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"));
-        CHECK_IO(fprintf(fp, "      } else {\n"));
-        CHECK_IO(fprintf(
             fp,
-            "        if (cdd_json_array_append_string(qs_arr, %s[i]) "
-            "!= CDD_C_SUCCESS) { rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n",
-            qs_name));
+            "        if (cdd_json_array_append_null(qs_arr) != CDD_C_SUCCESS) "
+            "{ cdd_json_value_free(qs_val); rc = CDD_C_ERROR_MEMORY; goto "
+            "cleanup; }\n"));
+        CHECK_IO(fprintf(fp, "      } else {\n"));
+        CHECK_IO(
+            fprintf(fp,
+                    "        if (cdd_json_array_append_string(qs_arr, %s[i]) "
+                    "!= CDD_C_SUCCESS) { cdd_json_value_free(qs_val); rc = "
+                    "CDD_C_ERROR_MEMORY; goto cleanup; }\n",
+                    qs_name));
         CHECK_IO(fprintf(fp, "      }\n"));
       } else if (strcmp(qs_json_item, "integer") == 0) {
         CHECK_IO(fprintf(
             fp,
             "      if (cdd_json_array_append_number(qs_arr, (double)%s[i]) "
-            "!= CDD_C_SUCCESS) { rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n",
+            "!= CDD_C_SUCCESS) { cdd_json_value_free(qs_val); rc = "
+            "CDD_C_ERROR_MEMORY; goto cleanup; }\n",
             qs_name));
       } else if (strcmp(qs_json_item, "number") == 0) {
-        CHECK_IO(fprintf(
-            fp,
-            "      if (cdd_json_array_append_number(qs_arr, %s[i]) "
-            "!= CDD_C_SUCCESS) { rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n",
-            qs_name));
+        CHECK_IO(
+            fprintf(fp,
+                    "      if (cdd_json_array_append_number(qs_arr, %s[i]) "
+                    "!= CDD_C_SUCCESS) { cdd_json_value_free(qs_val); rc = "
+                    "CDD_C_ERROR_MEMORY; goto cleanup; }\n",
+                    qs_name));
       } else {
         CHECK_IO(fprintf(
             fp,
             "      if (cdd_json_array_append_boolean(qs_arr, %s[i] ? 1 : 0) "
-            "!= CDD_C_SUCCESS) { rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n",
+            "!= CDD_C_SUCCESS) { cdd_json_value_free(qs_val); rc = "
+            "CDD_C_ERROR_MEMORY; goto cleanup; }\n",
             qs_name));
       }
       CHECK_IO(fprintf(fp, "    }\n"));
@@ -455,16 +467,21 @@ cdd_c_error_t codegen_url_write_query_params(FILE *fp,
     CHECK_IO(fprintf(fp, "  if (%s && %s[0] != '\\0') {\n", qs_name, qs_name));
     CHECK_IO(fprintf(fp, "    if (%s[0] == '?') {\n", qs_name));
     CHECK_IO(fprintf(fp, "      query_str = strdup(%s);\n", qs_name));
-    CHECK_IO(fprintf(fp, "      if (!query_str) goto cleanup;\n"));
+    CHECK_IO(fprintf(
+        fp,
+        "      if (!query_str) { rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"));
     CHECK_IO(fprintf(fp, "    } else {\n"));
     CHECK_IO(fprintf(fp,
                      "      if (asprintf(&query_str, \"?%%s\", %s) == -1) "
-                     "{ rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n",
+                     "{ query_str = NULL; rc = CDD_C_ERROR_MEMORY; goto "
+                     "cleanup; }\n",
                      qs_name));
     CHECK_IO(fprintf(fp, "    }\n"));
     CHECK_IO(fprintf(fp, "  } else {\n"));
     CHECK_IO(fprintf(fp, "    query_str = strdup(\"\");\n"));
-    CHECK_IO(fprintf(fp, "    if (!query_str) goto cleanup;\n"));
+    CHECK_IO(fprintf(
+        fp,
+        "    if (!query_str) { rc = CDD_C_ERROR_MEMORY; goto cleanup; }\n"));
     CHECK_IO(fprintf(fp, "  }\n\n"));
     return CDD_C_SUCCESS;
   }

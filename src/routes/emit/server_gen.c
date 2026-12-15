@@ -393,12 +393,36 @@ openapi_server_generate(const struct OpenAPI_Spec *spec,
   }
 
   rc = cdd_code_writer_write(
+      &w,
+      "/* MCP Transports: Server-Sent Events (sse) */\n"
+      "static cdd_c_error_t handle_mcp_sse(struct c_rest_request *req, struct "
+      "c_rest_response *res, void *user_data) {\n"
+      "    if (!req) {}\n"
+      "    if (!user_data) {}\n"
+      "    res->status_code = 200;\n"
+      "    return CDD_C_SUCCESS;\n}\n\n");
+  if (rc != CDD_C_SUCCESS)
+    goto cleanup;
+
+  rc = cdd_code_writer_write(
+      &w, "static cdd_c_error_t handle_mcp_message(struct c_rest_request *req, "
+          "struct c_rest_response *res, void *user_data) {\n"
+          "    if (!req) {}\n"
+          "    if (!user_data) {}\n"
+          "    res->status_code = 202;\n"
+          "    return CDD_C_SUCCESS;\n}\n\n");
+  if (rc != CDD_C_SUCCESS)
+    goto cleanup;
+
+  rc = cdd_code_writer_write(
       &w, "/**\n"
           " * @brief Auto-generated code from OpenAPI specification\n"
           " */\n"
           "int main(int argc, char **argv) {\n"
           "    const char *options[15];\n"
           "    struct c_rest_context *ctx = NULL;\n"
+          "    c_rest_router *router = NULL;\n"
+          "    cdd_c_error_t rc = CDD_C_SUCCESS;\n"
           "    int i;\n"
           "    const char *port_str = \"8080\";\n"
           "    const char *db_path = \"oauth.db\";\n"
@@ -478,46 +502,20 @@ openapi_server_generate(const struct OpenAPI_Spec *spec,
     goto cleanup;
 
   rc = cdd_code_writer_write(
-      &w, "    { cdd_c_error_t rc = init_db(); if(rc != CDD_C_SUCCESS) return "
-          "rc; }\n\n"
-          "    cdd_c_error_t rc;\n"
+      &w, "    rc = init_db();\n"
+          "    if (rc != CDD_C_SUCCESS) return rc;\n\n"
           "    rc = c_rest_init(C_REST_MODALITY_SYNC, &ctx);\n"
           "    if (rc != CDD_C_SUCCESS) {\n"
           "        fprintf(stderr, \"Failed to start c-rest server.\\n\");\n"
           "        return rc;\n"
           "    }\n\n"
-          "    {\n"
-          "        c_rest_router *router = NULL;\n"
-          "        rc = c_rest_router_init(&router);\n"
-          "        if (rc == CDD_C_SUCCESS) {\n");
-  if (rc != CDD_C_SUCCESS)
-    goto cleanup;
-
-  rc = cdd_code_writer_write(
-      &w,
-      "    /* MCP Transports: Server-Sent Events (sse) */\n"
-      "static cdd_c_error_t handle_mcp_sse(struct c_rest_request *req, struct "
-      "c_rest_response *res, void *user_data) {\n"
-      "    if (!req) {}\n"
-      "    if (!user_data) {}\n"
-      "    res->status_code = 200;\n"
-      "    return CDD_C_SUCCESS;\n}\n\n");
-  if (rc != CDD_C_SUCCESS)
-    goto cleanup;
-
-  rc = cdd_code_writer_write(
-      &w,
-      "static cdd_c_error_t handle_mcp_message(struct c_rest_request *req, "
-      "struct c_rest_response *res, void *user_data) {\n"
-      "    if (!req) {}\n"
-      "    if (!user_data) {}\n"
-      "    res->status_code = 202;\n"
-      "    return CDD_C_SUCCESS;\n}\n\n"
-      "            /* MCP SSE Endpoint Registration */\n"
-      "            c_rest_router_add(router, \"GET\", \"/mcp/sse\", NULL, "
-      "NULL);\n"
-      "            c_rest_router_add(router, \"POST\", \"/mcp/message\", NULL, "
-      "NULL);\n\n");
+          "    rc = c_rest_router_init(&router);\n"
+          "    if (rc != CDD_C_SUCCESS) goto cleanup;\n"
+          "    /* MCP SSE Endpoint Registration */\n"
+          "    c_rest_router_add(router, \"GET\", \"/mcp/sse\", "
+          "handle_mcp_sse, NULL);\n"
+          "    c_rest_router_add(router, \"POST\", \"/mcp/message\", "
+          "handle_mcp_message, NULL);\n\n");
   if (rc != CDD_C_SUCCESS)
     goto cleanup;
 
@@ -543,7 +541,7 @@ openapi_server_generate(const struct OpenAPI_Spec *spec,
           method = "TRACE";
         rc = cdd_code_writer_printf(
             &w,
-            "            c_rest_router_add(router, \"%s\", \"%s\", handle_%s, "
+            "    c_rest_router_add(router, \"%s\", \"%s\", handle_%s, "
             "NULL);\n",
             method, spec->paths[i].route, opId);
         if (rc != CDD_C_SUCCESS)
@@ -553,20 +551,30 @@ openapi_server_generate(const struct OpenAPI_Spec *spec,
   }
 
   rc = cdd_code_writer_write(
-      &w, "            /* Bind Router to c-rest-framework */\n"
-          "            rc = c_rest_set_router(ctx, router);\n"
-          "            if (rc != CDD_C_SUCCESS) return rc;\n"
-          "        }\n"
-          "    }\n\n"
+      &w, "    /* Bind Router to c-rest-framework */\n"
+          "    rc = c_rest_set_router(ctx, router);\n"
+          "    if (rc != CDD_C_SUCCESS) goto cleanup;\n"
+          "    router = NULL;\n\n"
           "    printf(\"Server listening... Press enter to exit.\\n\");\n"
           "    rc = c_rest_run(ctx);\n"
-          "    if (rc != CDD_C_SUCCESS) return rc;\n"
+          "    if (rc != CDD_C_SUCCESS) goto cleanup;\n"
           "    getchar();\n"
           "    rc = c_rest_stop(ctx);\n"
-          "    if (rc != CDD_C_SUCCESS) return rc;\n"
-          "    rc = c_rest_destroy(ctx);\n"
-          "    if (rc != CDD_C_SUCCESS) return rc;\n"
-          "    return CDD_C_SUCCESS;\n}\n");
+          "    if (rc != CDD_C_SUCCESS) goto cleanup;\n");
+  if (rc != CDD_C_SUCCESS)
+    goto cleanup;
+
+  rc = cdd_code_writer_write(
+      &w, "cleanup:\n"
+          "    if (router) {\n"
+          "        if (c_rest_router_destroy(router) != 0) {}\n"
+          "    }\n"
+          "    if (ctx) {\n"
+          "        cdd_c_error_t _drc = (cdd_c_error_t)c_rest_destroy(ctx);\n"
+          "        if (rc == CDD_C_SUCCESS && _drc != CDD_C_SUCCESS) rc = "
+          "_drc;\n"
+          "    }\n"
+          "    return rc;\n}\n");
   if (rc != CDD_C_SUCCESS)
     goto cleanup;
 

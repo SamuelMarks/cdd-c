@@ -1,8 +1,3 @@
-#include "cdd_test_helpers_export.h"
-CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
-/** @brief Test definition g_cdd_wine_skip. */
-extern int g_cdd_wine_skip;
-
 /**
  * @file test_dataclasses.h
  * @brief Unit tests for dataclasses parsing.
@@ -18,6 +13,7 @@ extern "C" {
 /* clang-format off */
 #include "c_cdd_export.h"
 #include "cdd_c_error.h"
+#include "cdd_test_helpers_export.h"
 #include <greatest.h>
 #include <mocks/emit/simple_json.h>
 
@@ -33,6 +29,10 @@ extern "C" {
 
 #include "cdd_test_helpers/cdd_helpers.h"
 /* clang-format on */
+
+CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
+/** @brief Test definition g_cdd_wine_skip. */
+extern int g_cdd_wine_skip;
 
 /*
  * Mocks for strict recursive testing (Linked List).

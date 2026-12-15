@@ -427,14 +427,20 @@ cdd_c_error_t arazzo_extension_list_append(struct Arazzo_ExtensionList *list,
   list->items[list->count].key = dup_key;
 
   rc = copy_any_value(&list->items[list->count].val, val);
-  if (rc != CDD_C_SUCCESS) {
-    C_CDD_FREE(dup_key);
-    list->items[list->count].key = NULL;
-    return rc;
-  }
+  if (rc != CDD_C_SUCCESS)
+    goto cleanup;
 
   list->count++;
   return CDD_C_SUCCESS;
+
+cleanup:
+  C_CDD_FREE(dup_key);
+  list->items[list->count].key = NULL;
+  if (list->count == 0) {
+    C_CDD_FREE(list->items);
+    list->items = NULL;
+  }
+  return rc;
 }
 
 /*

@@ -12,10 +12,6 @@
 /** @brief Header guard for code_writer.h */
 #define C_CDD_CODE_WRITER_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
-
 /* clang-format off */
 #include "c_cdd_export.h"
 #include "cdd_c_error.h"
@@ -23,6 +19,10 @@ extern "C" {
 #include <stddef.h>
 #include <stdio.h>
 /* clang-format on */
+
+#ifdef __cplusplus
+extern "C" {
+#endif /* __cplusplus */
 
 /**
  * @brief Structured code emission writer context.

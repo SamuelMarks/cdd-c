@@ -601,6 +601,7 @@ cdd_c_error_t c2s_parse_union_and_write(FILE *fp, JSON_Object *schemas_obj,
  */
 cdd_c_error_t c2s_collapse_arrays(struct StructFields *sf) {
   size_t i, j;
+  cdd_c_error_t rc_free = CDD_C_SUCCESS;
 #ifdef CDD_BUILD_TESTS
   if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
     return CDD_C_ERROR_UNKNOWN;
@@ -688,8 +689,9 @@ cdd_c_error_t c2s_collapse_arrays(struct StructFields *sf) {
               if (nf->serde_aliases[a_idx]) {
                 cdd_c_error_t rc_al =
                     struct_field_add_alias(af, nf->serde_aliases[a_idx]);
-                if (rc_al != CDD_C_SUCCESS)
-                  return rc_al;
+                if (rc_al != CDD_C_SUCCESS) {
+                  return cdd_c_keep_err(rc_al, rc_free);
+                }
                 C_CDD_FREE(nf->serde_aliases[a_idx]);
                 nf->serde_aliases[a_idx] = NULL;
               }
@@ -792,8 +794,9 @@ cdd_c_error_t c2s_collapse_arrays(struct StructFields *sf) {
               if (nf->cli_conflicts_with[a_idx]) {
                 cdd_c_error_t rc_cw = struct_field_add_cli_conflict(
                     af, nf->cli_conflicts_with[a_idx]);
-                if (rc_cw != CDD_C_SUCCESS)
-                  return rc_cw;
+                if (rc_cw != CDD_C_SUCCESS) {
+                  return cdd_c_keep_err(rc_cw, rc_free);
+                }
                 C_CDD_FREE(nf->cli_conflicts_with[a_idx]);
                 nf->cli_conflicts_with[a_idx] = NULL;
               }
@@ -807,8 +810,9 @@ cdd_c_error_t c2s_collapse_arrays(struct StructFields *sf) {
               if (nf->cli_requires[a_idx]) {
                 cdd_c_error_t rc_rq =
                     struct_field_add_cli_requires(af, nf->cli_requires[a_idx]);
-                if (rc_rq != CDD_C_SUCCESS)
-                  return rc_rq;
+                if (rc_rq != CDD_C_SUCCESS) {
+                  return cdd_c_keep_err(rc_rq, rc_free);
+                }
                 C_CDD_FREE(nf->cli_requires[a_idx]);
                 nf->cli_requires[a_idx] = NULL;
               }
@@ -822,8 +826,9 @@ cdd_c_error_t c2s_collapse_arrays(struct StructFields *sf) {
               if (nf->cli_required_unless[a_idx]) {
                 cdd_c_error_t rc_ru = struct_field_add_cli_required_unless(
                     af, nf->cli_required_unless[a_idx]);
-                if (rc_ru != CDD_C_SUCCESS)
-                  return rc_ru;
+                if (rc_ru != CDD_C_SUCCESS) {
+                  return cdd_c_keep_err(rc_ru, rc_free);
+                }
                 C_CDD_FREE(nf->cli_required_unless[a_idx]);
                 nf->cli_required_unless[a_idx] = NULL;
               }
@@ -833,10 +838,7 @@ cdd_c_error_t c2s_collapse_arrays(struct StructFields *sf) {
               nf->cli_required_unless = NULL;
               nf->n_cli_required_unless = 0;
             }
-            if (nf->schema_extra_json)
-              C_CDD_FREE(nf->schema_extra_json);
-            if (nf->items_extra_json)
-              C_CDD_FREE(nf->items_extra_json);
+            rc_free = CDD_C_FIRST_ERR(rc_free, struct_field_free_contents(nf));
           }
           /* Remove the n_ field */
           memmove(&sf->fields[i], &sf->fields[i + 1],
@@ -848,5 +850,5 @@ cdd_c_error_t c2s_collapse_arrays(struct StructFields *sf) {
       }
     }
   }
-  return CDD_C_SUCCESS;
+  return rc_free;
 }

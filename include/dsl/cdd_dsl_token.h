@@ -5,14 +5,14 @@
 #ifndef CDD_DSL_TOKEN_H
 #define CDD_DSL_TOKEN_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
-
 /* clang-format off */
 #include "c_cdd_export.h"
 #include <stddef.h>
 /* clang-format on */
+
+#ifdef __cplusplus
+extern "C" {
+#endif /* __cplusplus */
 
 /**
  * @brief Represents the kind of a token in the Human IR DSL.

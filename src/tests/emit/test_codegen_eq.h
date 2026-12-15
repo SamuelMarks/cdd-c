@@ -12,6 +12,7 @@ extern "C" {
 /* clang-format off */
 #include "c_cdd_export.h"
 #include "cdd_c_error.h"
+#include "cdd_test_helpers_export.h"
 #include <greatest.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,7 +31,6 @@ extern C_CDD_EXPORT int g_fail_io_after;
 #ifdef CDD_BUILD_TESTS
 /* extern C_CDD_EXPORT int g_fail_io_after; (moved to global) */
 /* extern C_CDD_EXPORT int g_io_calls; (moved to global) */
-#include "cdd_test_helpers_export.h"
 CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
 static FILE *mock_tmpfile_eq(void) {
   if (g_fail_io_after >= 0 && ++g_io_calls == g_fail_io_after)

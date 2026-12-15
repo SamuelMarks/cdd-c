@@ -51,13 +51,16 @@ cdd_c_error_t client_gen_emit_mocks(const char *dir_name,
         tfp, "#if defined(__APPLE__)\n#include "
              "<c_abstract_http/http_apple.h>\n#define "
              "C_ABSTRACT_HTTP_INIT http_apple_context_init\n#define "
-             "C_ABSTRACT_HTTP_SEND http_apple_send\n#else\n#include "
+             "C_ABSTRACT_HTTP_SEND http_apple_send\n#define "
+             "C_ABSTRACT_HTTP_FREE http_apple_context_free\n#else\n#include "
              "<c_abstract_http/http_curl.h>\n#define "
              "C_ABSTRACT_HTTP_INIT http_curl_context_init\n#define "
-             "C_ABSTRACT_HTTP_SEND http_curl_send\n#endif\n");
+             "C_ABSTRACT_HTTP_SEND http_curl_send\n#define "
+             "C_ABSTRACT_HTTP_FREE http_curl_context_free\n#endif\n");
     p_rc |= (int)fprintf(
         tfp, "int main(void) {\n  int failures = 0;\n  struct HttpClient "
-             "client;\n  "
+             "client;\n  memset(&client, 0, sizeof(client));\n  "
+             "if (http_client_init(&client) != 0) failures++;\n  "
              "if (C_ABSTRACT_HTTP_INIT(&client.transport) != 0) failures++;\n  "
              "client.send = "
              "C_ABSTRACT_HTTP_SEND;\n");
@@ -235,6 +238,10 @@ cdd_c_error_t client_gen_emit_mocks(const char *dir_name,
           p_rc |= (int)fprintf(tfp, "            if (rc != CDD_C_SUCCESS) { "
                                     "fprintf(stderr, \"Parse "
                                     "failed\\n\"); failures++; }\n");
+          p_rc |= (int)fprintf(tfp,
+                               "            if (out) { %s_cleanup(out); out = "
+                               "NULL; }\n",
+                               op->responses[0].schema.ref_name);
           p_rc |= (int)fprintf(tfp, "            free(body_str);\n");
           p_rc |= (int)fprintf(tfp, "        }\n");
         }
@@ -243,13 +250,21 @@ cdd_c_error_t client_gen_emit_mocks(const char *dir_name,
                  "res->status_code : 0, req.url); failures++; }\n");
         p_rc |= (int)fprintf(
             tfp, "    if (res) { if (http_response_free(res) != 0) {} "
-                 "free(res); }\n");
-        p_rc |= (int)fprintf(tfp, "    free(hdrs);\n");
+                 "free(res); res = NULL; }\n");
+        p_rc |= (int)fprintf(tfp, "    req.headers.headers = NULL;\n"
+                                  "    req.headers.count = 0;\n"
+                                  "    req.body = NULL;\n"
+                                  "    req.url = NULL;\n"
+                                  "    if (http_request_free(&req) != 0) {}\n"
+                                  "    free(hdrs);\n");
         p_rc |= (int)fprintf(tfp, "  }\n");
       }
     }
 
-    p_rc |= (int)fprintf(tfp, "  return failures > 0 ? 1 : 0;\n}\n");
+    p_rc |= (int)fprintf(
+        tfp, "  if (C_ABSTRACT_HTTP_FREE(client.transport) != 0) {}\n"
+             "  if (http_client_free(&client) != 0) {}\n"
+             "  return failures > 0 ? 1 : 0;\n}\n");
     fclose(tfp);
     if (p_rc < 0) {
       return CDD_C_ERROR_IO;

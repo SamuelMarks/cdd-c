@@ -284,7 +284,6 @@ TEST test_schema_codegen_main_paths(void) {
   argv[0] = "a";
   argv[1] = "";
   {
-#include <c_cdd_export.h>
     /* extern C_CDD_EXPORT int g_cdd_strdup_fail; (moved to global) */
     g_cdd_strdup_fail = 1;
     rc = schema2code_main(2, (char **)(size_t)argv);
@@ -374,8 +373,6 @@ TEST test_schema_codegen_main_paths(void) {
   g_fail_io_after = -1;
   PASS();
 }
-
-#include <c_cdd_export.h>
 
 /* Moved extern declarations for C89 compliance */
 extern C_CDD_EXPORT int g_schema_strdup_fail;

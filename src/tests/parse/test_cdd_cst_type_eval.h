@@ -296,8 +296,17 @@ TEST test_cdd_cst_eval_primitive_extra(void) {
   ASSERT_EQ(8, info.size);
   ASSERT_EQ(8, info.alignment);
 
-  ASSERT_EQ(CDD_C_ERROR_NOT_FOUND,
+  ASSERT_EQ(CDD_C_SUCCESS,
             cdd_cst_eval_primitive_type("_Bool", CDD_CST_ABI_LP64, &info));
+  ASSERT_EQ(1, info.size);
+  ASSERT_EQ(1, info.alignment);
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_eval_primitive_type("bool", CDD_CST_ABI_LP64, &info));
+  ASSERT_EQ(1, info.size);
+  ASSERT_EQ(1, info.alignment);
+  ASSERT_EQ(
+      CDD_C_ERROR_NOT_FOUND,
+      cdd_cst_eval_primitive_type("unknown_type_xyz", CDD_CST_ABI_LP64, &info));
 
   ASSERT_EQ(0,
             cdd_cst_eval_primitive_type("__int128", CDD_CST_ABI_LP64, &info));

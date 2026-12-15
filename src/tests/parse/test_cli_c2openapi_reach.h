@@ -150,6 +150,41 @@ TEST test_c2openapi_reach_100_percent(void) {
     g_cdd_last_alloc_err = openapi_spec_free(&s);
   }
 
+  /* 3b. spec_add_security_scheme new oauth2 scheme OOM sweep (exercises
+   * tmp.flows and scopes cleanup) */
+  {
+    struct DocSecurityScheme d;
+    struct DocOAuthFlow fl;
+    struct DocOAuthScope sc;
+    int step;
+    cdd_c_error_t last_rc = CDD_C_ERROR_MEMORY;
+    memset(&d, 0, sizeof(d));
+    memset(&fl, 0, sizeof(fl));
+    memset(&sc, 0, sizeof(sc));
+    d.name = cdd_test_mut_str("oauth_new_oom");
+    d.type = DOC_SEC_OAUTH2;
+    sc.name = cdd_test_mut_str("read");
+    sc.description = cdd_test_mut_str("Read scope");
+    fl.type = DOC_OAUTH_FLOW_IMPLICIT;
+    fl.authorization_url = cdd_test_mut_str("http://auth");
+    fl.scopes = &sc;
+    fl.n_scopes = 1;
+    d.flows = &fl;
+    d.n_flows = 1;
+    for (step = 1; step <= 20; ++step) {
+      struct OpenAPI_Spec s;
+      memset(&s, 0, sizeof(s));
+      g_cdd_alloc_fail = step;
+      last_rc = spec_add_security_scheme(&s, &d);
+      g_cdd_alloc_fail = 0;
+      g_cdd_last_alloc_err = openapi_spec_free(&s);
+      if (last_rc == CDD_C_SUCCESS) {
+        break;
+      }
+    }
+    ASSERT_EQ(CDD_C_SUCCESS, last_rc);
+  }
+
   /* 4. spec_add_security_scheme doc->name strdup fail */
   {
     struct OpenAPI_Spec s;

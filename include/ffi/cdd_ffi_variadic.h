@@ -6,10 +6,6 @@
 /** @brief Header guard for cdd_ffi_variadic.h */
 #define CDD_FFI_VARIADIC_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
-
 /* clang-format off */
 #if defined(_MSC_VER) && (_MSC_VER < 1600)
 #include "msvc/stdint.h"
@@ -21,6 +17,10 @@ extern "C" {
 #include "cdd_ffi_ir.h"
 #include <stddef.h>
 /* clang-format on */
+
+#ifdef __cplusplus
+extern "C" {
+#endif /* __cplusplus */
 
 /**
  * @brief Parses a printf-style format string and returns an array of types.

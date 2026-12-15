@@ -4,7 +4,6 @@
  */
 #define CDD_BUILD_TESTS
 #endif
-#include "cdd_c_error.h"
 /**
  * @file cdd_helpers.c
  * @brief Implementation of test helpers.
@@ -13,6 +12,7 @@
 
 /* clang-format off */
 #include "c_cdd/safe_crt_msvc.h"
+#include "cdd_c_error.h"
 
 #include <errno.h>
 #include <stdio.h>

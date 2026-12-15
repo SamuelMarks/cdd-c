@@ -336,18 +336,18 @@ static cdd_c_error_t doc_dispatch_directive(const char *cmd,
     return doc_parse_link_line(cmd_end, line_end, out);
   }
   if (strcmp(cmd, "summary") == 0 || strcmp(cmd, "brief") == 0) {
-    if (out->summary)
-      C_CDD_FREE(out->summary);
+    C_CDD_FREE(out->summary);
+    out->summary = NULL;
     return doc_extract_rest(cmd_end, line_end, &out->summary);
   }
   if (strcmp(cmd, "operationId") == 0 || strcmp(cmd, "operationid") == 0) {
-    if (out->operation_id)
-      C_CDD_FREE(out->operation_id);
+    C_CDD_FREE(out->operation_id);
+    out->operation_id = NULL;
     return doc_extract_rest(cmd_end, line_end, &out->operation_id);
   }
   if (strcmp(cmd, "description") == 0 || strcmp(cmd, "details") == 0) {
-    if (out->description)
-      C_CDD_FREE(out->description);
+    C_CDD_FREE(out->description);
+    out->description = NULL;
     return doc_extract_rest(cmd_end, line_end, &out->description);
   }
   if (strcmp(cmd, "tag") == 0 || strcmp(cmd, "tags") == 0) {
@@ -390,35 +390,35 @@ static cdd_c_error_t doc_dispatch_directive(const char *cmd,
   }
   if (strcmp(cmd, "jsonSchemaDialect") == 0 ||
       strcmp(cmd, "jsonschemadialect") == 0) {
-    if (out->json_schema_dialect)
-      C_CDD_FREE(out->json_schema_dialect);
+    C_CDD_FREE(out->json_schema_dialect);
+    out->json_schema_dialect = NULL;
     return doc_extract_rest(cmd_end, line_end, &out->json_schema_dialect);
   }
   if (strcmp(cmd, "infoTitle") == 0 || strcmp(cmd, "infotitle") == 0) {
-    if (out->info_title)
-      C_CDD_FREE(out->info_title);
+    C_CDD_FREE(out->info_title);
+    out->info_title = NULL;
     return doc_extract_rest(cmd_end, line_end, &out->info_title);
   }
   if (strcmp(cmd, "infoVersion") == 0 || strcmp(cmd, "infoversion") == 0) {
-    if (out->info_version)
-      C_CDD_FREE(out->info_version);
+    C_CDD_FREE(out->info_version);
+    out->info_version = NULL;
     return doc_extract_rest(cmd_end, line_end, &out->info_version);
   }
   if (strcmp(cmd, "infoSummary") == 0 || strcmp(cmd, "infosummary") == 0) {
-    if (out->info_summary)
-      C_CDD_FREE(out->info_summary);
+    C_CDD_FREE(out->info_summary);
+    out->info_summary = NULL;
     return doc_extract_rest(cmd_end, line_end, &out->info_summary);
   }
   if (strcmp(cmd, "infoDescription") == 0 ||
       strcmp(cmd, "infodescription") == 0) {
-    if (out->info_description)
-      C_CDD_FREE(out->info_description);
+    C_CDD_FREE(out->info_description);
+    out->info_description = NULL;
     return doc_extract_rest(cmd_end, line_end, &out->info_description);
   }
   if (strcmp(cmd, "termsOfService") == 0 ||
       strcmp(cmd, "termsofservice") == 0) {
-    if (out->terms_of_service)
-      C_CDD_FREE(out->terms_of_service);
+    C_CDD_FREE(out->terms_of_service);
+    out->terms_of_service = NULL;
     return doc_extract_rest(cmd_end, line_end, &out->terms_of_service);
   }
   if (strcmp(cmd, "contact") == 0) {

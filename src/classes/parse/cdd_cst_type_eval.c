@@ -38,7 +38,8 @@ cdd_c_error_t cdd_cst_eval_primitive_type(const char *type_name,
     return CDD_C_ERROR_INVALID_ARGUMENT;
 
   if (strcmp(type_name, "char") == 0 || strcmp(type_name, "signed char") == 0 ||
-      strcmp(type_name, "unsigned char") == 0) {
+      strcmp(type_name, "unsigned char") == 0 ||
+      strcmp(type_name, "_Bool") == 0 || strcmp(type_name, "bool") == 0) {
     out_info->size = 1;
     out_info->alignment = 1;
     return CDD_C_SUCCESS;
@@ -513,15 +514,140 @@ static cdd_c_error_t te_try_parse_type_name(const cdd_cst_scope_t *scope,
                                             const cdd_token_t *const *tokens,
                                             size_t n, char *out_type,
                                             size_t cap, int *out_matched) {
-  static const char *const k_type_words[] = {
-      "void",         "char",         "short",    "int",       "long",
-      "float",        "double",       "signed",   "unsigned",  "_Bool",
-      "bool",         "size_t",       "ssize_t",  "ptrdiff_t", "intptr_t",
-      "uintptr_t",    "int8_t",       "int16_t",  "int32_t",   "int64_t",
-      "uint8_t",      "uint16_t",     "uint32_t", "uint64_t",  "__int128",
-      "cdd_int128_t", "cdd_uint128_t"};
-  static const char *const k_quals[] = {"const", "volatile", "restrict",
-                                        "__restrict", "__const"};
+  static const char *const k_type_words[] = {"void",
+                                             "char",
+                                             "short",
+                                             "int",
+                                             "long",
+                                             "float",
+                                             "double",
+                                             "signed",
+                                             "unsigned",
+                                             "_Bool",
+                                             "bool",
+                                             "size_t",
+                                             "ssize_t",
+                                             "ptrdiff_t",
+                                             "intptr_t",
+                                             "uintptr_t",
+                                             "int8_t",
+                                             "int16_t",
+                                             "int32_t",
+                                             "int64_t",
+                                             "uint8_t",
+                                             "uint16_t",
+                                             "uint32_t",
+                                             "uint64_t",
+                                             "__int128",
+                                             "cdd_int128_t",
+                                             "cdd_uint128_t",
+                                             "FILE",
+                                             "fpos_t",
+                                             "va_list",
+                                             "time_t",
+                                             "clock_t",
+                                             "div_t",
+                                             "ldiv_t",
+                                             "jmp_buf",
+                                             "sig_atomic_t",
+                                             "wchar_t",
+                                             "wint_t",
+                                             "mbstate_t",
+                                             "wctype_t",
+                                             "wctrans_t",
+                                             "max_align_t",
+                                             "char8_t",
+                                             "char16_t",
+                                             "char32_t",
+                                             "intmax_t",
+                                             "uintmax_t",
+                                             "lldiv_t",
+                                             "imaxdiv_t",
+                                             "int_least8_t",
+                                             "int_least16_t",
+                                             "int_least32_t",
+                                             "int_least64_t",
+                                             "uint_least8_t",
+                                             "uint_least16_t",
+                                             "uint_least32_t",
+                                             "uint_least64_t",
+                                             "int_fast8_t",
+                                             "int_fast16_t",
+                                             "int_fast32_t",
+                                             "int_fast64_t",
+                                             "uint_fast8_t",
+                                             "uint_fast16_t",
+                                             "uint_fast32_t",
+                                             "uint_fast64_t",
+                                             "DIR",
+                                             "mode_t",
+                                             "off_t",
+                                             "off64_t",
+                                             "pid_t",
+                                             "uid_t",
+                                             "gid_t",
+                                             "id_t",
+                                             "dev_t",
+                                             "ino_t",
+                                             "nlink_t",
+                                             "blksize_t",
+                                             "blkcnt_t",
+                                             "fsblkcnt_t",
+                                             "fsfilcnt_t",
+                                             "useconds_t",
+                                             "suseconds_t",
+                                             "clockid_t",
+                                             "timer_t",
+                                             "key_t",
+                                             "sigjmp_buf",
+                                             "sigset_t",
+                                             "locale_t",
+                                             "nl_item",
+                                             "fd_set",
+                                             "socklen_t",
+                                             "sa_family_t",
+                                             "in_port_t",
+                                             "in_addr_t",
+                                             "pthread_t",
+                                             "pthread_mutex_t",
+                                             "pthread_cond_t",
+                                             "pthread_key_t",
+                                             "pthread_once_t",
+                                             "pthread_rwlock_t",
+                                             "sem_t",
+                                             "regex_t",
+                                             "regmatch_t",
+                                             "regoff_t",
+                                             "atomic_bool",
+                                             "atomic_char",
+                                             "atomic_schar",
+                                             "atomic_uchar",
+                                             "atomic_short",
+                                             "atomic_ushort",
+                                             "atomic_int",
+                                             "atomic_uint",
+                                             "atomic_long",
+                                             "atomic_ulong",
+                                             "atomic_llong",
+                                             "atomic_ullong",
+                                             "atomic_size_t",
+                                             "atomic_ptrdiff_t",
+                                             "atomic_intptr_t",
+                                             "atomic_uintptr_t",
+                                             "atomic_intmax_t",
+                                             "atomic_uintmax_t",
+                                             "atomic_int_least8_t",
+                                             "atomic_uint_least8_t",
+                                             "atomic_int_least16_t",
+                                             "atomic_uint_least16_t",
+                                             "atomic_int_least32_t",
+                                             "atomic_uint_least32_t",
+                                             "atomic_int_least64_t",
+                                             "atomic_uint_least64_t",
+                                             "atomic_flag"};
+  static const char *const k_quals[] = {
+      "const",        "__const",  "__const__",  "volatile",     "__volatile",
+      "__volatile__", "restrict", "__restrict", "__restrict__", "_Atomic"};
   static const char *const k_aggr[] = {"union", "enum"};
   size_t i = 0;
   int has_noun = 0;
@@ -855,10 +981,22 @@ static cdd_c_error_t te_eval_expr_rec(const cdd_cst_scope_env_t *env,
   static const char *const k_sizeof_ops[] = {"sizeof", "_Alignof",
                                              "__alignof__", "__alignof"};
   static const char *const k_voidp_fns[] = {
-      "malloc",           "calloc", "realloc", "alloca", "_alloca",
-      "__builtin_alloca", "memcpy", "memmove", "memset"};
-  static const char *const k_charp_fns[] = {"strdup",  "_strdup", "strchr",
-                                            "strrchr", "strstr",  "getenv"};
+      "malloc",           "calloc",  "realloc", "alloca",    "_alloca",
+      "__builtin_alloca", "memcpy",  "mempcpy", "memmove",   "memset",
+      "memchr",           "memrchr", "memmem",  "bsearch",   "mmap",
+      "dlopen",           "dlsym",   "fopen",   "fdopen",    "freopen",
+      "tmpfile",          "opendir", "readdir", "newlocale", "duplocale",
+      "uselocale"};
+  static const char *const k_charp_fns[] = {
+      "strchr",  "strrchr",       "strstr",   "strpbrk",   "strcasestr",
+      "strsep",  "strchrnul",     "strdup",   "_strdup",   "strndup",
+      "stpcpy",  "stpncpy",       "strcpy",   "strncpy",   "strcat",
+      "strncat", "strtok",        "strtok_r", "strerror",  "strsignal",
+      "getenv",  "secure_getenv", "getcwd",   "realpath",  "basename",
+      "dirname", "fgets",         "fgetln",   "setlocale", "dlerror",
+      "ttyname", "mkdtemp",       "mktemp"};
+  static const char *const k_wcharp_fns[] = {"wcschr", "wcsrchr", "wcsstr",
+                                             "wmemchr"};
   size_t i;
   int depth;
   cdd_c_error_t rc;
@@ -1184,7 +1322,7 @@ static cdd_c_error_t te_eval_expr_rec(const cdd_cst_scope_env_t *env,
       if (n >= 2 && tokens[1]->kind == CDD_TOKEN_LPAREN) {
         cdd_cst_symbol_t *fsym = NULL;
         int d = 0;
-        int m_vp = 0, m_cp = 0;
+        int m_vp = 0, m_cp = 0, m_wp = 0;
         for (pos = 1; pos < n; pos++) {
           if (tokens[pos]->kind == CDD_TOKEN_LPAREN)
             d++;
@@ -1206,6 +1344,11 @@ static cdd_c_error_t te_eval_expr_rec(const cdd_cst_scope_env_t *env,
                              &m_cp);
         if (rc != CDD_C_SUCCESS)
           return rc;
+        rc = te_tok_in_table(tokens[0], k_wcharp_fns,
+                             sizeof(k_wcharp_fns) / sizeof(k_wcharp_fns[0]),
+                             &m_wp);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
         rc = te_try_lookup_scope(scope, idbuf, CDD_CST_SYMBOL_FUNCTION, &fsym);
         if (rc != CDD_C_SUCCESS)
           return rc;
@@ -1219,6 +1362,10 @@ static cdd_c_error_t te_eval_expr_rec(const cdd_cst_scope_env_t *env,
             return rc;
         } else if (m_cp) {
           rc = te_copy_str(cur, sizeof(cur), "char *");
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+        } else if (m_wp) {
+          rc = te_copy_str(cur, sizeof(cur), "wchar_t *");
           if (rc != CDD_C_SUCCESS)
             return rc;
         } else {

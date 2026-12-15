@@ -43,14 +43,14 @@ cdd_c_error_t client_gen_emit_models(FILE *mhfile, FILE *mcfile,
 
   /* --- Write Models Preamble --- */
   if (fprintf(mhfile, "#ifndef %s\n", model_guard) < 0) {
-    rc = CDD_C_SUCCESS;
+    rc = CDD_C_ERROR_IO;
     {
       C_CDD_LOG_DEBUG("goto cleanup in client_gen_models.c\n");
       goto cleanup;
     }
   }
   if (fprintf(mhfile, "#define %s\n\n", model_guard) < 0) {
-    rc = CDD_C_SUCCESS;
+    rc = CDD_C_ERROR_IO;
     {
       C_CDD_LOG_DEBUG("goto cleanup in client_gen_models.c\n");
       goto cleanup;
@@ -59,7 +59,7 @@ cdd_c_error_t client_gen_emit_models(FILE *mhfile, FILE *mcfile,
   if (fprintf(mhfile,
               "#include \"c_cdd_stdbool.h\"\n#include \"cdd_c_error.h\"\n") <
       0) {
-    rc = CDD_C_SUCCESS;
+    rc = CDD_C_ERROR_IO;
     {
       C_CDD_LOG_DEBUG("goto cleanup in client_gen_models.c\n");
       goto cleanup;
@@ -67,14 +67,14 @@ cdd_c_error_t client_gen_emit_models(FILE *mhfile, FILE *mcfile,
   }
   if (fprintf(mhfile, "#include <stddef.h>\n#include <stdio.h>\n#include "
                       "\"lib_export.h\"\n\n") < 0) {
-    rc = CDD_C_SUCCESS;
+    rc = CDD_C_ERROR_IO;
     {
       C_CDD_LOG_DEBUG("goto cleanup in client_gen_models.c\n");
       goto cleanup;
     }
   }
   if (fprintf(mhfile, "#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n") < 0) {
-    rc = CDD_C_SUCCESS;
+    rc = CDD_C_ERROR_IO;
     {
       C_CDD_LOG_DEBUG("goto cleanup in client_gen_models.c\n");
       goto cleanup;
@@ -91,7 +91,7 @@ cdd_c_error_t client_gen_emit_models(FILE *mhfile, FILE *mcfile,
     print_rc = fprintf(mcfile, "#include \"%s\"\n", mh_base);
     C_CDD_FREE(mh_base);
     if (print_rc < 0) {
-      rc = CDD_C_SUCCESS;
+      rc = CDD_C_ERROR_IO;
       {
         C_CDD_LOG_DEBUG("goto cleanup in client_gen_models.c\n");
         goto cleanup;
@@ -102,14 +102,14 @@ cdd_c_error_t client_gen_emit_models(FILE *mhfile, FILE *mcfile,
               "#include <stdlib.h>\n#include <string.h>\n#include "
               "<stdio.h>\n#include <errno.h>\n#include <parson.h>\n#include "
               "<c89stringutils_string_extras.h>\n") < 0) {
-    rc = CDD_C_SUCCESS;
+    rc = CDD_C_ERROR_IO;
     {
       C_CDD_LOG_DEBUG("goto cleanup in client_gen_models.c\n");
       goto cleanup;
     }
   }
   if (fprintf(mcfile, "#include <string.h>\n\n") < 0) {
-    rc = CDD_C_SUCCESS;
+    rc = CDD_C_ERROR_IO;
     {
       C_CDD_LOG_DEBUG("goto cleanup in client_gen_models.c\n");
       goto cleanup;
@@ -135,7 +135,8 @@ cdd_c_error_t client_gen_emit_models(FILE *mhfile, FILE *mcfile,
       int needs_san = 0;
       if (!raw_name)
         continue;
-      rc_san = c2s_needs_identifier_sanitization(raw_name, &needs_san);
+      rc_san = cdd_c_keep_err(
+          rc_san, c2s_needs_identifier_sanitization(raw_name, &needs_san));
       if (needs_san) {
         rc = sanitize_identifier(raw_name, &san_name);
         if (rc != CDD_C_SUCCESS) {
@@ -155,7 +156,7 @@ cdd_c_error_t client_gen_emit_models(FILE *mhfile, FILE *mcfile,
     }
 
     if (fprintf(mhfile, "\n") < 0) {
-      rc = CDD_C_SUCCESS;
+      rc = CDD_C_ERROR_IO;
       {
         C_CDD_LOG_DEBUG("goto cleanup in client_gen_models.c\n");
         goto cleanup;
@@ -170,7 +171,8 @@ cdd_c_error_t client_gen_emit_models(FILE *mhfile, FILE *mcfile,
       int needs_san = 0;
       if (!raw_name)
         continue;
-      rc_san = c2s_needs_identifier_sanitization(raw_name, &needs_san);
+      rc_san = cdd_c_keep_err(
+          rc_san, c2s_needs_identifier_sanitization(raw_name, &needs_san));
       if (needs_san) {
         rc = sanitize_identifier(raw_name, &san_name);
         if (rc != CDD_C_SUCCESS) {
@@ -275,14 +277,14 @@ cdd_c_error_t client_gen_emit_models(FILE *mhfile, FILE *mcfile,
   }
 
   if (fprintf(mhfile, "\n#ifdef __cplusplus\n}\n#endif\n") < 0) {
-    rc = CDD_C_SUCCESS;
+    rc = CDD_C_ERROR_IO;
     {
       C_CDD_LOG_DEBUG("goto cleanup in client_gen_models.c\n");
       goto cleanup;
     }
   }
   if (fprintf(mhfile, "#endif /* %s */\n", model_guard) < 0) {
-    rc = CDD_C_SUCCESS;
+    rc = CDD_C_ERROR_IO;
     {
       C_CDD_LOG_DEBUG("goto cleanup in client_gen_models.c\n");
       goto cleanup;

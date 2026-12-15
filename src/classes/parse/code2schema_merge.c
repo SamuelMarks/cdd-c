@@ -617,7 +617,7 @@ cdd_c_error_t apply_allof_to_struct_fields(const JSON_Array *all_of,
       return cdd_c_keep_err(rc,
                             cdd_c_keep_err(rc_free, struct_fields_free(&tmp)));
     }
-    rc_free = (cdd_c_error_t)((int)rc_free | (int)struct_fields_free(&tmp));
+    rc_free = CDD_C_FIRST_ERR(rc_free, struct_fields_free(&tmp));
   }
 
   return rc_free;

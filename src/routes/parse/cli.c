@@ -628,7 +628,7 @@ cdd_c_error_t process_file(const char *path, struct OpenAPI_Spec *spec) {
       rc_tf = type_def_list_free(&types);
       return cdd_c_keep_err(rc, rc_tf);
     }
-    rc_free = (cdd_c_error_t)((int)rc_free | (int)type_def_list_free(&types));
+    rc_free = CDD_C_FIRST_ERR(rc_free, type_def_list_free(&types));
   }
 
   /* 2. Parse Code for Functions & Docs */
@@ -745,10 +745,10 @@ cdd_c_error_t process_file(const char *path, struct OpenAPI_Spec *spec) {
           }
         }
         memset(&op, 0, sizeof(op));
-        rc_free = (cdd_c_error_t)((int)rc_free | (int)parsed_sig_free(&psig));
+        rc_free = CDD_C_FIRST_ERR(rc_free, parsed_sig_free(&psig));
       }
 
-      rc_free = (cdd_c_error_t)((int)rc_free | (int)doc_metadata_free(&meta));
+      rc_free = CDD_C_FIRST_ERR(rc_free, doc_metadata_free(&meta));
     }
   }
 
@@ -779,7 +779,7 @@ cdd_c_error_t process_file(const char *path, struct OpenAPI_Spec *spec) {
         if (rc != CDD_C_SUCCESS) {
           goto cleanup;
         }
-        rc_free = (cdd_c_error_t)((int)rc_free | (int)doc_metadata_free(&meta));
+        rc_free = CDD_C_FIRST_ERR(rc_free, doc_metadata_free(&meta));
       }
     }
   }
@@ -1133,6 +1133,70 @@ C_CDD_EXPORT cdd_c_error_t generate_bindings_cli_main(int argc, char **argv) {
 }
 
 /**
+ * @brief Reserves and zero-initializes a new defined schema slot in `spec`.
+ *
+ * Resizes `defined_schema_names`, `defined_schemas`, and any active optional
+ * parallel arrays (`defined_schema_ids`, `defined_schema_anchors`,
+ * `defined_schema_dynamic_anchors`) to `spec->n_defined_schemas + 1` using
+ * temporary pointers so existing buffers are never lost on OOM. Does not
+ * increment `spec->n_defined_schemas` until the caller finishes populating
+ * the reserved slot.
+ *
+ * @param[in,out] spec OpenAPI specification to grow.
+ * @param[out] out_idx Output index of the newly reserved slot.
+ * @return CDD_C_SUCCESS on success, or CDD_C_ERROR_MEMORY on OOM.
+ */
+static cdd_c_error_t reserve_defined_schema_slot(struct OpenAPI_Spec *spec,
+                                                 size_t *out_idx) {
+  size_t new_idx = spec->n_defined_schemas;
+  size_t new_count = new_idx + 1;
+  char **new_names;
+  struct StructFields *new_schemas;
+
+  new_names = (char **)C_CDD_REALLOC(spec->defined_schema_names,
+                                     new_count * sizeof(char *));
+  if (!new_names)
+    return CDD_C_ERROR_MEMORY;
+  spec->defined_schema_names = new_names;
+
+  new_schemas = (struct StructFields *)C_CDD_REALLOC(
+      spec->defined_schemas, new_count * sizeof(struct StructFields));
+  if (!new_schemas)
+    return CDD_C_ERROR_MEMORY;
+  spec->defined_schemas = new_schemas;
+
+  if (spec->defined_schema_ids) {
+    char **new_ids = (char **)C_CDD_REALLOC(spec->defined_schema_ids,
+                                            new_count * sizeof(char *));
+    if (!new_ids)
+      return CDD_C_ERROR_MEMORY;
+    spec->defined_schema_ids = new_ids;
+    spec->defined_schema_ids[new_idx] = NULL;
+  }
+  if (spec->defined_schema_anchors) {
+    char **new_anchors = (char **)C_CDD_REALLOC(spec->defined_schema_anchors,
+                                                new_count * sizeof(char *));
+    if (!new_anchors)
+      return CDD_C_ERROR_MEMORY;
+    spec->defined_schema_anchors = new_anchors;
+    spec->defined_schema_anchors[new_idx] = NULL;
+  }
+  if (spec->defined_schema_dynamic_anchors) {
+    char **new_dyn = (char **)C_CDD_REALLOC(
+        spec->defined_schema_dynamic_anchors, new_count * sizeof(char *));
+    if (!new_dyn)
+      return CDD_C_ERROR_MEMORY;
+    spec->defined_schema_dynamic_anchors = new_dyn;
+    spec->defined_schema_dynamic_anchors[new_idx] = NULL;
+  }
+
+  spec->defined_schema_names[new_idx] = NULL;
+  memset(&spec->defined_schemas[new_idx], 0, sizeof(struct StructFields));
+  *out_idx = new_idx;
+  return CDD_C_SUCCESS;
+}
+
+/**
  * @brief Registers parsed C types into an OpenAPI specification schemas list.
  *
  * @param[in,out] spec OpenAPI specification to populate.
@@ -1142,6 +1206,8 @@ C_CDD_EXPORT cdd_c_error_t generate_bindings_cli_main(int argc, char **argv) {
 C_CDD_EXPORT cdd_c_error_t c2openapi_register_types(
     struct OpenAPI_Spec *spec, const struct TypeDefList *types) {
   size_t i, j;
+  size_t new_idx = 0;
+  cdd_c_error_t rc = CDD_C_SUCCESS;
 #ifdef CDD_BUILD_TESTS
   if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
     return CDD_C_ERROR_UNKNOWN;
@@ -1164,111 +1230,97 @@ C_CDD_EXPORT cdd_c_error_t c2openapi_register_types(
       continue;
 
     if (def->kind == KIND_STRUCT && def->name && def->details.struct_fields) {
-      size_t new_idx = spec->n_defined_schemas;
-      spec->n_defined_schemas++;
-      spec->defined_schema_names = C_CDD_REALLOC(
-          spec->defined_schema_names, spec->n_defined_schemas * sizeof(char *));
-      spec->defined_schemas =
-          C_CDD_REALLOC(spec->defined_schemas,
-                        spec->n_defined_schemas * sizeof(struct StructFields));
-      if (spec->defined_schema_ids) {
-        spec->defined_schema_ids = C_CDD_REALLOC(
-            spec->defined_schema_ids, spec->n_defined_schemas * sizeof(char *));
-        spec->defined_schema_ids[new_idx] = NULL;
-      }
-      if (spec->defined_schema_anchors) {
-        spec->defined_schema_anchors =
-            C_CDD_REALLOC(spec->defined_schema_anchors,
-                          spec->n_defined_schemas * sizeof(char *));
-        spec->defined_schema_anchors[new_idx] = NULL;
-      }
-      if (spec->defined_schema_dynamic_anchors) {
-        spec->defined_schema_dynamic_anchors =
-            C_CDD_REALLOC(spec->defined_schema_dynamic_anchors,
-                          spec->n_defined_schemas * sizeof(char *));
-        spec->defined_schema_dynamic_anchors[new_idx] = NULL;
-      }
+      rc = reserve_defined_schema_slot(spec, &new_idx);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
       spec->defined_schema_names[new_idx] = C_CDD_STRDUP(def->name);
+      if (!spec->defined_schema_names[new_idx]) {
+        rc = CDD_C_ERROR_MEMORY;
+        goto slot_cleanup;
+      }
 
-      {
-        cdd_c_error_t rc_sf =
-            struct_fields_init(&spec->defined_schemas[new_idx]);
-        if (rc_sf != CDD_C_SUCCESS)
-          return rc_sf;
-        for (j = 0; j < def->details.struct_fields->size; j++) {
-          struct StructField *f = &def->details.struct_fields->fields[j];
-          struct StructField *new_f;
-          size_t k;
-          rc_sf =
-              struct_fields_add(&spec->defined_schemas[new_idx], f->name,
-                                f->type, f->ref, f->default_val, f->bit_width);
-          if (rc_sf != CDD_C_SUCCESS)
-            return rc_sf;
+      rc = struct_fields_init(&spec->defined_schemas[new_idx]);
+      if (rc != CDD_C_SUCCESS)
+        goto slot_cleanup;
+      for (j = 0; j < def->details.struct_fields->size; j++) {
+        struct StructField *f = &def->details.struct_fields->fields[j];
+        struct StructField *new_f;
+        size_t k;
+        rc = struct_fields_add(&spec->defined_schemas[new_idx], f->name,
+                               f->type, f->ref, f->default_val, f->bit_width);
+        if (rc != CDD_C_SUCCESS)
+          goto slot_cleanup;
 
-          new_f = &spec->defined_schemas[new_idx]
-                       .fields[spec->defined_schemas[new_idx].size - 1];
-          if (f->n_type_union > 0) {
-            new_f->n_type_union = f->n_type_union;
-            new_f->type_union = C_CDD_CALLOC(f->n_type_union, sizeof(char *));
-            for (k = 0; k < f->n_type_union; k++)
-              new_f->type_union[k] = C_CDD_STRDUP(f->type_union[k]);
+        new_f = &spec->defined_schemas[new_idx]
+                     .fields[spec->defined_schemas[new_idx].size - 1];
+        if (f->n_type_union > 0) {
+          new_f->type_union =
+              (char **)C_CDD_CALLOC(f->n_type_union, sizeof(char *));
+          if (!new_f->type_union) {
+            rc = CDD_C_ERROR_MEMORY;
+            goto slot_cleanup;
           }
-          if (f->n_items_type_union > 0) {
-            new_f->n_items_type_union = f->n_items_type_union;
-            new_f->items_type_union =
-                C_CDD_CALLOC(f->n_items_type_union, sizeof(char *));
-            for (k = 0; k < f->n_items_type_union; k++)
-              new_f->items_type_union[k] = C_CDD_STRDUP(f->items_type_union[k]);
+          new_f->n_type_union = f->n_type_union;
+          for (k = 0; k < f->n_type_union; k++) {
+            new_f->type_union[k] = C_CDD_STRDUP(f->type_union[k]);
+            if (!new_f->type_union[k]) {
+              rc = CDD_C_ERROR_MEMORY;
+              goto slot_cleanup;
+            }
+          }
+        }
+        if (f->n_items_type_union > 0) {
+          new_f->items_type_union =
+              (char **)C_CDD_CALLOC(f->n_items_type_union, sizeof(char *));
+          if (!new_f->items_type_union) {
+            rc = CDD_C_ERROR_MEMORY;
+            goto slot_cleanup;
+          }
+          new_f->n_items_type_union = f->n_items_type_union;
+          for (k = 0; k < f->n_items_type_union; k++) {
+            new_f->items_type_union[k] = C_CDD_STRDUP(f->items_type_union[k]);
+            if (!new_f->items_type_union[k]) {
+              rc = CDD_C_ERROR_MEMORY;
+              goto slot_cleanup;
+            }
           }
         }
       }
+      spec->n_defined_schemas++;
     } else if (def->kind == KIND_ENUM && def->name &&
                def->details.enum_members) {
-      size_t new_idx = spec->n_defined_schemas;
-      spec->n_defined_schemas++;
-      spec->defined_schema_names = C_CDD_REALLOC(
-          spec->defined_schema_names, spec->n_defined_schemas * sizeof(char *));
-      spec->defined_schemas =
-          C_CDD_REALLOC(spec->defined_schemas,
-                        spec->n_defined_schemas * sizeof(struct StructFields));
-      if (spec->defined_schema_ids) {
-        spec->defined_schema_ids = C_CDD_REALLOC(
-            spec->defined_schema_ids, spec->n_defined_schemas * sizeof(char *));
-        spec->defined_schema_ids[new_idx] = NULL;
-      }
-      if (spec->defined_schema_anchors) {
-        spec->defined_schema_anchors =
-            C_CDD_REALLOC(spec->defined_schema_anchors,
-                          spec->n_defined_schemas * sizeof(char *));
-        spec->defined_schema_anchors[new_idx] = NULL;
-      }
-      if (spec->defined_schema_dynamic_anchors) {
-        spec->defined_schema_dynamic_anchors =
-            C_CDD_REALLOC(spec->defined_schema_dynamic_anchors,
-                          spec->n_defined_schemas * sizeof(char *));
-        spec->defined_schema_dynamic_anchors[new_idx] = NULL;
-      }
+      rc = reserve_defined_schema_slot(spec, &new_idx);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
       spec->defined_schema_names[new_idx] = C_CDD_STRDUP(def->name);
-
-      {
-        cdd_c_error_t rc_em =
-            struct_fields_init(&spec->defined_schemas[new_idx]);
-        if (rc_em != CDD_C_SUCCESS)
-          return rc_em;
-        spec->defined_schemas[new_idx].is_enum = 1;
-        rc_em = enum_members_init(&spec->defined_schemas[new_idx].enum_members);
-        if (rc_em != CDD_C_SUCCESS)
-          return rc_em;
-        for (j = 0; j < def->details.enum_members->size; j++) {
-          rc_em = enum_members_add(&spec->defined_schemas[new_idx].enum_members,
-                                   def->details.enum_members->members[j]);
-          if (rc_em != CDD_C_SUCCESS)
-            return rc_em;
-        }
+      if (!spec->defined_schema_names[new_idx]) {
+        rc = CDD_C_ERROR_MEMORY;
+        goto slot_cleanup;
       }
+
+      rc = struct_fields_init(&spec->defined_schemas[new_idx]);
+      if (rc != CDD_C_SUCCESS)
+        goto slot_cleanup;
+      spec->defined_schemas[new_idx].is_enum = 1;
+      rc = enum_members_init(&spec->defined_schemas[new_idx].enum_members);
+      if (rc != CDD_C_SUCCESS)
+        goto slot_cleanup;
+      for (j = 0; j < def->details.enum_members->size; j++) {
+        rc = enum_members_add(&spec->defined_schemas[new_idx].enum_members,
+                              def->details.enum_members->members[j]);
+        if (rc != CDD_C_SUCCESS)
+          goto slot_cleanup;
+      }
+      spec->n_defined_schemas++;
     }
   }
   return CDD_C_SUCCESS;
+
+slot_cleanup:
+  C_CDD_FREE(spec->defined_schema_names[new_idx]);
+  spec->defined_schema_names[new_idx] = NULL;
+  return cdd_c_keep_err(rc,
+                        struct_fields_free(&spec->defined_schemas[new_idx]));
 }
 
 /**

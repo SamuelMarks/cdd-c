@@ -731,6 +731,8 @@ TEST test_gnu_unroll_complete_coverage(void) {
       "void f_one_val_se(void) { for (; ({ int a = 1; ((a)); }); ) { break; } "
       "}\n",
       "void f_one_void_se(void) { ({ int a = 1; }); ({ int b = 1; } + 1); }\n",
+      "void f_a11(int c) { int r = c ? ({ int __attribute((unused)) x = 1; x; "
+      "}) : 0; if (r) {} }\n",
       "void *f_cg(int c) {\n"
       "  void *tbl[] = { &&l1, &&l2 };\n"
       "  void *p = (c > 0) ? &&l1 : &&l2;\n"

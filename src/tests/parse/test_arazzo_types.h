@@ -247,6 +247,13 @@ TEST test_arazzo_extension_list(void) {
   ASSERT_STR_EQ("x-test", list.items[0].key);
   ASSERT_STR_EQ("custom_value", list.items[0].val.string);
 
+  /* OOM inside copy_any_value when list.count > 0 */
+  g_cdd_strdup_fail = 2;
+  rc = arazzo_extension_list_append(&list, "x-second", &val);
+  g_cdd_strdup_fail = 0;
+  ASSERT_EQ(CDD_C_ERROR_MEMORY, rc);
+  ASSERT_EQ(1, list.count);
+
   g_cdd_last_alloc_err = arazzo_extension_list_free(&list);
   g_cdd_last_alloc_err = free_any_value(&val);
   ASSERT_EQ(0, list.count);

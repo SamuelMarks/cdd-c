@@ -1694,20 +1694,36 @@ Arazzo_Criterion_from_jsonObject(const JSON_Object *cobj,
   cdd_c_error_t rc;
   if (!cobj || !out_crit)
     return CDD_C_ERROR_INVALID_ARGUMENT;
+  memset(out_crit, 0, sizeof(*out_crit));
   rc = arazzo_json_opt_string(cobj, "condition", &cond);
   if (rc != CDD_C_SUCCESS)
-    return rc;
-  if (!cond)
-    return CDD_C_ERROR_INVALID_ARGUMENT;
+    goto cleanup;
+  if (!cond) {
+    rc = CDD_C_ERROR_INVALID_ARGUMENT;
+    goto cleanup;
+  }
   rc = arazzo_parse_reflected_strings(cobj, &Arazzo_Criterion_type_info,
                                       out_crit);
   if (rc != CDD_C_SUCCESS)
-    return rc;
+    goto cleanup;
   rc = parse_criterion_or_expr_type(cobj, "type", &out_crit->type,
                                     &out_crit->expression_type);
   if (rc != CDD_C_SUCCESS)
-    return rc;
-  return parse_arazzo_extensions(cobj, &out_crit->extensions);
+    goto cleanup;
+  rc = parse_arazzo_extensions(cobj, &out_crit->extensions);
+  if (rc != CDD_C_SUCCESS)
+    goto cleanup;
+  return CDD_C_SUCCESS;
+
+cleanup:
+  C_CDD_FREE(out_crit->context);
+  C_CDD_FREE(out_crit->condition);
+  C_CDD_FREE(out_crit->expression_type.version);
+  rc = CDD_C_FIRST_ERR(
+      rc, arazzo_extension_list_free(&out_crit->expression_type.extensions));
+  rc = CDD_C_FIRST_ERR(rc, arazzo_extension_list_free(&out_crit->extensions));
+  memset(out_crit, 0, sizeof(*out_crit));
+  return rc;
 }
 
 /**
@@ -2414,22 +2430,25 @@ cdd_c_error_t Arazzo_SourceDescription_from_jsonObject(
 
   if (!sd_obj || !out_sd)
     return CDD_C_ERROR_INVALID_ARGUMENT;
+  memset(out_sd, 0, sizeof(*out_sd));
   rc = arazzo_json_opt_string(sd_obj, "type", &tstr);
   if (rc != CDD_C_SUCCESS)
-    return rc;
+    goto cleanup;
   rc = arazzo_json_opt_string(sd_obj, "name", &name_str);
   if (rc != CDD_C_SUCCESS)
-    return rc;
+    goto cleanup;
   rc = arazzo_json_opt_string(sd_obj, "url", &url_str);
   if (rc != CDD_C_SUCCESS)
-    return rc;
-  if (!name_str || !url_str)
-    return CDD_C_ERROR_INVALID_ARGUMENT;
+    goto cleanup;
+  if (!name_str || !url_str) {
+    rc = CDD_C_ERROR_INVALID_ARGUMENT;
+    goto cleanup;
+  }
 
   if (tstr) {
     rc = arazzo_source_type_from_str(tstr, &out_sd->type);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
   } else {
     out_sd->type = ARAZZO_SOURCE_OPENAPI;
   }
@@ -2437,8 +2456,18 @@ cdd_c_error_t Arazzo_SourceDescription_from_jsonObject(
   rc = arazzo_parse_reflected_strings(
       sd_obj, &Arazzo_SourceDescription_type_info, out_sd);
   if (rc != CDD_C_SUCCESS)
-    return rc;
-  return parse_arazzo_extensions(sd_obj, &out_sd->extensions);
+    goto cleanup;
+  rc = parse_arazzo_extensions(sd_obj, &out_sd->extensions);
+  if (rc != CDD_C_SUCCESS)
+    goto cleanup;
+  return CDD_C_SUCCESS;
+
+cleanup:
+  C_CDD_FREE(out_sd->name);
+  C_CDD_FREE(out_sd->url);
+  rc = CDD_C_FIRST_ERR(rc, arazzo_extension_list_free(&out_sd->extensions));
+  memset(out_sd, 0, sizeof(*out_sd));
+  return rc;
 }
 
 cdd_c_error_t Arazzo_Info_from_jsonObject(const JSON_Object *info_obj,
@@ -2446,11 +2475,24 @@ cdd_c_error_t Arazzo_Info_from_jsonObject(const JSON_Object *info_obj,
   cdd_c_error_t rc;
   if (!info_obj || !out_info)
     return CDD_C_ERROR_INVALID_ARGUMENT;
+  memset(out_info, 0, sizeof(*out_info));
   rc = arazzo_parse_reflected_strings(info_obj, &Arazzo_Info_type_info,
                                       out_info);
   if (rc != CDD_C_SUCCESS)
-    return rc;
-  return parse_arazzo_extensions(info_obj, &out_info->extensions);
+    goto cleanup;
+  rc = parse_arazzo_extensions(info_obj, &out_info->extensions);
+  if (rc != CDD_C_SUCCESS)
+    goto cleanup;
+  return CDD_C_SUCCESS;
+
+cleanup:
+  C_CDD_FREE(out_info->title);
+  C_CDD_FREE(out_info->summary);
+  C_CDD_FREE(out_info->description);
+  C_CDD_FREE(out_info->version);
+  rc = CDD_C_FIRST_ERR(rc, arazzo_extension_list_free(&out_info->extensions));
+  memset(out_info, 0, sizeof(*out_info));
+  return rc;
 }
 
 /**

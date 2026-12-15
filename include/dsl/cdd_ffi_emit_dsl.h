@@ -6,16 +6,16 @@
 /** @brief Header guard for cdd_ffi_emit_dsl.h */
 #define CDD_FFI_EMIT_DSL_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
-
 /* clang-format off */
 #include "c_cdd_export.h"
 #include "c_cdd/no_discard.h"
 #include "cdd_c_error.h"
 #include "ffi/cdd_ffi_ir.h"
 /* clang-format on */
+
+#ifdef __cplusplus
+extern "C" {
+#endif /* __cplusplus */
 
 struct cdd_generate_bindings_config;
 

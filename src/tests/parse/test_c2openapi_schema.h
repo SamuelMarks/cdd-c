@@ -326,8 +326,64 @@ TEST test_register_ids_anchors(void) {
   types.items[1] = def_enum;
 
   ASSERT_EQ(CDD_C_SUCCESS, c2openapi_register_types(&spec, &types));
-  g_cdd_last_alloc_err = type_def_list_free(&types);
   g_cdd_last_alloc_err = openapi_spec_free(&spec);
+
+  /* OOM & strdup sweep across reserve_defined_schema_slot and
+   * c2openapi_register_types (struct unions + enum) */
+  {
+    char *u_arr[2];
+    int step;
+    cdd_c_error_t sweep_rc = CDD_C_ERROR_MEMORY;
+    u_arr[0] = cdd_test_mut_str("string");
+    u_arr[1] = cdd_test_mut_str("integer");
+    g_cdd_last_alloc_err = struct_fields_init(sf);
+    g_cdd_last_alloc_err =
+        struct_fields_add(sf, "u_prop", "union", NULL, NULL, NULL);
+    sf->fields[0].type_union = u_arr;
+    sf->fields[0].n_type_union = 2;
+    sf->fields[0].items_type_union = u_arr;
+    sf->fields[0].n_items_type_union = 2;
+    g_cdd_last_alloc_err = enum_members_init(em);
+    g_cdd_last_alloc_err = enum_members_add(em, "VAL_A");
+
+    for (step = 1; step <= 40; ++step) {
+      struct OpenAPI_Spec s_oom;
+      memset(&s_oom, 0, sizeof(s_oom));
+      s_oom.defined_schema_ids = (char **)C_CDD_CALLOC(1, sizeof(char *));
+      s_oom.defined_schema_anchors = (char **)C_CDD_CALLOC(1, sizeof(char *));
+      s_oom.defined_schema_dynamic_anchors =
+          (char **)C_CDD_CALLOC(1, sizeof(char *));
+      g_cdd_alloc_fail = step;
+      sweep_rc = c2openapi_register_types(&s_oom, &types);
+      g_cdd_alloc_fail = 0;
+      g_cdd_last_alloc_err = openapi_spec_free(&s_oom);
+      if (sweep_rc == CDD_C_SUCCESS) {
+        break;
+      }
+    }
+    ASSERT_EQ(CDD_C_SUCCESS, sweep_rc);
+
+    sweep_rc = CDD_C_ERROR_MEMORY;
+    for (step = 1; step <= 30; ++step) {
+      struct OpenAPI_Spec s_oom;
+      memset(&s_oom, 0, sizeof(s_oom));
+      g_cdd_strdup_fail = step;
+      sweep_rc = c2openapi_register_types(&s_oom, &types);
+      g_cdd_strdup_fail = 0;
+      g_cdd_last_alloc_err = openapi_spec_free(&s_oom);
+      if (sweep_rc == CDD_C_SUCCESS) {
+        break;
+      }
+    }
+    ASSERT_EQ(CDD_C_SUCCESS, sweep_rc);
+
+    sf->fields[0].type_union = NULL;
+    sf->fields[0].n_type_union = 0;
+    sf->fields[0].items_type_union = NULL;
+    sf->fields[0].n_items_type_union = 0;
+  }
+
+  g_cdd_last_alloc_err = type_def_list_free(&types);
   PASS();
 }
 

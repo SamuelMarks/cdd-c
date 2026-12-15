@@ -18,27 +18,107 @@ static cdd_c_error_t gnu_node_only_free(cdd_cst_node_t *n) {
 }
 
 /**
+ * @brief Name and C type pair for dynamically collected scope variables.
+ */
+struct gnu_var_entry_t {
+  char name[96];  /**< Variable identifier */
+  char type[128]; /**< Canonical C type string */
+};
+
+/**
+ * @brief Dynamically grown inner and outer variable tables for nested-function
+ * frame lifting.
+ */
+struct gnu_nested_vars_t {
+  char (*inner_vars)[96];        /**< Heap array of inner variable names */
+  size_t num_inner;              /**< Active inner variable count */
+  size_t cap_inner;              /**< Allocated capacity of `inner_vars` */
+  struct gnu_var_entry_t *outer; /**< Heap array of outer variables */
+  size_t num_outer;              /**< Active outer variable count */
+  size_t cap_outer;              /**< Allocated capacity of `outer` */
+};
+
+/**
+ * @brief Appends a `(name, type)` pair to a dynamically grown `gnu_var_entry_t`
+ * vector.
+ *
+ * @param[in,out] io_items Address of heap array pointer.
+ * @param[in,out] io_num Address of active count.
+ * @param[in,out] io_cap Address of allocated capacity.
+ * @param[in] name Variable identifier.
+ * @param[in] type Variable C type string.
+ * @return CDD_C_SUCCESS or CDD_C_ERROR_MEMORY.
+ */
+static NO_DISCARD cdd_c_error_t
+gnu_push_var_entry(struct gnu_var_entry_t **io_items, size_t *io_num,
+                   size_t *io_cap, const char *name, const char *type) {
+  if (*io_num >= *io_cap) {
+    size_t new_cap = (*io_cap == 0) ? 8u : (*io_cap * 2u);
+    void *raw = NULL;
+    cdd_c_error_t rc =
+        gnu_malloc(new_cap * sizeof(struct gnu_var_entry_t), &raw);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    if (*io_num > 0) {
+      memcpy(raw, *io_items, (*io_num) * sizeof(struct gnu_var_entry_t));
+    }
+    C_CDD_FREE(*io_items);
+    *io_items = (struct gnu_var_entry_t *)raw;
+    *io_cap = new_cap;
+  }
+  CDD_SNPRINTF((*io_items)[*io_num].name, sizeof((*io_items)[0].name), "%.95s",
+               name);
+  CDD_SNPRINTF((*io_items)[*io_num].type, sizeof((*io_items)[0].type), "%.127s",
+               type ? type : "int");
+  (*io_num)++;
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Appends a variable name to `nv->inner_vars`, growing the heap buffer
+ * as needed.
+ *
+ * @param[in,out] nv Nested-variable accumulator.
+ * @param[in] name Inner variable identifier.
+ * @return CDD_C_SUCCESS or CDD_C_ERROR_MEMORY.
+ */
+static NO_DISCARD cdd_c_error_t gnu_push_inner_var(struct gnu_nested_vars_t *nv,
+                                                   const char *name) {
+  if (nv->num_inner >= nv->cap_inner) {
+    size_t new_cap = (nv->cap_inner == 0) ? 8u : (nv->cap_inner * 2u);
+    void *raw = NULL;
+    cdd_c_error_t rc = gnu_malloc(new_cap * sizeof(*nv->inner_vars), &raw);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    if (nv->num_inner > 0) {
+      memcpy(raw, nv->inner_vars, nv->num_inner * sizeof(*nv->inner_vars));
+    }
+    C_CDD_FREE(nv->inner_vars);
+    nv->inner_vars = (char(*)[96])raw;
+    nv->cap_inner = new_cap;
+  }
+  CDD_SNPRINTF(nv->inner_vars[nv->num_inner], 96, "%.95s", name);
+  nv->num_inner++;
+  return CDD_C_SUCCESS;
+}
+
+/**
  * @brief Recursively collects `CDD_CST_SYMBOL_VARIABLE` names and types from
- * scope subtree `sc` into inner (`inside func`) and outer (`inside parent_func`
- * but outside `func`) arrays.
+ * scope subtree `sc` into dynamically grown inner (`inside func`) and outer
+ * (`inside parent_func` but outside `func`) vectors.
  *
  * @param[in] sc Current scope node.
  * @param[in] parent_func Enclosing outer function CST node.
  * @param[in] func Nested function CST node.
  * @param[in] in_p Non-zero when inside `parent_func`'s scope subtree.
  * @param[in] in_f Non-zero when inside `func`'s scope subtree.
- * @param[in,out] inner_vars Buffer of inner variable names.
- * @param[in,out] io_num_inner Count of inner variables.
- * @param[in,out] outer_names Buffer of outer variable names.
- * @param[in,out] outer_types Buffer of outer variable C types.
- * @param[in,out] io_num_outer Count of outer variables.
- * @return CDD_C_SUCCESS.
+ * @param[in,out] nv Dynamic nested-variable accumulator.
+ * @return CDD_C_SUCCESS or error code.
  */
-static cdd_c_error_t gnu_collect_nested_scope_vars(
+static NO_DISCARD cdd_c_error_t gnu_collect_nested_scope_vars(
     const cdd_cst_scope_t *sc, const cdd_cst_node_t *parent_func,
-    const cdd_cst_node_t *func, int in_p, int in_f, char inner_vars[64][96],
-    size_t *io_num_inner, char outer_names[64][96], char outer_types[64][128],
-    size_t *io_num_outer) {
+    const cdd_cst_node_t *func, int in_p, int in_f,
+    struct gnu_nested_vars_t *nv) {
   const cdd_cst_symbol_t *sym;
   size_t i;
   cdd_c_error_t rc;
@@ -53,23 +133,47 @@ static cdd_c_error_t gnu_collect_nested_scope_vars(
   for (sym = sc->symbols; sym; sym = sym->next) {
     if (sym->kind == CDD_CST_SYMBOL_VARIABLE && strlen(sym->name) < 96) {
       if (in_f) {
-        if (*io_num_inner < 64) {
-          CDD_SNPRINTF(inner_vars[(*io_num_inner)++], 96, "%s", sym->name);
-        }
-      } else if (in_p && *io_num_outer < 64) {
-        size_t idx = (*io_num_outer)++;
-        CDD_SNPRINTF(outer_names[idx], 96, "%s", sym->name);
-        CDD_SNPRINTF(outer_types[idx], 128, "%s",
-                     sym->type_str ? sym->type_str : "int");
+        rc = gnu_push_inner_var(nv, sym->name);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+      } else if (in_p) {
+        rc = gnu_push_var_entry(&nv->outer, &nv->num_outer, &nv->cap_outer,
+                                sym->name, sym->type_str);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
       }
     }
   }
   for (i = 0; i < sc->num_children; i++) {
     rc = gnu_collect_nested_scope_vars(sc->children[i], parent_func, func, in_p,
-                                       in_f, inner_vars, io_num_inner,
-                                       outer_names, outer_types, io_num_outer);
+                                       in_f, nv);
     if (rc != CDD_C_SUCCESS)
       return rc;
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Checks whether `p` is a C++ `extern "C" { ... }` or
+ * `extern "C++" { ... }` linkage specification node rather than a C function
+ * definition.
+ *
+ * @param[in] p Candidate `CDD_CST_FUNCTION_DEFINITION` node.
+ * @param[out] out_is_linkage Receives 1 if `p` is an `extern "C"`/`"C++"`
+ * linkage node, 0 otherwise.
+ * @return CDD_C_SUCCESS or error code on fault injection.
+ */
+static NO_DISCARD cdd_c_error_t
+gnu_is_extern_linkage_node(const cdd_cst_node_t *p, int *out_is_linkage) {
+#ifdef CDD_BUILD_TESTS
+  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+    return CDD_C_ERROR_UNKNOWN;
+#endif
+  *out_is_linkage = 0;
+  if (p->kind == CDD_CST_FUNCTION_DEFINITION && p->num_children >= 3 &&
+      p->children[1].kind == CDD_CST_CHILD_TOKEN &&
+      p->children[1].val.token->kind == CDD_TOKEN_STRING) {
+    *out_is_linkage = 1;
   }
   return CDD_C_SUCCESS;
 }
@@ -335,11 +439,15 @@ gnu_lift_nested_function(cdd_cst_tree_t *tree,
   size_t nest_idx = 0;
   size_t k;
   char fn_name[128];
-  struct {
-    char name[96];
-    char type[128];
-  } caps[32];
+  struct gnu_var_entry_t *caps = NULL;
   size_t num_caps = 0;
+  size_t cap_caps = 0;
+  struct gnu_nested_vars_t nv;
+  char *frame_def = NULL;
+  char *call_pre = NULL;
+  cdd_cst_node_t *fnode = NULL;
+  cdd_cst_builder_t bld;
+  int has_bld = 0;
   size_t f_min = 0, f_max = 0;
   int f_has_span = 0;
   size_t p_min = 0, p_max = 0;
@@ -347,6 +455,7 @@ gnu_lift_nested_function(cdd_cst_tree_t *tree,
   cdd_c_error_t rc;
   cdd_c_error_t rc_free = CDD_C_SUCCESS;
 
+  memset(&nv, 0, sizeof(nv));
   if (name_tok->length >= sizeof(fn_name)) {
     return CDD_C_SUCCESS;
   }
@@ -368,20 +477,15 @@ gnu_lift_nested_function(cdd_cst_tree_t *tree,
 
   rc = gnu_node_token_span(tree, func, &f_min, &f_max, &f_has_span);
   if (rc != CDD_C_SUCCESS)
-    return rc;
+    goto cleanup;
   if (parent_func) {
     rc = gnu_node_token_span(tree, parent_func, &p_min, &p_max, &p_has_span);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
   }
 
   /* Identify outer local variables of `parent_func` captured inside `func` */
   if (parent_func && gctx && gctx->sem_env) {
-    char inner_vars[64][96];
-    char outer_names[64][96];
-    char outer_types[64][128];
-    size_t num_inner = 0;
-    size_t num_outer = 0;
     size_t body_lb = f_min;
 
     while (tree->base_tokens->tokens[body_lb].kind != CDD_TOKEN_LBRACE) {
@@ -389,12 +493,11 @@ gnu_lift_nested_function(cdd_cst_tree_t *tree,
     }
 
     rc = gnu_collect_nested_scope_vars(gctx->sem_env->global_scope, parent_func,
-                                       func, 0, 0, inner_vars, &num_inner,
-                                       outer_names, outer_types, &num_outer);
+                                       func, 0, 0, &nv);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
 
-    if (num_outer > 0) {
+    if (nv.num_outer > 0) {
       size_t ti;
       for (ti = body_lb + 1; ti < f_max; ti++) {
         cdd_token_t *bt = &tree->base_tokens->tokens[ti];
@@ -408,9 +511,9 @@ gnu_lift_nested_function(cdd_cst_tree_t *tree,
             tree->base_tokens->tokens[ti - 1].kind == CDD_TOKEN_ARROW) {
           continue;
         }
-        for (iv = 0; iv < num_inner; iv++) {
-          if (strlen(inner_vars[iv]) == bt->length &&
-              memcmp(inner_vars[iv], bt->start, bt->length) == 0) {
+        for (iv = 0; iv < nv.num_inner; iv++) {
+          if (strlen(nv.inner_vars[iv]) == bt->length &&
+              memcmp(nv.inner_vars[iv], bt->start, bt->length) == 0) {
             shadowed = 1;
             break;
           }
@@ -418,35 +521,34 @@ gnu_lift_nested_function(cdd_cst_tree_t *tree,
         if (shadowed)
           continue;
 
-        for (ov = 0; ov < num_outer; ov++) {
-          if (strlen(outer_names[ov]) == bt->length &&
-              memcmp(outer_names[ov], bt->start, bt->length) == 0) {
+        for (ov = 0; ov < nv.num_outer; ov++) {
+          if (strlen(nv.outer[ov].name) == bt->length &&
+              memcmp(nv.outer[ov].name, bt->start, bt->length) == 0) {
             size_t ci;
             int seen = 0;
             char deref_buf[160];
             const char *pooled_deref = NULL;
             for (ci = 0; ci < num_caps; ci++) {
-              if (strcmp(caps[ci].name, outer_names[ov]) == 0) {
+              if (strcmp(caps[ci].name, nv.outer[ov].name) == 0) {
                 seen = 1;
                 break;
               }
             }
-            if (!seen && num_caps < 32) {
-              CDD_SNPRINTF(caps[num_caps].name, sizeof(caps[0].name), "%.95s",
-                           outer_names[ov]);
-              CDD_SNPRINTF(caps[num_caps].type, sizeof(caps[0].type), "%.127s",
-                           outer_types[ov]);
-              num_caps++;
+            if (!seen) {
+              rc = gnu_push_var_entry(&caps, &num_caps, &cap_caps,
+                                      nv.outer[ov].name, nv.outer[ov].type);
+              if (rc != CDD_C_SUCCESS)
+                goto cleanup;
             }
             CDD_SNPRINTF(deref_buf, sizeof(deref_buf), "(*__cdd_frame->%.95s)",
-                         outer_names[ov]);
+                         nv.outer[ov].name);
             rc = cdd_pool_string_safe(tree, deref_buf, &pooled_deref);
             if (rc != CDD_C_SUCCESS)
-              return rc;
+              goto cleanup;
             rc = replace_token_with_text(tree, bt, CDD_TOKEN_IDENTIFIER,
                                          pooled_deref, strlen(pooled_deref));
             if (rc != CDD_C_SUCCESS)
-              return rc;
+              goto cleanup;
             break;
           }
         }
@@ -465,10 +567,10 @@ gnu_lift_nested_function(cdd_cst_tree_t *tree,
                    (const char *)ft0->start);
       rc = cdd_pool_string_safe(tree, sbuf, &ps);
       if (rc != CDD_C_SUCCESS)
-        return rc;
+        goto cleanup;
       rc = replace_token_with_text(tree, ft0, ft0->kind, ps, strlen(ps));
       if (rc != CDD_C_SUCCESS)
-        return rc;
+        goto cleanup;
     }
     {
       char ebuf[64];
@@ -477,65 +579,68 @@ gnu_lift_nested_function(cdd_cst_tree_t *tree,
                    (const char *)ft_end->start);
       rc = cdd_pool_string_safe(tree, ebuf, &pe);
       if (rc != CDD_C_SUCCESS)
-        return rc;
+        goto cleanup;
       rc = replace_token_with_text(tree, ft_end, ft_end->kind, pe, strlen(pe));
       if (rc != CDD_C_SUCCESS)
-        return rc;
+        goto cleanup;
     }
   }
 
   /* If capturing outer variables, emit frame struct + rewrite signature/calls
    */
   if (num_caps > 0) {
-    char frame_def[2048];
+    size_t frame_cap = num_caps * 256u + 256u;
+    size_t call_cap = num_caps * 256u + 256u;
+    void *raw_fdef = NULL;
+    void *raw_cpre = NULL;
     size_t fpos = 0;
     size_t ci;
     const char *pooled_fdef = NULL;
-    cdd_cst_node_t *fnode = NULL;
-    cdd_cst_builder_t bld;
     cdd_token_t *lp_tok = func->children[lparen_child_idx].val.token;
     size_t lp_i = (size_t)(lp_tok - tree->base_tokens->tokens);
     size_t rp_i = lp_i + 1;
     int pd = 1;
 
-    fpos += (size_t)CDD_SNPRINTF(frame_def, sizeof(frame_def),
+    rc = gnu_malloc(frame_cap, &raw_fdef);
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup;
+    frame_def = (char *)raw_fdef;
+    rc = gnu_malloc(call_cap, &raw_cpre);
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup;
+    call_pre = (char *)raw_cpre;
+
+    fpos += (size_t)CDD_SNPRINTF(frame_def, frame_cap,
                                  "struct __cdd_frame_%s { ", fn_name);
     for (ci = 0; ci < num_caps; ci++) {
-      fpos += (size_t)CDD_SNPRINTF(frame_def + fpos, sizeof(frame_def) - fpos,
+      fpos += (size_t)CDD_SNPRINTF(frame_def + fpos, frame_cap - fpos,
                                    "%s *%s; ", caps[ci].type, caps[ci].name);
     }
-    fpos += (size_t)CDD_SNPRINTF(frame_def + fpos, sizeof(frame_def) - fpos,
-                                 "};\n");
+    fpos += (size_t)CDD_SNPRINTF(frame_def + fpos, frame_cap - fpos, "};\n");
 
     rc = cdd_pool_string_safe(tree, frame_def, &pooled_fdef);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
     rc = gnu_alloc_node(CDD_CST_UNKNOWN, &fnode);
     if (rc != CDD_C_SUCCESS)
-      return rc;
+      goto cleanup;
     rc = cdd_cst_builder_init(&bld, tree, fnode);
-    if (rc != CDD_C_SUCCESS) {
-      return cdd_c_keep_err(rc, gnu_node_only_free(fnode));
-    }
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup;
+    has_bld = 1;
     rc = cdd_cst_bld_snippet(&bld, pooled_fdef);
-    if (rc != CDD_C_SUCCESS) {
-      rc_free = cdd_cst_builder_free(&bld);
-      return cdd_c_keep_err(
-          CDD_C_ERROR_MEMORY,
-          cdd_c_keep_err(rc,
-                         cdd_c_keep_err(rc_free, gnu_node_only_free(fnode))));
-    }
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup;
     rc = cdd_cst_splice_children(tree, &tree->root, top_idx, 0, fnode->children,
                                  fnode->num_children);
-    if (rc != CDD_C_SUCCESS) {
-      rc_free = cdd_cst_builder_free(&bld);
-      return cdd_c_keep_err(rc,
-                            cdd_c_keep_err(rc_free, gnu_node_only_free(fnode)));
-    }
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup;
     gctx->sem_env->global_scope->ast_node = tree->root;
     top_idx += fnode->num_children;
-    rc_free = cdd_cst_builder_free(&bld);
-    rc_free = gnu_node_only_free(fnode);
+    rc_free = CDD_C_FIRST_ERR(rc_free, cdd_cst_builder_free(&bld));
+    has_bld = 0;
+    rc_free = CDD_C_FIRST_ERR(rc_free, gnu_node_only_free(fnode));
+    fnode = NULL;
 
     /* Update nested function parameter list to accept `__cdd_frame` */
     for (;; rp_i++) {
@@ -561,18 +666,18 @@ gnu_lift_nested_function(cdd_cst_tree_t *tree,
         rc = replace_token_with_text(tree, &tree->base_tokens->tokens[lp_i + 1],
                                      CDD_TOKEN_IDENTIFIER, "", 0);
         if (rc != CDD_C_SUCCESS)
-          return rc;
+          goto cleanup;
       }
       CDD_SNPRINTF(p_hdr, sizeof(p_hdr),
                    "(struct __cdd_frame_%s *__cdd_frame%s", fn_name,
                    is_void_params ? "" : ", ");
       rc = cdd_pool_string_safe(tree, p_hdr, &pooled_phdr);
       if (rc != CDD_C_SUCCESS)
-        return rc;
+        goto cleanup;
       rc = replace_token_with_text(tree, lp_tok, CDD_TOKEN_LPAREN, pooled_phdr,
                                    strlen(pooled_phdr));
       if (rc != CDD_C_SUCCESS)
-        return rc;
+        goto cleanup;
     }
 
     /* Declare `struct __cdd_frame_<fn> __cdd_f_<fn>;` at start of parent_func
@@ -592,12 +697,12 @@ gnu_lift_nested_function(cdd_cst_tree_t *tree,
                    fn_name);
       rc = cdd_pool_string_safe(tree, decl_b, &pooled_db);
       if (rc != CDD_C_SUCCESS)
-        return rc;
+        goto cleanup;
       rc = replace_token_with_text(tree, &tree->base_tokens->tokens[plb],
                                    CDD_TOKEN_LBRACE, pooled_db,
                                    strlen(pooled_db));
       if (rc != CDD_C_SUCCESS)
-        return rc;
+        goto cleanup;
     }
 
     /* Rewrite direct calls `<fn>(args)` inside `parent_func` */
@@ -624,42 +729,40 @@ gnu_lift_nested_function(cdd_cst_tree_t *tree,
             crp++;
           }
           if (crp <= p_max) {
-            char call_pre[1024];
             char arg_pre[160];
             size_t cp_pos = 0;
             int no_args = (crp == clp + 1);
             const char *p_cpre = NULL;
             const char *p_apre = NULL;
-            cp_pos += (size_t)CDD_SNPRINTF(call_pre, sizeof(call_pre), "(");
+            cp_pos += (size_t)CDD_SNPRINTF(call_pre, call_cap, "(");
             for (ci = 0; ci < num_caps; ci++) {
-              cp_pos += (size_t)CDD_SNPRINTF(call_pre + cp_pos,
-                                             sizeof(call_pre) - cp_pos,
-                                             "__cdd_f_%s.%s = &%s, ", fn_name,
-                                             caps[ci].name, caps[ci].name);
+              cp_pos += (size_t)CDD_SNPRINTF(
+                  call_pre + cp_pos, call_cap - cp_pos, "__cdd_f_%s.%s = &%s, ",
+                  fn_name, caps[ci].name, caps[ci].name);
             }
-            cp_pos += (size_t)CDD_SNPRINTF(
-                call_pre + cp_pos, sizeof(call_pre) - cp_pos, "%s", fn_name);
+            cp_pos += (size_t)CDD_SNPRINTF(call_pre + cp_pos, call_cap - cp_pos,
+                                           "%s", fn_name);
             CDD_SNPRINTF(arg_pre, sizeof(arg_pre), "(&__cdd_f_%s%s", fn_name,
                          no_args ? "" : ", ");
             rc = cdd_pool_string_safe(tree, call_pre, &p_cpre);
             if (rc != CDD_C_SUCCESS)
-              return rc;
+              goto cleanup;
             rc = cdd_pool_string_safe(tree, arg_pre, &p_apre);
             if (rc != CDD_C_SUCCESS)
-              return rc;
+              goto cleanup;
             rc = replace_token_with_text(tree, ct, CDD_TOKEN_IDENTIFIER, p_cpre,
                                          strlen(p_cpre));
             if (rc != CDD_C_SUCCESS)
-              return rc;
+              goto cleanup;
             rc = replace_token_with_text(tree, &tree->base_tokens->tokens[clp],
                                          CDD_TOKEN_LPAREN, p_apre,
                                          strlen(p_apre));
             if (rc != CDD_C_SUCCESS)
-              return rc;
+              goto cleanup;
             rc = replace_token_with_text(tree, &tree->base_tokens->tokens[crp],
                                          CDD_TOKEN_RPAREN, "))", 2);
             if (rc != CDD_C_SUCCESS)
-              return rc;
+              goto cleanup;
             ti = crp;
           }
         }
@@ -677,7 +780,7 @@ gnu_lift_nested_function(cdd_cst_tree_t *tree,
         cdd_cst_splice_children(tree, &tree->root, top_idx, 0, &moved_child, 1);
     if (rc != CDD_C_SUCCESS) {
       func->parent = parent_blk;
-      return rc;
+      goto cleanup;
     }
     if (gctx && gctx->sem_env) {
       gctx->sem_env->global_scope->ast_node = tree->root;
@@ -688,7 +791,38 @@ gnu_lift_nested_function(cdd_cst_tree_t *tree,
     parent_blk->children[k] = parent_blk->children[k + 1];
   }
   parent_blk->num_children--;
-  return rc_free;
+  rc = rc_free;
+
+cleanup:
+  C_CDD_FREE(frame_def);
+  C_CDD_FREE(call_pre);
+  C_CDD_FREE(caps);
+  C_CDD_FREE(nv.inner_vars);
+  C_CDD_FREE(nv.outer);
+  return cdd_c_keep_err(
+      rc, cdd_c_keep_err(
+              rc_free, cdd_c_keep_err(
+                           has_bld ? cdd_cst_builder_free(&bld) : CDD_C_SUCCESS,
+                           fnode ? cdd_cst_node_free(fnode) : CDD_C_SUCCESS)));
+}
+
+/**
+ * @brief Verifies that a nested function described by `t_ctx` is not referenced
+ * as a trampoline (address-taken without a call `(`) within `scope_root`.
+ *
+ * @param[in] scope_root Enclosing function or TU root CST node.
+ * @param[in,out] t_ctx Trampoline visitor context.
+ * @return CDD_C_SUCCESS if direct-call only, or CDD_C_ERROR_SYSTEM if a
+ * trampoline reference is detected.
+ */
+static cdd_c_error_t gnu_check_no_trampoline(cdd_cst_node_t *scope_root,
+                                             struct tramp_ctx *t_ctx) {
+  cdd_c_error_t tr_rc =
+      cdd_cst_traverse_preorder(scope_root, cdd_tramp_visitor, t_ctx);
+  if (tr_rc != CDD_C_SUCCESS) {
+    return cdd_c_keep_err(CDD_C_ERROR_SYSTEM, tr_rc);
+  }
+  return CDD_C_SUCCESS;
 }
 
 /**
@@ -739,8 +873,7 @@ cdd_c_error_t gnu_standardize_fn_ctx(cdd_cst_tree_t *tree,
             ctx.func_len = name_tok->length;
             rc = cdd_cst_traverse_preorder(func, cdd_magic_visitor, &ctx);
             if (rc != CDD_C_SUCCESS) {
-              C_CDD_FREE(res.nodes);
-              return rc;
+              goto cleanup;
             }
           }
           break;
@@ -754,20 +887,26 @@ cdd_c_error_t gnu_standardize_fn_ctx(cdd_cst_tree_t *tree,
       cdd_cst_cfg_t *cfg = NULL;
       rc = cdd_cst_cfg_build(func, &cfg);
       if (rc != CDD_C_SUCCESS) {
-        C_CDD_FREE(res.nodes);
-        return rc;
+        goto cleanup;
       }
-      rc_free = cdd_cst_cfg_free(cfg);
+      rc_free = CDD_C_FIRST_ERR(rc_free, cdd_cst_cfg_free(cfg));
     }
 
     /* Detect nested functions and trampolines, then lift direct-call nested
-       functions to file scope */
+       functions to file scope (excluding `extern "C" { ... }` linkage blocks)
+     */
     if (name_tok && func->parent->kind == CDD_CST_BLOCK) {
+      int is_ext_linkage = 0;
       int is_real_nested = 0;
-      rc = gnu_is_real_nested_fn(func, name_tok, lparen_j, &is_real_nested);
+      rc = gnu_is_extern_linkage_node(func->parent->parent, &is_ext_linkage);
       if (rc != CDD_C_SUCCESS) {
-        C_CDD_FREE(res.nodes);
-        return rc;
+        goto cleanup;
+      }
+      if (!is_ext_linkage) {
+        rc = gnu_is_real_nested_fn(func, name_tok, lparen_j, &is_real_nested);
+        if (rc != CDD_C_SUCCESS) {
+          goto cleanup;
+        }
       }
       if (is_real_nested) {
         struct tramp_ctx t_ctx;
@@ -777,27 +916,36 @@ cdd_c_error_t gnu_standardize_fn_ctx(cdd_cst_tree_t *tree,
         t_ctx.is_tramp = 0;
         t_ctx.func_node = func;
 
-        while (parent_func &&
-               parent_func->kind != CDD_CST_FUNCTION_DEFINITION) {
+        while (parent_func) {
+          if (parent_func->kind == CDD_CST_FUNCTION_DEFINITION) {
+            int p_is_ext = 0;
+            rc = gnu_is_extern_linkage_node(parent_func, &p_is_ext);
+            if (rc != CDD_C_SUCCESS) {
+              goto cleanup;
+            }
+            if (!p_is_ext)
+              break;
+          }
           parent_func = parent_func->parent;
         }
-        rc = cdd_cst_traverse_preorder(parent_func ? parent_func : tree->root,
-                                       cdd_tramp_visitor, &t_ctx);
-        if (t_ctx.is_tramp) {
-          C_CDD_FREE(res.nodes);
-          return cdd_c_keep_err(CDD_C_ERROR_SYSTEM, rc);
+        rc = gnu_check_no_trampoline(parent_func ? parent_func : tree->root,
+                                     &t_ctx);
+        if (rc != CDD_C_SUCCESS) {
+          goto cleanup;
         }
         rc = gnu_lift_nested_function(tree, gctx, func, parent_func, name_tok,
                                       lparen_j);
         if (rc != CDD_C_SUCCESS) {
-          C_CDD_FREE(res.nodes);
-          return rc;
+          goto cleanup;
         }
       }
     }
   }
+  rc = CDD_C_SUCCESS;
+
+cleanup:
   C_CDD_FREE(res.nodes);
-  return rc_free;
+  return cdd_c_keep_err(rc, rc_free);
 }
 
 /**
@@ -868,25 +1016,25 @@ cdd_c_error_t cdd_transform_gnu(cdd_cst_tree_t *tree,
       goto cleanup;
     rc = cdd_cst_builder_init(&bld, tree, inc_node);
     if (rc != CDD_C_SUCCESS) {
-      rc_free = gnu_node_only_free(inc_node);
+      rc_free = CDD_C_FIRST_ERR(rc_free, cdd_cst_node_free(inc_node));
       goto cleanup;
     }
     rc = cdd_cst_bld_snippet(
         &bld, "#ifndef C_CDD_INT128_MATH_H\n#include <cdd_int128.h>\n#endif\n");
     if (rc != CDD_C_SUCCESS) {
-      rc_free = cdd_cst_builder_free(&bld);
-      rc_free = gnu_node_only_free(inc_node);
+      rc_free = CDD_C_FIRST_ERR(rc_free, cdd_cst_builder_free(&bld));
+      rc_free = CDD_C_FIRST_ERR(rc_free, cdd_cst_node_free(inc_node));
       goto cleanup;
     }
     rc = cdd_cst_splice_children(tree, &tree->root, 0, 0, inc_node->children,
                                  inc_node->num_children);
     if (rc != CDD_C_SUCCESS) {
-      rc_free = cdd_cst_builder_free(&bld);
-      rc_free = gnu_node_only_free(inc_node);
+      rc_free = CDD_C_FIRST_ERR(rc_free, cdd_cst_builder_free(&bld));
+      rc_free = CDD_C_FIRST_ERR(rc_free, cdd_cst_node_free(inc_node));
       goto cleanup;
     }
-    rc_free = cdd_cst_builder_free(&bld);
-    rc_free = gnu_node_only_free(inc_node);
+    rc_free = CDD_C_FIRST_ERR(rc_free, cdd_cst_builder_free(&bld));
+    rc_free = CDD_C_FIRST_ERR(rc_free, gnu_node_only_free(inc_node));
   }
 
   return cdd_c_keep_err(rc_free, cdd_cst_scope_env_free(gctx.sem_env));

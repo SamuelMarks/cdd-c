@@ -2,8 +2,6 @@
  * @file test_codegen_defaults.h
  * @brief Unit tests and mocks in test_codegen_defaults.h.
  */
-#include "cdd_test_helpers_export.h"
-CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
 #ifndef TEST_CODEGEN_DEFAULTS_H
 /**
  * @brief Macro TEST_CODEGEN_DEFAULTS_H.
@@ -17,6 +15,7 @@ extern "C" {
 /* clang-format off */
 #include "c_cdd_export.h"
 #include "cdd_c_error.h"
+#include "cdd_test_helpers_export.h"
 #include <greatest.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,6 +24,8 @@ extern "C" {
 #include "functions/emit/codegen.h"
 #include "c_cdd/memory.h"
 /* clang-format on */
+
+CDD_TEST_HELPERS_EXPORT FILE *cdd_test_tmpfile_global(void);
 
 /* Moved extern declarations for C89 compliance */
 /** @brief Test definition g_io_calls. */

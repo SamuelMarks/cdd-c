@@ -22,6 +22,7 @@ extern "C" {
 #include "functions/parse/str.h"
 #include "greatest.h"
 #include "openapi/parse/openapi.h"
+#include "emit/test_codegen_client_body_helpers.h"
 /* clang-format on */
 
 #ifndef C_CDD_STR_LIT
@@ -38,8 +39,6 @@ extern C_CDD_EXPORT int g_io_calls;
 extern C_CDD_EXPORT int g_fail_io_after;
 /** @brief Test definition g_cdd_fail_is_primitive_type. */
 extern C_CDD_EXPORT int g_cdd_fail_is_primitive_type;
-
-#include "emit/test_codegen_client_body_helpers.h"
 
 /**
  * @brief Unit test test_client_body_exhaustive_100_percent_coverage.

@@ -670,8 +670,8 @@ write_schema_comp_array(JSON_Object *sch_obj, const char *key,
       cdd_c_error_t f2 = cdd_json_value_free(arr_val);
       return cdd_c_keep_err(rc, cdd_c_keep_err(f1, f2));
     }
-    rc = cdd_json_value_free(temp_val);
-    rc = cdd_json_array_append_value_safe(arr, copied_val);
+    rc = cdd_c_keep_err(cdd_json_value_free(temp_val),
+                        cdd_json_array_append_value_safe(arr, copied_val));
     if (rc != CDD_C_SUCCESS) {
       return cdd_c_keep_err(rc, cdd_json_value_free(arr_val));
     }

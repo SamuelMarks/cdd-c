@@ -11,10 +11,6 @@
 #ifndef C_CDD_REFLECT_H
 #define C_CDD_REFLECT_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
-
 /* clang-format off */
 #include <stddef.h>
 #if defined(_MSC_VER) && _MSC_VER < 1600
@@ -25,6 +21,10 @@ extern "C" {
 #include "c_cdd_export.h"
 #include "cdd_c_error.h"
 /* clang-format on */
+
+#ifdef __cplusplus
+extern "C" {
+#endif /* __cplusplus */
 
 /**
  * @brief Logical kind of a reflected struct field.

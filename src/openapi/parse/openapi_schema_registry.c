@@ -616,12 +616,15 @@ cdd_c_error_t register_inline_schema(struct OpenAPI_Spec *spec,
   C_CDD_FREE(sanitized);
 
   rc = schema_has_composition(schema_obj, &has_comp);
+  if (rc != CDD_C_SUCCESS) {
+    return reg_free_and_return(unique,
+                               cdd_c_keep_err(rc, struct_fields_free(&tmp)));
+  }
   if (has_comp && schema_val) {
-    cdd_c_error_t raw_rc = append_raw_schema(spec, unique, schema_val);
-    if (raw_rc != CDD_C_SUCCESS) {
-      return reg_free_and_return(
-          unique,
-          cdd_c_keep_err(raw_rc, cdd_c_keep_err(rc, struct_fields_free(&tmp))));
+    rc = append_raw_schema(spec, unique, schema_val);
+    if (rc != CDD_C_SUCCESS) {
+      return reg_free_and_return(unique,
+                                 cdd_c_keep_err(rc, struct_fields_free(&tmp)));
     }
   }
 

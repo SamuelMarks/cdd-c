@@ -53,11 +53,13 @@ write_union_to_json_func(FILE *fp, const char *union_name,
   CHECK_IO(FPRINTF_HOOK(fp,
                         "cdd_c_error_t %s_to_json(const struct %s *obj, "
                         "char **const json) {\n"
-                        "  int rc;\n",
+                        "  cdd_c_error_t rc = CDD_C_SUCCESS;\n"
+                        "  int jrc = 0;\n",
                         union_name, union_name));
 
   CHECK_IO(FPRINTF_HOOK(fp, "  if (obj == NULL || json == NULL) return "
                             "CDD_C_ERROR_INVALID_ARGUMENT;\n"
+                            "  *json = NULL;\n"
                             "  switch (obj->tag) {\n"));
 
   for (i = 0; i < sf->size; ++i) {
@@ -93,35 +95,35 @@ write_union_to_json_func(FILE *fp, const char *union_name,
       if (rc_esc != CDD_C_SUCCESS)
         return rc_esc;
       CHECK_IO(FPRINTF_HOOK(fp,
-                            "      rc = c89stringutils_jasprintf(json, "
+                            "      jrc = c89stringutils_jasprintf(json, "
                             "\"{\\\"%s\\\":\\\"%s\\\",\\\"%s\\\":\");\n"
-                            "      if (rc < 0 || !*json) return "
-                            "CDD_C_ERROR_MEMORY;\n",
+                            "      if (jrc < 0 || !*json) { rc = "
+                            "CDD_C_ERROR_MEMORY; goto cleanup; }\n",
                             esc_tag, esc_val, esc_cnt));
     }
     if (strcmp(type, "integer") == 0) {
       CHECK_IO(FPRINTF_HOOK(fp,
-                            "      rc = c89stringutils_jasprintf(json, "
+                            "      jrc = c89stringutils_jasprintf(json, "
                             "\"%%d\", obj->data.%s);\n",
                             name));
     } else if (strcmp(type, "number") == 0) {
       CHECK_IO(FPRINTF_HOOK(fp,
-                            "      rc = c89stringutils_jasprintf(json, "
+                            "      jrc = c89stringutils_jasprintf(json, "
                             "\"%%g\", obj->data.%s);\n",
                             name));
     } else if (strcmp(type, "boolean") == 0) {
       CHECK_IO(FPRINTF_HOOK(
           fp,
-          "      rc = c89stringutils_jasprintf(json, \"%s\", obj->data.%s ? "
+          "      jrc = c89stringutils_jasprintf(json, \"%s\", obj->data.%s ? "
           "\"true\" : \"false\");\n",
           "%s", name));
     } else if (strcmp(type, "string") == 0) {
       CHECK_IO(FPRINTF_HOOK(fp, "      if (obj->data.%s) {\n", name));
       CHECK_IO(FPRINTF_HOOK(fp,
-                            "        rc = c89stringutils_jasprintf(json, "
+                            "        jrc = c89stringutils_jasprintf(json, "
                             "\"\\\"%%s\\\"\", obj->data.%s);\n",
                             name));
-      CHECK_IO(FPRINTF_HOOK(fp, "      } else { rc = c89stringutils_jasprintf("
+      CHECK_IO(FPRINTF_HOOK(fp, "      } else { jrc = c89stringutils_jasprintf("
                                 "json, \"null\"); }\n"));
     } else if (strcmp(type, "enum") == 0) {
       cdd_c_error_t rc_ref = get_type_from_ref(ref, &ref_type);
@@ -129,10 +131,10 @@ write_union_to_json_func(FILE *fp, const char *union_name,
         return rc_ref;
       CHECK_IO(FPRINTF_HOOK(
           fp,
-          "      { char *s = NULL; rc = %s_to_str(obj->data.%s, "
-          "&s); if (rc != CDD_C_SUCCESS) { free(s); return rc; }\n",
+          "      { char *s = NULL; rc = (cdd_c_error_t)%s_to_str(obj->data.%s, "
+          "&s); if (rc != CDD_C_SUCCESS) { free(s); goto cleanup; }\n",
           ref_type, name));
-      CHECK_IO(FPRINTF_HOOK(fp, "        rc = c89stringutils_jasprintf(json, "
+      CHECK_IO(FPRINTF_HOOK(fp, "        jrc = c89stringutils_jasprintf(json, "
                                 "\"\\\"%%s\\\"\", s); free(s); "
                                 "}\n"));
     } else if (strcmp(type, "object") == 0) {
@@ -153,21 +155,21 @@ write_union_to_json_func(FILE *fp, const char *union_name,
             "      {\n"
             "        char *sub = NULL;\n"
             "        rc = %s_to_json(obj->data.%s, &sub);\n"
-            "        if (rc != CDD_C_SUCCESS) { free(sub); return rc; }\n",
+            "        if (rc != CDD_C_SUCCESS) { free(sub); goto cleanup; }\n",
             ref_type, name));
         CHECK_IO(FPRINTF_HOOK(
             fp,
             "        if (sub && sub[0] == '{' && strncmp(sub + 1, "
             "\"\\\"%s\\\":\", %lu) != 0) {\n"
             "          if (sub[1] == '}') {\n"
-            "            rc = c89stringutils_jasprintf(json, "
+            "            jrc = c89stringutils_jasprintf(json, "
             "\"{\\\"%s\\\":\\\"%s\\\"}\");\n"
             "          } else {\n"
-            "            rc = c89stringutils_jasprintf(json, "
+            "            jrc = c89stringutils_jasprintf(json, "
             "\"{\\\"%s\\\":\\\"%s\\\",%%s\", sub + 1);\n"
             "          }\n"
             "        } else {\n"
-            "          rc = c89stringutils_jasprintf(json, \"%%s\", sub);\n"
+            "          jrc = c89stringutils_jasprintf(json, \"%%s\", sub);\n"
             "        }\n"
             "        free(sub);\n"
             "      }\n",
@@ -179,47 +181,47 @@ write_union_to_json_func(FILE *fp, const char *union_name,
             "      {\n"
             "        char *sub = NULL;\n"
             "        rc = %s_to_json(obj->data.%s, &sub);\n"
-            "        if (rc != CDD_C_SUCCESS) { free(sub); return rc; }\n"
-            "        rc = c89stringutils_jasprintf(json, \"%%s\", sub);\n"
+            "        if (rc != CDD_C_SUCCESS) { free(sub); goto cleanup; }\n"
+            "        jrc = c89stringutils_jasprintf(json, \"%%s\", sub);\n"
             "        free(sub);\n"
             "      }\n",
             ref_type, name));
       }
     } else if (strcmp(type, "array") == 0) {
-      CHECK_IO(
-          FPRINTF_HOOK(fp,
-                       "      {\n"
-                       "        size_t i;\n"
-                       "        rc = c89stringutils_jasprintf(json, \"[\");\n"
-                       "        if (rc < 0 || !*json) return "
-                       "CDD_C_ERROR_MEMORY;\n"
-                       "        for (i = 0; i < obj->data.%s.n_%s; ++i) {\n"
-                       "          if (i > 0) { rc = c89stringutils_jasprintf("
-                       "json, \",\"); if "
-                       "(rc < 0 || !*json) return CDD_C_ERROR_MEMORY; }\n",
-                       name, name));
+      CHECK_IO(FPRINTF_HOOK(
+          fp,
+          "      {\n"
+          "        size_t i;\n"
+          "        jrc = c89stringutils_jasprintf(json, \"[\");\n"
+          "        if (jrc < 0 || !*json) { rc = CDD_C_ERROR_MEMORY; goto "
+          "cleanup; }\n"
+          "        for (i = 0; i < obj->data.%s.n_%s; ++i) {\n"
+          "          if (i > 0) { jrc = c89stringutils_jasprintf(json, \",\"); "
+          "if (jrc < 0 || !*json) { rc = CDD_C_ERROR_MEMORY; goto cleanup; } "
+          "}\n",
+          name, name));
       if (strcmp(ref, "integer") == 0) {
         CHECK_IO(FPRINTF_HOOK(
             fp,
-            "          rc = c89stringutils_jasprintf(json, \"%%d\", "
+            "          jrc = c89stringutils_jasprintf(json, \"%%d\", "
             "obj->data.%s.%s[i]);\n",
             name, name));
       } else if (strcmp(ref, "number") == 0) {
         CHECK_IO(FPRINTF_HOOK(
             fp,
-            "          rc = c89stringutils_jasprintf(json, \"%%g\", "
+            "          jrc = c89stringutils_jasprintf(json, \"%%g\", "
             "obj->data.%s.%s[i]);\n",
             name, name));
       } else if (strcmp(ref, "boolean") == 0) {
         CHECK_IO(FPRINTF_HOOK(
             fp,
-            "          rc = c89stringutils_jasprintf(json, \"%%s\", "
+            "          jrc = c89stringutils_jasprintf(json, \"%%s\", "
             "obj->data.%s.%s[i] ? \"true\" : \"false\");\n",
             name, name));
       } else if (strcmp(ref, "string") == 0) {
         CHECK_IO(FPRINTF_HOOK(
             fp,
-            "          rc = c89stringutils_jasprintf(json, \"\\\"%%s\\\"\", "
+            "          jrc = c89stringutils_jasprintf(json, \"\\\"%%s\\\"\", "
             "obj->data.%s.%s[i]);\n",
             name, name));
       } else {
@@ -231,37 +233,45 @@ write_union_to_json_func(FILE *fp, const char *union_name,
             "          {\n"
             "            char *sub = NULL;\n"
             "            rc = %s_to_json(obj->data.%s.%s[i], &sub);\n"
-            "            if (rc != CDD_C_SUCCESS) { free(sub); return rc; }\n"
-            "            rc = c89stringutils_jasprintf(json, \"%%s\", sub);\n"
+            "            if (rc != CDD_C_SUCCESS) { free(sub); goto cleanup; "
+            "}\n"
+            "            jrc = c89stringutils_jasprintf(json, \"%%s\", sub);\n"
             "            free(sub);\n"
             "          }\n",
             ref_type, name, name));
       }
       CHECK_IO(FPRINTF_HOOK(
-          fp, "          if (rc < 0 || !*json) return CDD_C_ERROR_MEMORY;\n"
-              "        }\n"
-              "        rc = c89stringutils_jasprintf(json, \"]\");\n"
-              "      }\n"));
+          fp,
+          "          if (jrc < 0 || !*json) { rc = CDD_C_ERROR_MEMORY; goto "
+          "cleanup; }\n"
+          "        }\n"
+          "        jrc = c89stringutils_jasprintf(json, \"]\");\n"
+          "      }\n"));
     } else if (strcmp(type, "null") == 0) {
       CHECK_IO(FPRINTF_HOOK(
-          fp, "      rc = c89stringutils_jasprintf(json, \"null\");\n"));
+          fp, "      jrc = c89stringutils_jasprintf(json, \"null\");\n"));
     }
     if (disc_tag && disc_tag[0] != '\0' && sf->serde_content[0] != '\0' &&
         !sf->serde_untagged) {
       CHECK_IO(FPRINTF_HOOK(
-          fp, "      if (rc < 0 || !*json) return CDD_C_ERROR_MEMORY;\n"
-              "      rc = c89stringutils_jasprintf(json, \"}\");\n"));
+          fp, "      if (jrc < 0 || !*json) { rc = CDD_C_ERROR_MEMORY; goto "
+              "cleanup; }\n"
+              "      jrc = c89stringutils_jasprintf(json, \"}\");\n"));
     }
     CHECK_IO(FPRINTF_HOOK(fp, "      break;\n"));
   }
 
   CHECK_IO(FPRINTF_HOOK(
       fp, "    default:\n"
-          "      rc = c89stringutils_jasprintf(json, \"null\");\n"
+          "      jrc = c89stringutils_jasprintf(json, \"null\");\n"
           "      break;\n"
           "  }\n"
-          "  if (rc < 0 || *json == NULL) return CDD_C_ERROR_MEMORY;\n"
-          "  return CDD_C_SUCCESS;\n"
+          "  if (jrc < 0 || *json == NULL) { rc = CDD_C_ERROR_MEMORY; goto "
+          "cleanup; }\n"
+          "cleanup:\n"
+          "  if (rc != CDD_C_SUCCESS && *json != NULL) { free(*json); *json = "
+          "NULL; }\n"
+          "  return rc;\n"
           "}\n"));
 
   if (config && config->json_guard)
@@ -999,11 +1009,13 @@ write_union_cleanup_func(FILE *fp, const char *union_name,
   if (config && config->utils_guard)
     CHECK_IO(FPRINTF_HOOK(fp, "#ifdef %s\n", config->utils_guard));
 
-  CHECK_IO(FPRINTF_HOOK(fp, "cdd_c_error_t %s_cleanup(struct %s *obj) {\n",
+  CHECK_IO(FPRINTF_HOOK(fp,
+                        "cdd_c_error_t %s_cleanup(struct %s *obj) {\n"
+                        "  cdd_c_error_t rc = CDD_C_SUCCESS;\n",
                         union_name, union_name));
-  CHECK_IO(FPRINTF_HOOK(fp, "  if (!obj) return CDD_C_SUCCESS;\n"));
   if (iter_needed)
     CHECK_IO(FPRINTF_HOOK(fp, "  size_t i;\n"));
+  CHECK_IO(FPRINTF_HOOK(fp, "  if (!obj) return CDD_C_SUCCESS;\n"));
   CHECK_IO(FPRINTF_HOOK(fp, "  switch (obj->tag) {\n"));
 
   for (i = 0; i < sf->size; ++i) {
@@ -1019,31 +1031,34 @@ write_union_cleanup_func(FILE *fp, const char *union_name,
       CHECK_IO(FPRINTF_HOOK(
           fp,
           "      if (obj->data.%s) { cdd_c_error_t _rc = "
-          "%s_cleanup(obj->data.%s); if (_rc != CDD_C_SUCCESS) return _rc; }\n",
+          "%s_cleanup(obj->data.%s); if (_rc != CDD_C_SUCCESS && rc == "
+          "CDD_C_SUCCESS) rc = _rc; }\n",
           name, ref_type, name));
     } else if (strcmp(sf->fields[i].type, "array") == 0) {
       const char *r = sf->fields[i].ref;
       if (strcmp(r, "string") == 0 ||
           (strcmp(r, "integer") != 0 && strcmp(r, "boolean") != 0 &&
            strcmp(r, "number") != 0 && strcmp(r, "enum") != 0)) {
-        CHECK_IO(FPRINTF_HOOK(
-            fp, "      for (i = 0; i < obj->data.%s.n_%s; ++i) {\n", name,
-            name));
+        CHECK_IO(
+            FPRINTF_HOOK(fp,
+                         "      if (obj->data.%s.%s) {\n"
+                         "        for (i = 0; i < obj->data.%s.n_%s; ++i) {\n",
+                         name, name, name, name));
         if (strcmp(r, "string") == 0) {
-          CHECK_IO(FPRINTF_HOOK(fp, "        free(obj->data.%s.%s[i]);\n", name,
-                                name));
+          CHECK_IO(FPRINTF_HOOK(fp, "          free(obj->data.%s.%s[i]);\n",
+                                name, name));
         } else {
           cdd_c_error_t rc_ref = get_type_from_ref(r, &ref_type);
           if (rc_ref != CDD_C_SUCCESS)
             return rc_ref;
           CHECK_IO(FPRINTF_HOOK(
               fp,
-              "        if (obj->data.%s.%s[i]) { cdd_c_error_t _rc = "
-              "%s_cleanup(obj->data.%s.%s[i]); if (_rc != CDD_C_SUCCESS) "
-              "return _rc; }\n",
+              "          if (obj->data.%s.%s[i]) { cdd_c_error_t _rc = "
+              "%s_cleanup(obj->data.%s.%s[i]); if (_rc != CDD_C_SUCCESS && rc "
+              "== CDD_C_SUCCESS) rc = _rc; }\n",
               name, name, ref_type, name, name));
         }
-        CHECK_IO(FPRINTF_HOOK(fp, "      }\n"));
+        CHECK_IO(FPRINTF_HOOK(fp, "        }\n      }\n"));
       }
       CHECK_IO(FPRINTF_HOOK(fp, "      free(obj->data.%s.%s);\n", name, name));
     }
@@ -1051,8 +1066,7 @@ write_union_cleanup_func(FILE *fp, const char *union_name,
   }
 
   CHECK_IO(FPRINTF_HOOK(
-      fp,
-      "    default: break;\n  }\n  free(obj);\n  return CDD_C_SUCCESS;\n}\n"));
+      fp, "    default: break;\n  }\n  free(obj);\n  return rc;\n}\n"));
 
   if (config && config->utils_guard)
     CHECK_IO(FPRINTF_HOOK(fp, "#endif /* %s */\n\n", config->utils_guard));
