@@ -762,17 +762,16 @@ TEST test_testable_cli_and_oom_sweep(void) {
 #ifdef CDD_BUILD_TESTS
   /* 4. Deterministic `g_cdd_step_fail` and `g_cdd_alloc_fail` OOM sweeps */
   {
-    static const char *const k_oom_lines[] = {
+    static const char *const k_oom_lines_0[] = {
         "#ifndef OOM_GUARD_H\n",
         "#define OOM_GUARD_H\n",
-        "typedef int oom_td_t;\n",
         "#if COND_A /* c */ \\\n",
         "  && COND_A2\n",
         "#if INNER_OOM_COND\n",
         "static struct { int a; } u_agg = { 1 };\n",
         "#endif\n",
-        "__attribute__((aligned(8))) static struct tag_s { int b; } t_agg = { "
-        "2 };\n",
+        ("__attribute__((aligned(8))) static struct tag_s { int b; } t_agg = { "
+         "2 };\n"),
         "static struct tag_s z_agg = { 0, };\n",
         "static int * volatile\n",
         "#ifdef PTR_QUAL_PP\n",
@@ -785,6 +784,13 @@ TEST test_testable_cli_and_oom_sweep(void) {
         "#else\n",
         "static int c_val;\n",
         "#endif\n",
+        "#ifdef TAIL_OOM_PP\n",
+        "static int tail_oom_g = 5;\n",
+        "#endif\n",
+        "#endif\n"};
+    static const char *const k_oom_lines_1[] = {
+        "typedef int oom_td_t;\n",
+        "static struct { int a; } u_agg = { 1 };\n",
         "extern int proto_fn(const char *s);\n",
         "implicit_oom_fn(x) int x; { return x; }\n",
         "__attribute__((pure)) static\n",
@@ -808,18 +814,16 @@ TEST test_testable_cli_and_oom_sweep(void) {
         "  v = (my_init(&u_agg), my_free(&u_agg));\n",
         "  proto_fn(\"hi\");\n",
         "  implicit_oom_fn(1);\n",
-        "  custom_fn(*p + *q + loc_s + loc_agg.k + (int)td_v + (td_p != 0) + "
-        "very_long_local_static_var_for_oom_grow1a + "
-        "very_long_local_static_var_for_oom_grow2);\n",
+        ("  custom_fn(*p + *q + loc_s + loc_agg.k + (int)td_v + (td_p != 0) + "
+         "very_long_local_static_var_for_oom_grow1a + "
+         "very_long_local_static_var_for_oom_grow2);\n"),
         "  unk_oom(\"a\", &loc_s, NULL, 1);\n",
         "  fwrite(\"x\", 1, 1, 0);\n",
         "  exit(0);\n",
         "  my_free(&u_agg);\n",
         "  return *p + v;\n",
         "}\n",
-        "#ifdef TAIL_OOM_PP\n",
-        "static int tail_oom_g = 5;\n",
-        "#endif\n",
+        "#ifdef TAIL_H_PP\n",
         "#endif\n"};
     static const char *const oom_guards[] = {"guard_me"};
     static const cdd_lifecycle_spec_t oom_life[] = {
@@ -830,14 +834,21 @@ TEST test_testable_cli_and_oom_sweep(void) {
         {"proto_fn", "h_pfn"},  {"implicit_oom_fn", "h_imp"},
         {"custom_fn", "h_cfn"}, {"unk_oom", "h_unk"},
         {"unk_void", "h_unkv"}};
-    char k_oom_src[4096];
+    char k_oom_srcs[2][2048];
     cdd_transform_config_t cfg;
+    size_t oi;
     int step;
 
-    ASSERT_EQ(CDD_C_SUCCESS,
-              tst_test_join_lines(k_oom_lines,
-                                  sizeof(k_oom_lines) / sizeof(k_oom_lines[0]),
-                                  k_oom_src, sizeof(k_oom_src)));
+    ASSERT_EQ(
+        CDD_C_SUCCESS,
+        tst_test_join_lines(k_oom_lines_0,
+                            sizeof(k_oom_lines_0) / sizeof(k_oom_lines_0[0]),
+                            k_oom_srcs[0], sizeof(k_oom_srcs[0])));
+    ASSERT_EQ(
+        CDD_C_SUCCESS,
+        tst_test_join_lines(k_oom_lines_1,
+                            sizeof(k_oom_lines_1) / sizeof(k_oom_lines_1[0]),
+                            k_oom_srcs[1], sizeof(k_oom_srcs[1])));
 
     memset(&cfg, 0, sizeof(cfg));
     cfg.tu_stem = "oom-unit";
@@ -851,38 +862,40 @@ TEST test_testable_cli_and_oom_sweep(void) {
     cfg.hook_calls = oom_hooks;
     cfg.num_hook_calls = sizeof(oom_hooks) / sizeof(oom_hooks[0]);
 
-    for (step = 1; step <= 10000; step++) {
-      cdd_cst_tree_t *t = NULL;
-      cdd_c_error_t s_rc;
-      ASSERT_EQ(CDD_C_SUCCESS,
-                cdd_cst_parse(az_span_create_from_str(k_oom_src), &t));
-      g_cdd_step_fail = step;
-      s_rc = cdd_transform_testable(t, &cfg);
-      if (s_rc == CDD_C_SUCCESS && g_cdd_step_fail > 0) {
+    for (oi = 0; oi < 2u; oi++) {
+      for (step = 1; step <= 10000; step++) {
+        cdd_cst_tree_t *t = NULL;
+        cdd_c_error_t s_rc;
+        ASSERT_EQ(CDD_C_SUCCESS,
+                  cdd_cst_parse(az_span_create_from_str(k_oom_srcs[oi]), &t));
+        g_cdd_step_fail = step;
+        s_rc = cdd_transform_testable(t, &cfg);
+        if (s_rc == CDD_C_SUCCESS && g_cdd_step_fail > 0) {
+          g_cdd_step_fail = 0;
+          rc = cdd_cst_tree_free(t);
+          ASSERT_EQ(CDD_C_SUCCESS, rc);
+          break;
+        }
         g_cdd_step_fail = 0;
         rc = cdd_cst_tree_free(t);
         ASSERT_EQ(CDD_C_SUCCESS, rc);
-        break;
       }
-      g_cdd_step_fail = 0;
-      rc = cdd_cst_tree_free(t);
-      ASSERT_EQ(CDD_C_SUCCESS, rc);
-    }
 
-    for (step = 1; step <= 10000; step++) {
-      cdd_cst_tree_t *t = NULL;
-      cdd_c_error_t s_rc;
-      int rem;
-      ASSERT_EQ(CDD_C_SUCCESS,
-                cdd_cst_parse(az_span_create_from_str(k_oom_src), &t));
-      g_cdd_alloc_fail = step;
-      s_rc = cdd_transform_testable(t, &cfg);
-      rem = g_cdd_alloc_fail;
-      g_cdd_alloc_fail = 0;
-      rc = cdd_cst_tree_free(t);
-      ASSERT_EQ(CDD_C_SUCCESS, rc);
-      if (s_rc == CDD_C_SUCCESS && rem > 0) {
-        break;
+      for (step = 1; step <= 10000; step++) {
+        cdd_cst_tree_t *t = NULL;
+        cdd_c_error_t s_rc;
+        int rem;
+        ASSERT_EQ(CDD_C_SUCCESS,
+                  cdd_cst_parse(az_span_create_from_str(k_oom_srcs[oi]), &t));
+        g_cdd_alloc_fail = step;
+        s_rc = cdd_transform_testable(t, &cfg);
+        rem = g_cdd_alloc_fail;
+        g_cdd_alloc_fail = 0;
+        rc = cdd_cst_tree_free(t);
+        ASSERT_EQ(CDD_C_SUCCESS, rc);
+        if (s_rc == CDD_C_SUCCESS && rem > 0) {
+          break;
+        }
       }
     }
 

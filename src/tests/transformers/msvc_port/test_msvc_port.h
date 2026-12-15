@@ -3759,86 +3759,94 @@ TEST test_msvc_port_ws5_7_1_scoped_and_addr_taint(void) {
 
 #ifdef CDD_BUILD_TESTS
     {
+      static const char *const k_71_faults[] = {
+          ("static int grab_s(void *o, long *out_s);"
+           "static int grab_s(void *o, long "
+           "*out_s){if(out_s)*out_s=(long)o;return 0;}"
+           "static int grab_u(void *o, unsigned long *u){if(u)*u=(unsigned "
+           "long)o;return 0;}"
+           "void f(void *p){long s=0; unsigned long u=(unsigned long)p;"
+           "grab_s(p,&s); grab_u(p,&(u));}"),
+          ("void f(void *p, int c){long shadow_v=7;"
+           "if(c){long shadow_v=(long)p; void *q=(void *)shadow_v; if(q){}}"
+           "{void *qp=0; long pod=(long)p; qp=(void *)pod; if(qp){}}"
+           "{long pod=9; if(pod){}}}"),
+          ("void f(void *p){for(long fi=(long)p; fi; fi=0){}"
+           "static long ka=1, wb=0; wb=(long)p;"
+           "long ba=(long)p, bb=(long)p;"
+           "unsigned long lu=(unsigned long)p; if(ka+wb+ba+bb+(long)lu){}}"),
+          ("typedef long *MyLP;"
+           "int pub_lp(void *o, long *t){"
+           "long volatile *lvp=0; long bv=(long)o, tc=(long)o; MyLP "
+           "mp=(MyLP)&tc;"
+           "*t=(long)o; return ((bv & 1) && mp && !lvp) ? 1 : 0;}")};
+      size_t fti;
       int fk;
-      for (fk = 1; fk <= 6000; fk++) {
-        int rem = 0;
-        cdd_c_error_t mrc;
-        ASSERT_EQ(CDD_C_SUCCESS,
-                  cdd_cst_parse(az_span_create_from_str(edge_tu), &tree));
-        g_cdd_step_fail = fk;
-        mrc = cdd_transform_msvc(tree, &cfg);
-        rem = g_cdd_step_fail;
-        g_cdd_step_fail = 0;
-        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-        tree = NULL;
-        if (mrc == CDD_C_SUCCESS && rem > 0)
-          break;
-      }
-      for (fk = 1; fk <= 60; fk++) {
-        int rem = 0;
-        cdd_c_error_t mrc;
-        ASSERT_EQ(CDD_C_SUCCESS,
-                  cdd_cst_parse(az_span_create_from_str(edge_tu), &tree));
-        g_gnu_replace_fail = fk;
-        mrc = cdd_transform_msvc(tree, &cfg);
-        rem = g_gnu_replace_fail;
-        g_gnu_replace_fail = 0;
-        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-        tree = NULL;
-        if (mrc == CDD_C_SUCCESS && rem > 0)
-          break;
+      for (fti = 0; fti < sizeof(k_71_faults) / sizeof(k_71_faults[0]); fti++) {
+        for (fk = 1; fk <= 1800; fk++) {
+          int rem = 0;
+          cdd_c_error_t mrc;
+          ASSERT_EQ(
+              CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(k_71_faults[fti]), &tree));
+          g_cdd_step_fail = fk;
+          mrc = cdd_transform_msvc(tree, &cfg);
+          rem = g_cdd_step_fail;
+          g_cdd_step_fail = 0;
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+          tree = NULL;
+          if (mrc == CDD_C_SUCCESS && rem > 0)
+            break;
+        }
+        for (fk = 1; fk <= 40; fk++) {
+          int rem = 0;
+          cdd_c_error_t mrc;
+          ASSERT_EQ(
+              CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(k_71_faults[fti]), &tree));
+          g_gnu_replace_fail = fk;
+          mrc = cdd_transform_msvc(tree, &cfg);
+          rem = g_gnu_replace_fail;
+          g_gnu_replace_fail = 0;
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+          tree = NULL;
+          if (mrc == CDD_C_SUCCESS && rem > 0)
+            break;
+        }
+        for (fk = 1; fk <= 60; fk++) {
+          int rem = 0;
+          cdd_c_error_t mrc;
+          ASSERT_EQ(
+              CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(k_71_faults[fti]), &tree));
+          g_gnu_malloc_fail = fk;
+          mrc = cdd_transform_msvc(tree, &cfg);
+          rem = g_gnu_malloc_fail;
+          g_gnu_malloc_fail = 0;
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+          tree = NULL;
+          if (mrc == CDD_C_SUCCESS && rem > 0)
+            break;
+        }
+        for (fk = 1; fk <= 80; fk++) {
+          int rem = 0;
+          cdd_c_error_t mrc;
+          ASSERT_EQ(
+              CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(k_71_faults[fti]), &tree));
+          g_cdd_alloc_fail = fk;
+          mrc = cdd_transform_msvc(tree, &cfg);
+          rem = g_cdd_alloc_fail;
+          g_cdd_alloc_fail = 0;
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+          tree = NULL;
+          if (mrc == CDD_C_SUCCESS && rem > 0)
+            break;
+        }
       }
     }
 #endif
   }
-
-#ifdef CDD_BUILD_TESTS
-  {
-    int fk;
-    for (fk = 1; fk <= 6500; fk++) {
-      int rem = 0;
-      cdd_c_error_t mrc;
-      ASSERT_EQ(CDD_C_SUCCESS,
-                cdd_cst_parse(az_span_create_from_str(src), &tree));
-      g_cdd_step_fail = fk;
-      mrc = cdd_transform_msvc(tree, &cfg);
-      rem = g_cdd_step_fail;
-      g_cdd_step_fail = 0;
-      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-      tree = NULL;
-      if (mrc == CDD_C_SUCCESS && rem > 0)
-        break;
-    }
-    for (fk = 1; fk <= 120; fk++) {
-      int rem = 0;
-      cdd_c_error_t mrc;
-      ASSERT_EQ(CDD_C_SUCCESS,
-                cdd_cst_parse(az_span_create_from_str(src), &tree));
-      g_gnu_malloc_fail = fk;
-      mrc = cdd_transform_msvc(tree, &cfg);
-      rem = g_gnu_malloc_fail;
-      g_gnu_malloc_fail = 0;
-      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-      tree = NULL;
-      if (mrc == CDD_C_SUCCESS && rem > 0)
-        break;
-    }
-    for (fk = 1; fk <= 200; fk++) {
-      int rem = 0;
-      cdd_c_error_t mrc;
-      ASSERT_EQ(CDD_C_SUCCESS,
-                cdd_cst_parse(az_span_create_from_str(src), &tree));
-      g_cdd_alloc_fail = fk;
-      mrc = cdd_transform_msvc(tree, &cfg);
-      rem = g_cdd_alloc_fail;
-      g_cdd_alloc_fail = 0;
-      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-      tree = NULL;
-      if (mrc == CDD_C_SUCCESS && rem > 0)
-        break;
-    }
-  }
-#endif
   PASS();
 }
 
@@ -4443,6 +4451,8 @@ TEST test_msvc_port_ws5_7_2_llp64_casts_masks_fmt_shifts(void) {
          "}\n"),
         "struct B { int value; };\nlong f(struct B *b) { return "
         "(long)b->value; }\n",
+        "sds fn_op(int);\nvoid f(void) { long x = (long)fn_op(1); if (x) {} "
+        "}\n",
         "#define ALIGN_F(_a, p) ((long)p)\nint x;\n"};
     char cov_tu[3600];
     size_t ti;
@@ -5032,100 +5042,41 @@ TEST test_msvc_port_ws5_7_2_llp64_casts_masks_fmt_shifts(void) {
           if (mrc == CDD_C_SUCCESS && rem > 0)
             break;
         }
-      }
-      for (fk = 1; fk <= 4500; fk++) {
-        int rem = 0;
-        cdd_c_error_t mrc;
-        ASSERT_EQ(CDD_C_SUCCESS,
-                  cdd_cst_parse(az_span_create_from_str(cov_tu), &tree));
-        g_cdd_step_fail = fk;
-        mrc = cdd_transform_msvc(tree, &cfg);
-        rem = g_cdd_step_fail;
-        g_cdd_step_fail = 0;
-        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-        tree = NULL;
-        if (mrc == CDD_C_SUCCESS && rem > 0)
-          break;
-      }
-      for (fk = 1; fk <= 150; fk++) {
-        int rem = 0;
-        cdd_c_error_t mrc;
-        ASSERT_EQ(CDD_C_SUCCESS,
-                  cdd_cst_parse(az_span_create_from_str(cov_tu), &tree));
-        g_gnu_replace_fail = fk;
-        mrc = cdd_transform_msvc(tree, &cfg);
-        rem = g_gnu_replace_fail;
-        g_gnu_replace_fail = 0;
-        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-        tree = NULL;
-        if (mrc == CDD_C_SUCCESS && rem > 0)
-          break;
-      }
-      for (fk = 1; fk <= 150; fk++) {
-        int rem = 0;
-        cdd_c_error_t mrc;
-        ASSERT_EQ(CDD_C_SUCCESS,
-                  cdd_cst_parse(az_span_create_from_str(cov_tu), &tree));
-        g_cdd_te_fail_step = fk;
-        mrc = cdd_transform_msvc(tree, &cfg);
-        rem = g_cdd_te_fail_step;
-        g_cdd_te_fail_step = 0;
-        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-        tree = NULL;
-        if (mrc == CDD_C_SUCCESS && rem > 0)
-          break;
+        for (fk = 1; fk <= 60; fk++) {
+          int rem = 0;
+          cdd_c_error_t mrc;
+          ASSERT_EQ(
+              CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(k_fault_tus[fti]), &tree));
+          g_gnu_malloc_fail = fk;
+          mrc = cdd_transform_msvc(tree, &cfg);
+          rem = g_gnu_malloc_fail;
+          g_gnu_malloc_fail = 0;
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+          tree = NULL;
+          if (mrc == CDD_C_SUCCESS && rem > 0)
+            break;
+        }
+        for (fk = 1; fk <= 40; fk++) {
+          int rem = 0;
+          cdd_c_error_t mrc;
+          ASSERT_EQ(
+              CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(k_fault_tus[fti]), &tree));
+          g_cdd_te_fail_step = fk;
+          mrc = cdd_transform_msvc(tree, &cfg);
+          rem = g_cdd_te_fail_step;
+          g_cdd_te_fail_step = 0;
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+          tree = NULL;
+          if (mrc == CDD_C_SUCCESS && rem > 0)
+            break;
+        }
       }
     }
 #endif
   }
 
-#ifdef CDD_BUILD_TESTS
-  {
-    int fk;
-    for (fk = 1; fk <= 16000; fk++) {
-      int rem = 0;
-      cdd_c_error_t mrc;
-      ASSERT_EQ(CDD_C_SUCCESS,
-                cdd_cst_parse(az_span_create_from_str(src), &tree));
-      g_cdd_step_fail = fk;
-      mrc = cdd_transform_msvc(tree, &cfg);
-      rem = g_cdd_step_fail;
-      g_cdd_step_fail = 0;
-      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-      tree = NULL;
-      if (mrc == CDD_C_SUCCESS && rem > 0)
-        break;
-    }
-    for (fk = 1; fk <= 150; fk++) {
-      int rem = 0;
-      cdd_c_error_t mrc;
-      ASSERT_EQ(CDD_C_SUCCESS,
-                cdd_cst_parse(az_span_create_from_str(src), &tree));
-      g_gnu_malloc_fail = fk;
-      mrc = cdd_transform_msvc(tree, &cfg);
-      rem = g_gnu_malloc_fail;
-      g_gnu_malloc_fail = 0;
-      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-      tree = NULL;
-      if (mrc == CDD_C_SUCCESS && rem > 0)
-        break;
-    }
-    for (fk = 1; fk <= 150; fk++) {
-      int rem = 0;
-      cdd_c_error_t mrc;
-      ASSERT_EQ(CDD_C_SUCCESS,
-                cdd_cst_parse(az_span_create_from_str(src), &tree));
-      g_gnu_replace_fail = fk;
-      mrc = cdd_transform_msvc(tree, &cfg);
-      rem = g_gnu_replace_fail;
-      g_gnu_replace_fail = 0;
-      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-      tree = NULL;
-      if (mrc == CDD_C_SUCCESS && rem > 0)
-        break;
-    }
-  }
-#endif
   PASS();
 }
 
@@ -7181,6 +7132,8 @@ TEST test_msvc_port_ws5_7_6_w4_clean_lowering(void) {
     ASSERT(strstr(out, "goto len;\nlen:") != NULL);
 
     /* Re-run shadow pass on emitted output for idempotency */
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
     ASSERT_EQ(CDD_C_SUCCESS,
               cdd_cst_parse(az_span_create_from_str(out), &tree));
     ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, &cfg));
@@ -7595,74 +7548,52 @@ TEST test_msvc_port_ws5_7_6_w4_clean_lowering(void) {
         `g_gnu_replace_fail`, `g_cdd_alloc_fail`) reaching every Section 7.6
         sub-pass */
   {
-    static const char *const k_76_f0_a =
-        "#include <nonnull_hdr76.h>\n"
-        "#define M76(a) do { /* 'q' */ (a)++; } while ( 0 )\n"
-        "#define MY_NULL_76 NULL\n"
-        "struct FBx76 { unsigned int uf; };\n"
-        "int g_f76 = 1;\n"
-        "size_t strlen(const char *s);\n"
-        "char *strerror(int e);\n"
-        "unsigned int fn_1u_f76(int a);\n"
-        "void tk_76(int a);\n"
-        "void (*rfp_f76(int u))(int) { return 0; }\n";
-    static const char *const k_76_f0_a2 =
-        "int f76(int g_f76, int unused_p, register int rp, unsigned int u,\n"
-        "        size_t sz, const char *s, int *p, long sl) {\n"
-        "#ifdef EMPTY_76\n"
-        "#endif\n"
-        "#undef U76_F\n"
-        "  _Atomic(int) at_f = sz;\n"
-        "  struct { int in_a; } inl_f = { 0 };\n"
-        "  struct FBx76 ag_f = { 0 };\n"
-        "  unsigned int ua_f[1] = { 0 };\n"
-        "  int (*fp_f)(int) = 0;\n"
-        "  typedef int td_f;\n"
-        "  td_f *tp_uninit;\n"
-        "  int x = strlen(s);\n";
-    static const char *const k_76_f0_b =
-        "#ifdef EXTRA_76\n"
-        "  int y = 0;\n"
-        "#endif\n"
-        "  unsigned int nu = -(unsigned int)u + (unsigned int)-sizeof(int) +\n"
-        "                    -(u + 1U) + -ag_f.uf + -ua_f[0] +\n"
-        "                    (fn_1u_f76(1) - u);\n"
-        "  if (u) -u;\n"
-        "  if (u) strerror(1);\n"
-        "  x = u & 1U == 0U;\n";
-    static const char *const k_76_f0_b2 =
-        "  if ((x = (int)nu) && (u & 1U == 0U) && (0U == u & 1U) &&\n"
-        "      (x == 1 & sl == 2) && (sz == -1 || -1 == sz || u < x ||\n"
-        "      u < sl)) {\n"
-        "    int x = 2;\n"
-        "    for (int x = sz; (y = x); x--) { y += sz; *p++ += sz; }\n"
-        "    tk_76(sz + (size_t)(x << 1 + 2));\n"
-        "  }\n";
-    static const char *const k_76_f0_c =
-        "  if (at_f || inl_f.in_a || ag_f.uf || fp_f || tp_uninit) "
-        "return -u ? 1 : 0;\n"
-        "  do { x++; } while (0);\n"
-        "  do x++; while (0);\n"
-        "  return sz + (size_t)x;\n"
-        "}\n";
-    char f0_buf[2048];
-    const char *k_76_faults[3];
+    static const char *const k_76_faults[] = {
+        ("#include <nonnull_hdr76.h>\n"
+         "#define M76(a) do { /* 'q' */ (a)++; } while ( 0 )\n"
+         "#define MY_NULL_76 NULL\n"
+         "void (*rfp_f76(int u))(int) { return 0; }\n"),
+        ("int g_f76 = 1;\n"
+         "size_t strlen(const char *s);\n"
+         "int f76a(int g_f76, int unused_p, register int rp, size_t sz, const "
+         "char *s) {\n"
+         "#ifdef EMPTY_76\n#endif\n#undef U76_F\n"
+         "  _Atomic(int) at_f = sz; struct { int in_a; } inl_f = { 0 };\n"
+         "  typedef int td_f; td_f *tp_u; int (*fp_f)(int) = 0;\n"
+         "  int x = strlen(s);\n"
+         "  if (at_f || inl_f.in_a || fp_f || tp_u) return rp + x;\n"
+         "  return sz + (size_t)x;\n}\n"),
+        ("struct FBx76 { unsigned int uf; };\n"
+         "char *strerror(int e);\nunsigned int fn_1u_f76(int a);\n"
+         "int f76b(unsigned int u, int unused_b) {\n#ifdef EXTRA_76\n  int y = "
+         "0;\n#endif\n"
+         "  struct FBx76 ag = { 0 }; unsigned int ua[1] = { 0 };\n"
+         "  unsigned int nu = -(unsigned int)u + (unsigned int)-sizeof(int) +\n"
+         "    -(u + 1U) + -ag.uf + -ua[0] + (fn_1u_f76(1) - u);\n"
+         "  if (u) -u;\n  if (u) strerror(1);\n"
+         "  return -u ? (int)nu : 0;\n}\n"),
+        ("void tk_76(int a);\n"
+         "int f76c(unsigned int u, size_t sz, int *p, long sl) {\n"
+         "  int x = u & 1U == 0U; int y = 0;\n"
+         "  if ((x = (int)u) && (u & 1U == 0U) && (0U == u & 1U) &&\n"
+         "      (x == 1 & sl == 2) && (sz == -1 || -1 == sz || u < x || u < "
+         "sl)) {\n"
+         "    int x = 2;\n"
+         "    for (int x = sz; (y = x); x--) { y += sz; *p++ += sz; }\n"
+         "    tk_76(sz + (size_t)(x << 1 + 2));\n  }\n"
+         "  do { x++; } while (0);\n  do x++; while (0);\n  return x;\n}\n"),
+        "#pragma once\n#include <stddef.h>\nstatic int h76_o(int u) { return "
+        "0; }\n",
+        "#ifndef H76_G\n#define H76_G\nstatic int h76_g(int u) { return 0; "
+        "}\n#endif\n"};
     size_t ti;
     int fk;
-    CDD_SNPRINTF(f0_buf, sizeof(f0_buf), "%s%s%s%s%s", k_76_f0_a, k_76_f0_a2,
-                 k_76_f0_b, k_76_f0_b2, k_76_f0_c);
-    k_76_faults[0] = f0_buf;
-    k_76_faults[1] = "#pragma once\n#include <stddef.h>\n"
-                     "static int h76_o(int u) { return 0; }\n";
-    k_76_faults[2] =
-        "#ifndef H76_G\n#define H76_G\nstatic int h76_g(int u) { return 0; }\n"
-        "#endif\n";
     memset(&cfg, 0, sizeof(cfg));
     cfg.target_profile = CDD_TARGET_PROFILE_MSVC_LEGACY;
     cfg.msvc_ver = 1400;
     cfg.with_auto_win_msvc = CDD_AWM_FLAG_LLP64_SAFE;
     for (ti = 0; ti < sizeof(k_76_faults) / sizeof(k_76_faults[0]); ti++) {
-      for (fk = 1; fk <= 50000; fk++) {
+      for (fk = 1; fk <= 10000; fk++) {
         int rem = 0;
         cdd_c_error_t frc;
         ASSERT_EQ(

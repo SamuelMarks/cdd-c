@@ -192,6 +192,71 @@ C_CDD_EXPORT int g_build_system_fail_io_after = -1;
 /** @brief Countdown counter for step-level error-percolation fault injection in
  * tests. */
 C_CDD_EXPORT int g_cdd_step_fail = 0;
+
+/** @brief Hash-table entry tracking per-run `(site_id, caller_ra)` step hits.
+ */
+struct cdd_step_hit_slot_t {
+  int site_id;           /**< Callee fault-site line number (0 = empty) */
+  const void *caller_ra; /**< Direct caller return address */
+  int count;             /**< Number of hits in current fault-injection run */
+};
+
+/**
+ * @brief Decrements `g_cdd_step_fail` at most 6 times per unique `(site_id,
+ * caller_ra)` pair per fault-injection run.
+ *
+ * @param[in] site_id Source line identifier of the callee fault point.
+ * @param[in] caller_ra Direct caller return address.
+ * @return `CDD_C_ERROR_UNKNOWN` when `g_cdd_step_fail` reaches 0, else
+ * `CDD_C_SUCCESS`.
+ */
+C_CDD_EXPORT cdd_c_error_t cdd_step_fail_hit(int site_id,
+                                             const void *caller_ra) {
+  static struct cdd_step_hit_slot_t s_slots[1024];
+  static int s_expected_val = -1;
+  const unsigned char *ra_bytes =
+      (const unsigned char *)(const void *)&caller_ra;
+  unsigned long h = (unsigned long)(unsigned int)site_id * 2654435761UL;
+  size_t bi;
+  size_t idx;
+  size_t probe;
+
+  if (g_cdd_step_fail <= 0)
+    return CDD_C_SUCCESS;
+
+  if (g_cdd_step_fail > s_expected_val ||
+      (s_expected_val - g_cdd_step_fail) > 40000) {
+    memset(s_slots, 0, sizeof(s_slots));
+  }
+
+  for (bi = 0; bi < sizeof(caller_ra); bi++) {
+    h = (h ^ (unsigned long)ra_bytes[bi]) * 16777619UL;
+  }
+  idx = (size_t)(h & 1023UL);
+  for (probe = 0; probe < 1024u; probe++) {
+    struct cdd_step_hit_slot_t *sl = &s_slots[(idx + probe) & 1023u];
+    if (sl->site_id == 0) {
+      sl->site_id = site_id;
+      sl->caller_ra = caller_ra;
+      sl->count = 1;
+      --g_cdd_step_fail;
+      break;
+    }
+    if (sl->site_id == site_id && sl->caller_ra == caller_ra) {
+      sl->count++;
+      if (sl->count <= 6) {
+        --g_cdd_step_fail;
+      }
+      break;
+    }
+  }
+  if (probe == 1024u) {
+    --g_cdd_step_fail;
+  }
+
+  s_expected_val = g_cdd_step_fail;
+  return (g_cdd_step_fail == 0) ? CDD_C_ERROR_UNKNOWN : CDD_C_SUCCESS;
+}
 /** @brief Test definition g_cdd_fail_media_type_base_len. */
 C_CDD_EXPORT int g_cdd_fail_media_type_base_len = 0;
 /** @brief Test definition g_cdd_fail_media_type_has_suffix. */

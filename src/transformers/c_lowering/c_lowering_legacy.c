@@ -72,7 +72,7 @@ static cdd_c_error_t c_low_is_init_sep_or_pp(const cdd_token_t *tok,
   int is_pp = 0;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   if (tok->length == 0 || tok->kind == CDD_TOKEN_COMMA) {
@@ -165,7 +165,7 @@ static cdd_c_error_t c_low_find_top_assign(const cdd_token_t *toks,
  */
 static cdd_c_error_t c_low_is_tag_kw(const cdd_token_t *tok, int *out_is_tag) {
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_tag = (tok->kind == CDD_TOKEN_KEYWORD_STRUCT) ||
@@ -893,7 +893,13 @@ cleanup: {
     C_CDD_FREE(args[j]);
   C_CDD_FREE(args);
 }
-  return cdd_c_keep_err(rc, c_low_sb_free(&sb));
+  rc = cdd_c_keep_err(rc, c_low_sb_free(&sb));
+  if (rc != CDD_C_SUCCESS) {
+    C_CDD_FREE(*out_expanded);
+    *out_expanded = NULL;
+    return rc;
+  }
+  return CDD_C_SUCCESS;
 }
 
 /**
@@ -988,7 +994,7 @@ cdd_c_error_t c_low_scope_at_tok(const struct c_lowering_ctx_t *ctx,
 static cdd_c_error_t c_low_tok_is_agg_kw(const cdd_token_t *tok,
                                          int *out_is_agg) {
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_agg = (tok->kind == CDD_TOKEN_KEYWORD_STRUCT) ||
@@ -1008,7 +1014,7 @@ static cdd_c_error_t c_low_tok_is_agg_kw(const cdd_token_t *tok,
 static NO_DISCARD cdd_c_error_t c_low_is_const_qual_tok(const cdd_token_t *tok,
                                                         int *out_is_c) {
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_c = ((tok->length == 5 && memcmp(tok->start, "const", 5) == 0) ||
@@ -1270,7 +1276,7 @@ c_low_tok_is_type_starter(const struct c_lowering_ctx_t *ctx,
   size_t k;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_type = 0;
@@ -1364,7 +1370,7 @@ static NO_DISCARD cdd_c_error_t c_low_is_syntactic_decl_head(
   size_t nx = 0;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_decl = 0;
@@ -4556,12 +4562,6 @@ static cdd_c_error_t c_low_build_positional_struct_init(
             }
             C_CDD_FREE(exp_s);
             if (delegated_whole) {
-              rc = c_low_sb_array_free(fnested, nf);
-              fnested = NULL;
-              if (rc != CDD_C_SUCCESS) {
-                C_CDD_FREE(*out_pos);
-                *out_pos = NULL;
-              }
               goto cleanup;
             }
             last_macro_slot = -1;
@@ -4753,8 +4753,14 @@ cleanup:
   }
   C_CDD_FREE(fcovered);
   C_CDD_FREE(f_arr);
-  return cdd_c_keep_err(rc, cdd_c_keep_err(c_low_sb_array_free(fnested, nf),
-                                           c_low_sb_free(&out_sb)));
+  rc = cdd_c_keep_err(rc, cdd_c_keep_err(c_low_sb_array_free(fnested, nf),
+                                         c_low_sb_free(&out_sb)));
+  if (rc != CDD_C_SUCCESS) {
+    C_CDD_FREE(*out_pos);
+    *out_pos = NULL;
+    return rc;
+  }
+  return CDD_C_SUCCESS;
 }
 
 /**
@@ -8191,6 +8197,10 @@ static NO_DISCARD cdd_c_error_t c_low_replay_pp_range(
     struct c_low_macro_tab_t *local_defs) {
   size_t k;
   cdd_c_error_t rc;
+#ifdef CDD_BUILD_TESTS
+  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+    return CDD_C_ERROR_UNKNOWN;
+#endif
   for (k = from_idx; k < to_excl; k++) {
     int is_pp = 0;
     if (toks[k].length == 0)

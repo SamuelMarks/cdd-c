@@ -224,64 +224,6 @@ TEST test_multicall_main_normalization(void) {
       ASSERT_EQ(CDD_C_SUCCESS, rc);
       tree = NULL;
     }
-
-    /* Truncated token-stream edges and `cdd_transform_pipeline`
-       `pass_mask == 0` / empty-string `rename_main` / `multicall_prefix` */
-    {
-      static const struct {
-        const char *valid_src;
-        size_t drop_tail;
-      } k_trunc[] = {
-          {"extern;", 1u},
-          {"extern \"C\";", 1u},
-          {"int ok_sym;\nint broken_unclosed(int a);", 2u},
-          {"int ok_sym;\nint fn_eof(int a);", 1u},
-          {"int ok_sym; struct Uncl { int s_f; };", 3u},
-          {"int ok_sym; int ok_sym;", 1u},
-          {"int ok_sym; void uncl_fn(void) { int loc_v; }", 2u},
-          {"int main(void) { return 0; }", 1u},
-          {"int main(void); int f(void) { return main; }", 2u},
-          {"int main(void); int f(void) { return main(1, 2); }", 3u}};
-      for (ci = 0u; ci < sizeof(k_trunc) / sizeof(k_trunc[0]); ci++) {
-        size_t saved_sz;
-        cdd_c_error_t t_rc;
-        memset(&cfg, 0, sizeof(cfg));
-        cfg.multicall_prefix = (ci < 7u) ? "mp_" : NULL;
-        cfg.rename_main = "rm_main";
-        ASSERT_EQ(CDD_C_SUCCESS,
-                  cdd_cst_parse(az_span_create_from_str(k_trunc[ci].valid_src),
-                                &tree));
-        saved_sz = tree->base_tokens->size;
-        tree->base_tokens->size = saved_sz - k_trunc[ci].drop_tail;
-        t_rc = cdd_multicall_apply(tree, &cfg);
-        ASSERT(t_rc == CDD_C_SUCCESS || t_rc == CDD_C_ERROR_PARSE);
-        if (tree->base_tokens && tree->base_tokens->size < saved_sz) {
-          tree->base_tokens->size = saved_sz;
-        }
-        rc = cdd_cst_tree_free(tree);
-        ASSERT_EQ(CDD_C_SUCCESS, rc);
-        tree = NULL;
-      }
-
-      ASSERT_EQ(CDD_C_SUCCESS,
-                cdd_cst_parse(
-                    az_span_create_from_str("int main(void) { return 0; }\n"),
-                    &tree));
-      memset(&cfg, 0, sizeof(cfg));
-      cfg.rename_main = "";
-      cfg.multicall_prefix = "";
-      ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_pipeline(tree, 0u, &cfg));
-      cfg.multicall_prefix = "mp_only_";
-      ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_pipeline(tree, 0u, &cfg));
-      cfg.multicall_prefix = "";
-      cfg.rename_main = "pipe_only_main";
-      ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_pipeline(tree, 0u, &cfg));
-      ASSERT_EQ(CDD_C_SUCCESS,
-                cdd_transform_pipeline(tree, CDD_PASS_GNU, &cfg));
-      rc = cdd_cst_tree_free(tree);
-      ASSERT_EQ(CDD_C_SUCCESS, rc);
-      tree = NULL;
-    }
   }
 
   /* 4. 3-arg `envp` (`char **envp`, `const char **envp`, unnamed 3rd) + K&R
@@ -357,6 +299,7 @@ TEST test_multicall_main_normalization(void) {
           {"int main(void); int f(void) { return main(1, 2); }", 3u}};
       for (ci = 0u; ci < sizeof(k_trunc) / sizeof(k_trunc[0]); ci++) {
         size_t saved_sz;
+        size_t tk_i;
         cdd_c_error_t t_rc;
         memset(&cfg, 0, sizeof(cfg));
         cfg.multicall_prefix = (ci < 7u) ? "mp_" : NULL;
@@ -365,12 +308,25 @@ TEST test_multicall_main_normalization(void) {
                   cdd_cst_parse(az_span_create_from_str(k_trunc[ci].valid_src),
                                 &tree));
         saved_sz = tree->base_tokens->size;
+        for (tk_i = saved_sz - k_trunc[ci].drop_tail; tk_i < saved_sz; tk_i++) {
+          cdd_trivia_t *tr = tree->base_tokens->tokens[tk_i].leading_trivia;
+          while (tr) {
+            cdd_trivia_t *nxt = tr->next;
+            C_CDD_FREE(tr);
+            tr = nxt;
+          }
+          tree->base_tokens->tokens[tk_i].leading_trivia = NULL;
+          tr = tree->base_tokens->tokens[tk_i].trailing_trivia;
+          while (tr) {
+            cdd_trivia_t *nxt = tr->next;
+            C_CDD_FREE(tr);
+            tr = nxt;
+          }
+          tree->base_tokens->tokens[tk_i].trailing_trivia = NULL;
+        }
         tree->base_tokens->size = saved_sz - k_trunc[ci].drop_tail;
         t_rc = cdd_multicall_apply(tree, &cfg);
         ASSERT(t_rc == CDD_C_SUCCESS || t_rc == CDD_C_ERROR_PARSE);
-        if (tree->base_tokens && tree->base_tokens->size < saved_sz) {
-          tree->base_tokens->size = saved_sz;
-        }
         rc = cdd_cst_tree_free(tree);
         ASSERT_EQ(CDD_C_SUCCESS, rc);
         tree = NULL;

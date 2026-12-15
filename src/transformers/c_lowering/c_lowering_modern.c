@@ -131,7 +131,7 @@ cdd_c_error_t c_low_apply_noreturn_span(struct c_lowering_ctx_t *ctx,
  */
 cdd_c_error_t c_low_is_ident_tok(const cdd_token_t *tok, int *out_is_id) {
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   if (tok->length == 0) {
@@ -159,7 +159,7 @@ cdd_c_error_t c_low_is_ident_tok(const cdd_token_t *tok, int *out_is_id) {
  */
 cdd_c_error_t c_low_is_pp_tok(const cdd_token_t *tok, int *out_is_pp) {
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   if (tok->length == 0) {
@@ -188,7 +188,7 @@ cdd_c_error_t c_low_is_cvr_qual_tok(const cdd_token_t *tok, int *out_is_cvr) {
                                       "restrict", "__restrict", "__restrict__"};
   size_t i;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_cvr = 0;
@@ -213,7 +213,7 @@ cdd_c_error_t c_low_is_cvr_qual_tok(const cdd_token_t *tok, int *out_is_cvr) {
 cdd_c_error_t c_low_prev_nz(const cdd_token_t *toks, size_t idx,
                             size_t *out_idx) {
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   while (idx > 0 && toks[idx - 1].length == 0)
@@ -235,7 +235,7 @@ cdd_c_error_t c_low_prev_nz(const cdd_token_t *toks, size_t idx,
 cdd_c_error_t c_low_next_nz(const cdd_token_t *toks, size_t idx, size_t limit,
                             size_t *out_idx) {
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   while (idx < limit && toks[idx].length == 0)
@@ -300,7 +300,7 @@ cdd_c_error_t c_low_tok_eq(const cdd_token_t *tok, const char *str,
                            int *out_eq) {
   size_t slen = strlen(str);
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_eq = (tok->length == slen && memcmp(tok->start, str, slen) == 0) ? 1 : 0;
@@ -319,7 +319,7 @@ cdd_c_error_t c_low_tok_starts_with(const cdd_token_t *tok, const char *prefix,
                                     int *out_sw) {
   size_t plen = strlen(prefix);
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_sw =
@@ -340,7 +340,7 @@ cdd_c_error_t c_low_tok_starts_with(const cdd_token_t *tok, const char *prefix,
 cdd_c_error_t c_low_skip_hspace(const char *s, size_t p, size_t len,
                                 size_t *out_p) {
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   while (p < len && (s[p] == ' ' || s[p] == '\t'))
@@ -364,7 +364,7 @@ cdd_c_error_t c_low_has_word_at(const char *s, size_t len, size_t pos,
                                 const char *word, int *out_has) {
   size_t wlen = strlen(word);
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_has = 0;
@@ -392,7 +392,7 @@ cdd_c_error_t c_low_scan_quoted(const char *s, size_t p, size_t len,
                                 size_t *out_p) {
   char q;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   q = s[p++];
@@ -425,7 +425,7 @@ cdd_c_error_t c_low_next_code_tok(const cdd_token_t *toks, size_t idx,
                                   size_t limit, size_t *out_idx) {
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   while (idx < limit) {
@@ -463,7 +463,7 @@ cdd_c_error_t c_low_find_matching_delim(const cdd_token_t *toks,
   int d = 1;
   size_t p = open_idx + 1;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   while (p < limit) {
@@ -1350,7 +1350,7 @@ static cdd_c_error_t c_low_utf8_seq_len(const uint8_t *p, size_t rem,
                                         size_t *out_len) {
   uint8_t b0 = p[0];
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_len = 0;
@@ -1520,7 +1520,7 @@ static cdd_c_error_t c_low_sanitize_node_utf8(cdd_cst_tree_t *tree,
 static cdd_c_error_t c_low_starts_comment(const char *s, size_t p, size_t len,
                                           int *out_is_cmt) {
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_cmt =
@@ -3347,7 +3347,7 @@ static cdd_c_error_t c_low_is_builtin_type_or_qual(const cdd_token_t *tok,
   size_t i;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_ty = 0;
@@ -7180,7 +7180,7 @@ static cdd_c_error_t c_low_classify_decl_spec_tok(struct c_lowering_ctx_t *ctx,
   size_t i;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_st = 0;
@@ -7324,7 +7324,7 @@ static cdd_c_error_t c_low_bool_parse_or(struct c_low_bool_eval_t *st,
  */
 static cdd_c_error_t c_low_bool_skip_empty(struct c_low_bool_eval_t *st) {
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   return c_low_next_nz(st->toks, st->pos, st->end, &st->pos);
@@ -7697,7 +7697,7 @@ static cdd_c_error_t c_low_is_c_type_kw(const cdd_token_t *tk, int *out_is_kw) {
       "unsigned", "void",  "volatile", "_Bool", "_Complex"};
   size_t wi;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   for (wi = 0; wi < 11; wi++) {
@@ -7725,7 +7725,7 @@ static cdd_c_error_t c_low_is_upper_macro_tok(const cdd_token_t *tk,
   size_t ci;
   int has_upper = 0;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   for (ci = 0; ci < tk->length; ci++) {

@@ -28,6 +28,264 @@ extern "C" {
 extern C_CDD_EXPORT int g_cdd_sem_fail_step;
 /** @brief External type-eval fault-injection step counter. */
 extern C_CDD_EXPORT int g_cdd_te_fail_step;
+
+/**
+ * @brief Computes a lightweight FNV-1a fingerprint over `tree->base_tokens`
+ * (`size`, token `kind`/`length`/`start` pointer, and `leading_trivia` pointer)
+ * to detect whether a lowering phase mutated the token stream in-memory.
+ *
+ * @param[in] tree Parsed CST tree.
+ * @param[out] out_hash Receives computed 32-bit token-stream fingerprint.
+ * @return CDD_C_SUCCESS.
+ */
+static cdd_c_error_t test_c_low_token_hash(const cdd_cst_tree_t *tree,
+                                           unsigned long *out_hash) {
+  unsigned long h = 2166136261UL;
+  size_t i;
+  h = (h ^ (unsigned long)tree->base_tokens->size) * 16777619UL;
+  for (i = 0; i < tree->base_tokens->size; i++) {
+    const cdd_token_t *tk = &tree->base_tokens->tokens[i];
+    h = (h ^ (unsigned long)tk->kind) * 16777619UL;
+    h = (h ^ (unsigned long)tk->length) * 16777619UL;
+    if (tk->length > 0 && tk->start != NULL) {
+      h = (h ^ (unsigned long)tk->start[0]) * 16777619UL;
+      h = (h ^ (unsigned long)tk->start[tk->length - 1]) * 16777619UL;
+    }
+    h = (h ^ (unsigned long)(tk->leading_trivia != NULL ? 1UL : 0UL)) *
+        16777619UL;
+  }
+  *out_hash = h;
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Sweeps `g_cdd_step_fail` across `c_lower_modern_passes`,
+ * `c_lower_legacy_passes`, and (when `with_dce != 0`) `c_lower_const_zero_dce`
+ * independently in-memory without re-lexing injected runtime shims.
+ *
+ * @param[in] tu_src C source snippet to parse and sweep.
+ * @param[in] cfg Lowering configuration.
+ * @param[in] with_dce Non-zero to also sweep `c_lower_const_zero_dce`.
+ * @return CDD_C_SUCCESS or error code on unexpected setup failure.
+ */
+static cdd_c_error_t test_c_low_sweep_phases(const char *tu_src,
+                                             const cdd_transform_config_t *cfg,
+                                             int with_dce) {
+  int is_msvc = 0;
+  int is_legacy_c89 = 0;
+  int is_iso_c89 = 0;
+  int mod_steps = 0;
+  int leg_steps = 0;
+  int dce_steps = 0;
+  int mod_mutated = 0;
+  int leg_mutated = 0;
+  int fi;
+  unsigned long h0 = 0;
+  unsigned long h1 = 0;
+  unsigned long h2 = 0;
+  cdd_cst_tree_t *t = NULL;
+  struct c_lowering_ctx_t lctx;
+  cdd_c_error_t rc;
+
+  if (cfg) {
+    if (cfg->target_profile == CDD_TARGET_PROFILE_MSVC_LEGACY ||
+        cfg->target_profile == CDD_TARGET_PROFILE_MSVC_MODERN ||
+        cfg->msvc_ver > 0) {
+      is_msvc = 1;
+    }
+    if (cfg->target_profile == CDD_TARGET_PROFILE_MSVC_LEGACY ||
+        cfg->target_profile == CDD_TARGET_PROFILE_WATCOM ||
+        cfg->target_profile == CDD_TARGET_PROFILE_ISO_C89 || cfg->target_c89) {
+      is_legacy_c89 = 1;
+    }
+    if (!is_msvc && is_legacy_c89) {
+      is_iso_c89 = 1;
+    }
+  }
+
+  if (!is_legacy_c89 && is_msvc && with_dce) {
+    int tot_ms = 0;
+    rc = cdd_cst_parse(az_span_create_from_str(tu_src), &t);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    g_cdd_step_fail = 100000;
+    rc = cdd_transform_c_lowering(t, cfg);
+    tot_ms = 100000 - g_cdd_step_fail;
+    g_cdd_step_fail = 0;
+    rc = cdd_c_keep_err(rc, cdd_cst_tree_free(t));
+    t = NULL;
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    for (fi = 1; fi <= tot_ms; fi++) {
+      rc = cdd_cst_parse(az_span_create_from_str(tu_src), &t);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      g_cdd_step_fail = fi;
+      g_cdd_last_alloc_err = cdd_transform_c_lowering(t, cfg);
+      g_cdd_step_fail = 0;
+      rc = cdd_cst_tree_free(t);
+      t = NULL;
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+    }
+    return CDD_C_SUCCESS;
+  }
+
+  rc = cdd_cst_parse(az_span_create_from_str(tu_src), &t);
+  if (rc != CDD_C_SUCCESS)
+    return rc;
+  memset(&lctx, 0, sizeof(lctx));
+  lctx.tree = t;
+  lctx.config = cfg;
+  lctx.is_msvc = is_msvc;
+  lctx.is_legacy_c89 = is_legacy_c89;
+  lctx.is_iso_c89 = is_iso_c89;
+  rc = cdd_cst_build_semantic_info_ex(t, cfg ? cfg->include_dirs : NULL,
+                                      cfg ? cfg->num_include_dirs : 0,
+                                      &lctx.sem_env);
+  if (rc != CDD_C_SUCCESS)
+    return cdd_c_keep_err(rc, cdd_cst_tree_free(t));
+
+  rc = test_c_low_token_hash(t, &h0);
+  if (rc != CDD_C_SUCCESS) {
+    rc = cdd_c_keep_err(rc, cdd_cst_scope_env_free(lctx.sem_env));
+    return cdd_c_keep_err(rc, cdd_cst_tree_free(t));
+  }
+  g_cdd_step_fail = 100000;
+  rc = c_lower_modern_passes(&lctx);
+  mod_steps = 100000 - g_cdd_step_fail;
+  g_cdd_step_fail = 0;
+  if (rc == CDD_C_SUCCESS)
+    rc = test_c_low_token_hash(t, &h1);
+  mod_mutated = (h1 != h0) ? 1 : 0;
+
+  if (rc == CDD_C_SUCCESS && is_legacy_c89) {
+    g_cdd_step_fail = 100000;
+    rc = c_lower_legacy_passes(&lctx);
+    leg_steps = 100000 - g_cdd_step_fail;
+    g_cdd_step_fail = 0;
+    if (rc == CDD_C_SUCCESS)
+      rc = test_c_low_token_hash(t, &h2);
+    leg_mutated = (h2 != h1) ? 1 : 0;
+  }
+
+  if (rc == CDD_C_SUCCESS && with_dce && (is_msvc || is_legacy_c89)) {
+    g_cdd_step_fail = 100000;
+    rc = c_lower_const_zero_dce(&lctx);
+    dce_steps = 100000 - g_cdd_step_fail;
+    g_cdd_step_fail = 0;
+  }
+
+  rc = cdd_c_keep_err(rc, cdd_cst_scope_env_free(lctx.sem_env));
+  rc = cdd_c_keep_err(rc, cdd_cst_tree_free(t));
+  t = NULL;
+  if (rc != CDD_C_SUCCESS)
+    return rc;
+
+  if (mod_mutated || !leg_mutated) {
+    for (fi = 1; fi <= mod_steps; fi++) {
+      rc = cdd_cst_parse(az_span_create_from_str(tu_src), &t);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      memset(&lctx, 0, sizeof(lctx));
+      lctx.tree = t;
+      lctx.config = cfg;
+      lctx.is_msvc = is_msvc;
+      lctx.is_legacy_c89 = is_legacy_c89;
+      lctx.is_iso_c89 = is_iso_c89;
+      rc = cdd_cst_build_semantic_info_ex(t, cfg ? cfg->include_dirs : NULL,
+                                          cfg ? cfg->num_include_dirs : 0,
+                                          &lctx.sem_env);
+      if (rc != CDD_C_SUCCESS)
+        return cdd_c_keep_err(rc, cdd_cst_tree_free(t));
+      g_cdd_step_fail = fi;
+      g_cdd_last_alloc_err = c_lower_modern_passes(&lctx);
+      g_cdd_step_fail = 0;
+      rc = cdd_cst_scope_env_free(lctx.sem_env);
+      rc = cdd_c_keep_err(rc, cdd_cst_tree_free(t));
+      t = NULL;
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+    }
+  }
+
+  if (is_legacy_c89 && (leg_mutated || !mod_mutated)) {
+    for (fi = 1; fi <= leg_steps; fi++) {
+      rc = cdd_cst_parse(az_span_create_from_str(tu_src), &t);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      memset(&lctx, 0, sizeof(lctx));
+      lctx.tree = t;
+      lctx.config = cfg;
+      lctx.is_msvc = is_msvc;
+      lctx.is_legacy_c89 = is_legacy_c89;
+      lctx.is_iso_c89 = is_iso_c89;
+      rc = cdd_cst_build_semantic_info_ex(t, cfg ? cfg->include_dirs : NULL,
+                                          cfg ? cfg->num_include_dirs : 0,
+                                          &lctx.sem_env);
+      if (rc != CDD_C_SUCCESS)
+        return cdd_c_keep_err(rc, cdd_cst_tree_free(t));
+      if (mod_mutated) {
+        rc = c_lower_modern_passes(&lctx);
+        if (rc != CDD_C_SUCCESS) {
+          rc = cdd_c_keep_err(rc, cdd_cst_scope_env_free(lctx.sem_env));
+          return cdd_c_keep_err(rc, cdd_cst_tree_free(t));
+        }
+      }
+      g_cdd_step_fail = fi;
+      g_cdd_last_alloc_err = c_lower_legacy_passes(&lctx);
+      g_cdd_step_fail = 0;
+      rc = cdd_cst_scope_env_free(lctx.sem_env);
+      rc = cdd_c_keep_err(rc, cdd_cst_tree_free(t));
+      t = NULL;
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+    }
+  }
+
+  if (with_dce && dce_steps > 1) {
+    for (fi = 1; fi <= dce_steps; fi++) {
+      rc = cdd_cst_parse(az_span_create_from_str(tu_src), &t);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      memset(&lctx, 0, sizeof(lctx));
+      lctx.tree = t;
+      lctx.config = cfg;
+      lctx.is_msvc = is_msvc;
+      lctx.is_legacy_c89 = is_legacy_c89;
+      lctx.is_iso_c89 = is_iso_c89;
+      rc = cdd_cst_build_semantic_info_ex(t, cfg ? cfg->include_dirs : NULL,
+                                          cfg ? cfg->num_include_dirs : 0,
+                                          &lctx.sem_env);
+      if (rc != CDD_C_SUCCESS)
+        return cdd_c_keep_err(rc, cdd_cst_tree_free(t));
+      if (mod_mutated) {
+        rc = c_lower_modern_passes(&lctx);
+        if (rc != CDD_C_SUCCESS) {
+          rc = cdd_c_keep_err(rc, cdd_cst_scope_env_free(lctx.sem_env));
+          return cdd_c_keep_err(rc, cdd_cst_tree_free(t));
+        }
+      }
+      if (leg_mutated && is_legacy_c89) {
+        rc = c_lower_legacy_passes(&lctx);
+        if (rc != CDD_C_SUCCESS) {
+          rc = cdd_c_keep_err(rc, cdd_cst_scope_env_free(lctx.sem_env));
+          return cdd_c_keep_err(rc, cdd_cst_tree_free(t));
+        }
+      }
+      g_cdd_step_fail = fi;
+      g_cdd_last_alloc_err = c_lower_const_zero_dce(&lctx);
+      g_cdd_step_fail = 0;
+      rc = cdd_cst_scope_env_free(lctx.sem_env);
+      rc = cdd_c_keep_err(rc, cdd_cst_tree_free(t));
+      t = NULL;
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+    }
+  }
+
+  return CDD_C_SUCCESS;
+}
 #endif
 
 /**
@@ -1101,56 +1359,8 @@ TEST test_c_lowering_complete_coverage(void) {
           }
         }
       }
-      {
-        int total_steps = 0;
-        {
-          struct c_lowering_ctx_t mctx;
-          ASSERT_EQ(
-              CDD_C_SUCCESS,
-              cdd_cst_parse(az_span_create_from_str(k_low_micro[mi]), &tree));
-          memset(&mctx, 0, sizeof(mctx));
-          mctx.tree = tree;
-          mctx.config = &cfg;
-          mctx.is_msvc = (cfg.target_profile != CDD_TARGET_PROFILE_ISO_C89);
-          mctx.is_legacy_c89 = (mi != 15);
-          mctx.is_iso_c89 = (cfg.target_profile == CDD_TARGET_PROFILE_ISO_C89);
-          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_build_semantic_info_ex(
-                                       tree, NULL, 0, &mctx.sem_env));
-          g_cdd_step_fail = 100000;
-          ASSERT_EQ(CDD_C_SUCCESS, c_lower_modern_passes(&mctx));
-          if (mctx.is_legacy_c89)
-            ASSERT_EQ(CDD_C_SUCCESS, c_lower_legacy_passes(&mctx));
-          total_steps = 100000 - g_cdd_step_fail;
-          g_cdd_step_fail = 0;
-          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_scope_env_free(mctx.sem_env));
-          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-          tree = NULL;
-        }
-        for (fi = 1; fi <= total_steps; fi++) {
-          struct c_lowering_ctx_t lctx;
-          cdd_c_error_t p_rc;
-          ASSERT_EQ(
-              CDD_C_SUCCESS,
-              cdd_cst_parse(az_span_create_from_str(k_low_micro[mi]), &tree));
-          memset(&lctx, 0, sizeof(lctx));
-          lctx.tree = tree;
-          lctx.config = &cfg;
-          lctx.is_msvc = (cfg.target_profile != CDD_TARGET_PROFILE_ISO_C89);
-          lctx.is_legacy_c89 = (mi != 15);
-          lctx.is_iso_c89 = (cfg.target_profile == CDD_TARGET_PROFILE_ISO_C89);
-          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_build_semantic_info_ex(
-                                       tree, NULL, 0, &lctx.sem_env));
-          g_cdd_step_fail = fi;
-          p_rc = c_lower_modern_passes(&lctx);
-          if (p_rc == CDD_C_SUCCESS && lctx.is_legacy_c89)
-            p_rc = c_lower_legacy_passes(&lctx);
-          g_cdd_step_fail = 0;
-          g_cdd_last_alloc_err = p_rc;
-          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_scope_env_free(lctx.sem_env));
-          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-          tree = NULL;
-        }
-      }
+      ASSERT_EQ(CDD_C_SUCCESS,
+                test_c_low_sweep_phases(k_low_micro[mi], &cfg, 0));
 #endif
     }
 
@@ -4061,26 +4271,8 @@ TEST test_c_lowering_repro_8_desig_struct_arrays_and_cl(void) {
       size_t pi;
       for (pi = 0; pi < sizeof(k_8cd_parts) / sizeof(k_8cd_parts[0]); pi++) {
         int fk;
-        int tot_8cd_steps;
-        ASSERT_EQ(
-            CDD_C_SUCCESS,
-            cdd_cst_parse(az_span_create_from_str(k_8cd_parts[pi]), &tree));
-        g_cdd_step_fail = 100000;
-        ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
-        tot_8cd_steps = 100000 - g_cdd_step_fail;
-        g_cdd_step_fail = 0;
-        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-        tree = NULL;
-        for (fk = 1; fk <= tot_8cd_steps; fk++) {
-          ASSERT_EQ(
-              CDD_C_SUCCESS,
-              cdd_cst_parse(az_span_create_from_str(k_8cd_parts[pi]), &tree));
-          g_cdd_step_fail = fk;
-          g_cdd_last_alloc_err = cdd_transform_c_lowering(tree, &cfg);
-          g_cdd_step_fail = 0;
-          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-          tree = NULL;
-        }
+        ASSERT_EQ(CDD_C_SUCCESS,
+                  test_c_low_sweep_phases(k_8cd_parts[pi], &cfg, 0));
         for (fk = 1; fk <= 180; fk++) {
           cdd_c_error_t frc;
           int rem;
@@ -4814,97 +5006,88 @@ TEST test_c_lowering_repro_branch_and_fault_completion(void) {
           break;
       }
 
-      memset(&an_sb, 0, sizeof(an_sb));
       {
+        struct c_low_strbuf_t an_sbs[3];
+        size_t ai;
         int di;
+        memset(an_sbs, 0, sizeof(an_sbs));
         for (di = 0; di < 18; di++) {
-          ASSERT_EQ(CDD_C_SUCCESS, c_low_sb_append(&an_sb, "#define D_"));
-          ASSERT_EQ(CDD_C_SUCCESS, c_low_sb_append_int(&an_sb, di));
-          ASSERT_EQ(CDD_C_SUCCESS, c_low_sb_append(&an_sb, " 1\n"));
+          ASSERT_EQ(CDD_C_SUCCESS, c_low_sb_append(&an_sbs[0], "#define D_"));
+          ASSERT_EQ(CDD_C_SUCCESS, c_low_sb_append_int(&an_sbs[0], di));
+          ASSERT_EQ(CDD_C_SUCCESS, c_low_sb_append(&an_sbs[0], " 1\n"));
         }
-        ASSERT_EQ(CDD_C_SUCCESS, c_low_sb_append(&an_sb, "#define m_ovl "));
+        ASSERT_EQ(CDD_C_SUCCESS, c_low_sb_append(&an_sbs[0], "#define m_ovl "));
         for (di = 0; di < 105; di++)
-          ASSERT_EQ(CDD_C_SUCCESS, c_low_sb_append(&an_sb, "a"));
-        ASSERT_EQ(CDD_C_SUCCESS, c_low_sb_append(&an_sb, "\n"));
-      }
-      ASSERT_EQ(CDD_C_SUCCESS,
-                c_low_sb_append(
-                    &an_sb,
-                    "struct SubT { int z; };\n"
-                    "typedef struct BigAn {\n#pragma p\n"
-                    "  enum { E_BA = 1 };\n"
-                    "  union { int f0,f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12,"
-                    "f13,f14,f15,f16; struct SubT *sp; int : 0; int ar[2]; "
-                    "struct { int q; } (*fp_ns)(int), ns1[2], ns2; "
-                    "};\n#pragma end\n} BigAn;\n"
-                    "int use_ba(BigAn *m, int *idx, void *vp) {\n"
-                    "  int ov[m_ovl]; (void)ov;\n"
-                    "  return m[idx[0]].f16 + ((BigAn *)vp)->ns2.q;\n}\n"));
-      {
-        int di;
+          ASSERT_EQ(CDD_C_SUCCESS, c_low_sb_append(&an_sbs[0], "a"));
         ASSERT_EQ(CDD_C_SUCCESS,
-                  c_low_sb_append(&an_sb, "struct BigNm { union { struct { int "
-                                          "q; } "));
+                  c_low_sb_append(&an_sbs[0],
+                                  "\nvoid f_ov(void) { int ov[m_ovl]; }\n"));
+
+        ASSERT_EQ(CDD_C_SUCCESS,
+                  c_low_sb_append(
+                      &an_sbs[1],
+                      "struct SubT { int z; };\n"
+                      "typedef struct BigAn {\n#pragma p\n"
+                      "  enum { E_BA = 1 };\n"
+                      "  union { int f0,f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12,"
+                      "f13,f14,f15,f16; struct SubT *sp; int : 0; int ar[2]; "
+                      "struct { int q; } (*fp_ns)(int), ns1[2], ns2; "
+                      "};\n#pragma end\n} BigAn;\n"
+                      "int use_ba(BigAn *m, int *idx, void *vp) {\n"
+                      "  return m[idx[0]].f16 + ((BigAn *)vp)->ns2.q;\n}\n"));
+
+        ASSERT_EQ(CDD_C_SUCCESS,
+                  c_low_sb_append(&an_sbs[2],
+                                  "struct BigNm { union { struct { int q; } "));
         for (di = 0; di < 98; di++)
-          ASSERT_EQ(CDD_C_SUCCESS, c_low_sb_append(&an_sb, "x"));
-        ASSERT_EQ(CDD_C_SUCCESS, c_low_sb_append(&an_sb, "; int "));
+          ASSERT_EQ(CDD_C_SUCCESS, c_low_sb_append(&an_sbs[2], "x"));
+        ASSERT_EQ(CDD_C_SUCCESS, c_low_sb_append(&an_sbs[2], "; int "));
         for (di = 0; di < 98; di++)
-          ASSERT_EQ(CDD_C_SUCCESS, c_low_sb_append(&an_sb, "y"));
-        ASSERT_EQ(CDD_C_SUCCESS, c_low_sb_append(&an_sb, "; }; };\n"));
-        ASSERT_EQ(CDD_C_SUCCESS, c_low_sb_append(&an_sb, "int g_lng[2]; void "
-                                                         "flng(void){ int "));
+          ASSERT_EQ(CDD_C_SUCCESS, c_low_sb_append(&an_sbs[2], "y"));
+        ASSERT_EQ(CDD_C_SUCCESS, c_low_sb_append(&an_sbs[2], "; }; };\n"));
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            c_low_sb_append(&an_sbs[2], "int g_lng[2]; void flng(void){ int "));
         for (di = 0; di < 130; di++)
-          ASSERT_EQ(CDD_C_SUCCESS, c_low_sb_append(&an_sb, "z"));
-        ASSERT_EQ(CDD_C_SUCCESS, c_low_sb_append(&an_sb, "[2] = { [0] = 1 }; "
-                                                         "}\n"));
-      }
-      memset(&cfg, 0, sizeof(cfg));
-      cfg.target_profile = CDD_TARGET_PROFILE_DEFAULT;
-      cfg.target_c89 = 1;
-      {
-        int tot_an = 0;
-        for (fk = 1; fk <= 60; fk++) {
-          int rem = 0;
-          ASSERT_EQ(CDD_C_SUCCESS,
-                    cdd_cst_parse(az_span_create_from_str(an_sb.data), &tree));
-#ifdef CDD_BUILD_TESTS
-          g_gnu_malloc_fail = fk;
-#endif
-          g_cdd_last_alloc_err = cdd_transform_c_lowering(tree, &cfg);
-#ifdef CDD_BUILD_TESTS
-          rem = g_gnu_malloc_fail;
-          g_gnu_malloc_fail = 0;
-#endif
-          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-          tree = NULL;
-          if (rem > 0)
-            break;
-        }
+          ASSERT_EQ(CDD_C_SUCCESS, c_low_sb_append(&an_sbs[2], "z"));
         ASSERT_EQ(CDD_C_SUCCESS,
-                  cdd_cst_parse(az_span_create_from_str(an_sb.data), &tree));
+                  c_low_sb_append(&an_sbs[2], "[2] = { [0] = 1 }; }\n"));
+
+        memset(&cfg, 0, sizeof(cfg));
+        cfg.target_profile = CDD_TARGET_PROFILE_DEFAULT;
+        cfg.target_c89 = 1;
+        for (ai = 0; ai < 3u; ai++) {
+          for (fk = 1; fk <= 60; fk++) {
+            int rem = 0;
+            ASSERT_EQ(
+                CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(an_sbs[ai].data), &tree));
 #ifdef CDD_BUILD_TESTS
-        g_cdd_step_fail = 100000;
+            g_gnu_malloc_fail = fk;
 #endif
-        ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+            g_cdd_last_alloc_err = cdd_transform_c_lowering(tree, &cfg);
 #ifdef CDD_BUILD_TESTS
-        tot_an = 100000 - g_cdd_step_fail;
-        g_cdd_step_fail = 0;
+            rem = g_gnu_malloc_fail;
+            g_gnu_malloc_fail = 0;
 #endif
-        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-        tree = NULL;
-        for (fk = 1; fk <= tot_an; fk++) {
-          ASSERT_EQ(CDD_C_SUCCESS,
-                    cdd_cst_parse(az_span_create_from_str(an_sb.data), &tree));
-#ifdef CDD_BUILD_TESTS
-          g_cdd_step_fail = fk;
-#endif
-          g_cdd_last_alloc_err = cdd_transform_c_lowering(tree, &cfg);
-#ifdef CDD_BUILD_TESTS
-          g_cdd_step_fail = 0;
-#endif
+            ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+            tree = NULL;
+            if (rem > 0)
+              break;
+          }
+          ASSERT_EQ(
+              CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(an_sbs[ai].data), &tree));
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
           ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
           tree = NULL;
+#ifdef CDD_BUILD_TESTS
+          ASSERT_EQ(CDD_C_SUCCESS,
+                    test_c_low_sweep_phases(an_sbs[ai].data, &cfg, 0));
+#endif
+          ASSERT_EQ(CDD_C_SUCCESS, c_low_sb_free(&an_sbs[ai]));
         }
+        memset(&an_sb, 0, sizeof(an_sb));
       }
       ASSERT_EQ(CDD_C_SUCCESS, c_low_sb_free(&an_sb));
 
@@ -5460,22 +5643,26 @@ TEST test_c_lowering_repro_branch_and_fault_completion(void) {
           if (rem > 0)
             break;
         }
-        ASSERT_EQ(CDD_C_SUCCESS,
-                  cdd_cst_parse(az_span_create_from_str(k_mc[mi]), &tree));
-        g_cdd_step_fail = 100000;
-        ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
-        tot_mc_steps = 100000 - g_cdd_step_fail;
-        g_cdd_step_fail = 0;
-        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-        tree = NULL;
-        for (fi = 1; fi <= tot_mc_steps; fi++) {
+        if (mi == 0 || mi == 2) {
           ASSERT_EQ(CDD_C_SUCCESS,
                     cdd_cst_parse(az_span_create_from_str(k_mc[mi]), &tree));
-          g_cdd_step_fail = fi;
-          g_cdd_last_alloc_err = cdd_transform_c_lowering(tree, &cfg);
+          g_cdd_step_fail = 100000;
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+          tot_mc_steps = 100000 - g_cdd_step_fail;
           g_cdd_step_fail = 0;
           ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
           tree = NULL;
+          for (fi = 1; fi <= tot_mc_steps; fi++) {
+            ASSERT_EQ(CDD_C_SUCCESS,
+                      cdd_cst_parse(az_span_create_from_str(k_mc[mi]), &tree));
+            g_cdd_step_fail = fi;
+            g_cdd_last_alloc_err = cdd_transform_c_lowering(tree, &cfg);
+            g_cdd_step_fail = 0;
+            ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+            tree = NULL;
+          }
+        } else {
+          ASSERT_EQ(CDD_C_SUCCESS, test_c_low_sweep_phases(k_mc[mi], &cfg, 1));
         }
       }
 #endif
@@ -5492,10 +5679,11 @@ TEST test_c_lowering_repro_branch_and_fault_completion(void) {
         "static int g_sb2 = !\"a\" &\n&\"b\";\n"
         "void f_unm(int [static restrict 4]);\n"
         "void f_c89_ex(int a[static restrict 4], int x) {\n"
+        "  int w0_cl = [[maybe_unused]] (1);\n"
         "  int *pa[1] = { g_arr };\n"
         "  const int ci_v = 1;\n"
         "  switch (x) { case }\n"
-        "  (void)a; (void)pa; (void)ci_v;\n"
+        "  (void)a; (void)pa; (void)ci_v; (void)w0_cl;\n"
         "  (void)g_sb0; (void)g_sb1; (void)g_sb2;\n}\n",
         "/* \xED\xA0\x80 \xED\x9F\xBF */\n"
         "#define M_SURR 1 // \xED\xA0\x80 \\\n2\n"

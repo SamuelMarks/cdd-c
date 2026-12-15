@@ -8140,6 +8140,10 @@ static NO_DISCARD cdd_c_error_t msvc_find_for_header_semis(
   int fpd = 0;
   size_t fk;
   cdd_c_error_t rc;
+#ifdef CDD_BUILD_TESTS
+  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+    return CDD_C_ERROR_UNKNOWN;
+#endif
 
   *out_lp = 0;
   *out_rp = limit;

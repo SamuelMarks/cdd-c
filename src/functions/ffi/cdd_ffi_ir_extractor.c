@@ -310,7 +310,12 @@ static cdd_c_error_t copy_trivia_chain(const cdd_trivia_t *in_trivia,
   cdd_ffi_trivia_t *tail = NULL;
   const cdd_trivia_t *curr = in_trivia;
 
-  *out_trivia = NULL;
+  while (*out_trivia) {
+    cdd_ffi_trivia_t *old_nxt = (*out_trivia)->next;
+    C_CDD_FREE((*out_trivia)->text);
+    C_CDD_FREE(*out_trivia);
+    *out_trivia = old_nxt;
+  }
 
   while (curr) {
     cdd_ffi_trivia_t *new_node =

@@ -1389,9 +1389,9 @@ int main(int argc, char **argv) {
   RUN_SUITE_RESET(codegen_types_exhaustive_suite);
   RUN_SUITE_RESET(codegen_types_uncovered_suite);
   RUN_SUITE_RESET(openapi_client_gen_suite);
-  RUN_SUITE_RESET(openapi_client_gen_helpers_suite);
-  RUN_SUITE_RESET(openapi_client_gen_mocks_suite);
   RUN_SUITE_RESET(openapi_client_gen_expanded_suite);
+  RUN_SUITE_RESET(openapi_client_gen_mocks_suite);
+  RUN_SUITE_RESET(openapi_client_gen_helpers_suite);
   RUN_SUITE_RESET(codegen_oauth2_error_suite);
   RUN_SUITE_RESET(client_body_suite);
   RUN_SUITE_RESET(client_body_headers_suite);

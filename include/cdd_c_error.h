@@ -85,6 +85,35 @@ C_CDD_EXPORT NO_DISCARD cdd_c_error_t cdd_c_keep_err(cdd_c_error_t primary,
 /** @brief Countdown counter for step-level error-percolation fault injection in
  * tests. */
 extern C_CDD_EXPORT int g_cdd_step_fail;
+
+/**
+ * @brief Per-callsite bounded fault-injection countdown helper for leaf
+ * predicates called inside tight token/byte loops.
+ *
+ * Caps repeated `g_cdd_step_fail` decrements at the exact same `(site_id,
+ * caller_ra)` pair within a single fault-injection run so `O(N^2)` step sweeps
+ * do not re-test identical loop iterations hundreds of times.
+ *
+ * @param[in] site_id Source line identifier of the callee fault point.
+ * @param[in] caller_ra Direct caller return address
+ * (`__builtin_return_address`).
+ * @return `CDD_C_ERROR_UNKNOWN` when `g_cdd_step_fail` decrements to 0, else
+ * `CDD_C_SUCCESS`.
+ */
+C_CDD_EXPORT NO_DISCARD cdd_c_error_t cdd_step_fail_hit(int site_id,
+                                                        const void *caller_ra);
+
+#if defined(__GNUC__) || defined(__clang__)
+/** @brief Evaluates to non-zero when a callsite-deduplicated step fault fires.
+ */
+#define CDD_STEP_FAIL_TRIGGERED()                                              \
+  (g_cdd_step_fail > 0 &&                                                      \
+   cdd_step_fail_hit(__LINE__, __builtin_return_address(0)) != CDD_C_SUCCESS)
+#else
+/** @brief Evaluates to non-zero when a step fault fires. */
+#define CDD_STEP_FAIL_TRIGGERED()                                              \
+  (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+#endif
 #endif
 
 #ifdef __cplusplus

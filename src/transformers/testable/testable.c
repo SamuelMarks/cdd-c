@@ -391,6 +391,7 @@ static NO_DISCARD cdd_c_error_t tst_extract_pp_tail(const char *raw,
   size_t trim_len;
   cdd_c_error_t rc;
 
+  *out_expr = NULL;
 #ifdef CDD_BUILD_TESTS
   if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0) {
     return CDD_C_ERROR_UNKNOWN;
@@ -448,7 +449,13 @@ static NO_DISCARD cdd_c_error_t tst_extract_pp_tail(const char *raw,
   if (rc != CDD_C_SUCCESS) {
     return cdd_c_keep_err(rc, c_low_sb_free(&sb));
   }
-  return c_low_sb_free(&sb);
+  rc = c_low_sb_free(&sb);
+  if (rc != CDD_C_SUCCESS) {
+    C_CDD_FREE(*out_expr);
+    *out_expr = NULL;
+    return rc;
+  }
+  return CDD_C_SUCCESS;
 }
 
 /**
@@ -679,7 +686,13 @@ static NO_DISCARD cdd_c_error_t tst_pp_build_guard(
   if (rc != CDD_C_SUCCESS) {
     return cdd_c_keep_err(rc, c_low_sb_free(&sb));
   }
-  return c_low_sb_free(&sb);
+  rc = c_low_sb_free(&sb);
+  if (rc != CDD_C_SUCCESS) {
+    C_CDD_FREE(*out_guard);
+    *out_guard = NULL;
+    return rc;
+  }
+  return CDD_C_SUCCESS;
 }
 
 /**
@@ -1219,6 +1232,7 @@ static NO_DISCARD cdd_c_error_t tst_format_hoisted_static_name(
     char **out_name) {
   struct c_low_strbuf_t sb;
   cdd_c_error_t rc;
+  *out_name = NULL;
   memset(&sb, 0, sizeof(sb));
   rc = c_low_sb_append(&sb, "__cdd_static_");
   if (rc != CDD_C_SUCCESS) {
@@ -1250,7 +1264,13 @@ static NO_DISCARD cdd_c_error_t tst_format_hoisted_static_name(
   if (rc != CDD_C_SUCCESS) {
     return cdd_c_keep_err(rc, c_low_sb_free(&sb));
   }
-  return c_low_sb_free(&sb);
+  rc = c_low_sb_free(&sb);
+  if (rc != CDD_C_SUCCESS) {
+    C_CDD_FREE(*out_name);
+    *out_name = NULL;
+    return rc;
+  }
+  return CDD_C_SUCCESS;
 }
 
 /**
@@ -2393,6 +2413,7 @@ static NO_DISCARD cdd_c_error_t tst_infer_call_params(const cdd_token_t *toks,
   size_t argc_seen = 0u;
   cdd_c_error_t rc;
 
+  *out_params = NULL;
   memset(&sb, 0, sizeof(sb));
   rc = c_low_sb_append(&sb, "(");
   if (rc != CDD_C_SUCCESS) {
@@ -2441,7 +2462,13 @@ static NO_DISCARD cdd_c_error_t tst_infer_call_params(const cdd_token_t *toks,
   if (rc != CDD_C_SUCCESS) {
     return cdd_c_keep_err(rc, c_low_sb_free(&sb));
   }
-  return c_low_sb_free(&sb);
+  rc = c_low_sb_free(&sb);
+  if (rc != CDD_C_SUCCESS) {
+    C_CDD_FREE(*out_params);
+    *out_params = NULL;
+    return rc;
+  }
+  return CDD_C_SUCCESS;
 }
 
 /**
@@ -2851,7 +2878,13 @@ static NO_DISCARD cdd_c_error_t tst_resolve_reset_fn_name(
   if (rc != CDD_C_SUCCESS) {
     return cdd_c_keep_err(rc, c_low_sb_free(&sb));
   }
-  return c_low_sb_free(&sb);
+  rc = c_low_sb_free(&sb);
+  if (rc != CDD_C_SUCCESS) {
+    C_CDD_FREE(*out_name);
+    *out_name = NULL;
+    return rc;
+  }
+  return CDD_C_SUCCESS;
 }
 
 /**
@@ -2877,6 +2910,7 @@ static NO_DISCARD cdd_c_error_t tst_build_snapshot_base_type(
   int need_sp = 0;
   cdd_c_error_t rc;
 
+  *out_base = NULL;
   memset(&sb, 0, sizeof(sb));
   if (synth_tag != NULL) {
     rc = c_low_sb_append_len(&sb, (const char *)toks[untagged_idx].start,
@@ -2892,7 +2926,13 @@ static NO_DISCARD cdd_c_error_t tst_build_snapshot_base_type(
     if (rc != CDD_C_SUCCESS) {
       return cdd_c_keep_err(rc, c_low_sb_free(&sb));
     }
-    return c_low_sb_free(&sb);
+    rc = c_low_sb_free(&sb);
+    if (rc != CDD_C_SUCCESS) {
+      C_CDD_FREE(*out_base);
+      *out_base = NULL;
+      return rc;
+    }
+    return CDD_C_SUCCESS;
   }
 
   for (k = decl_s; k < specs_e; k++) {
@@ -2949,7 +2989,13 @@ static NO_DISCARD cdd_c_error_t tst_build_snapshot_base_type(
   if (rc != CDD_C_SUCCESS) {
     return cdd_c_keep_err(rc, c_low_sb_free(&sb));
   }
-  return c_low_sb_free(&sb);
+  rc = c_low_sb_free(&sb);
+  if (rc != CDD_C_SUCCESS) {
+    C_CDD_FREE(*out_base);
+    *out_base = NULL;
+    return rc;
+  }
+  return CDD_C_SUCCESS;
 }
 
 /**
@@ -2970,6 +3016,7 @@ static NO_DISCARD cdd_c_error_t tst_inject_synthetic_tag(cdd_cst_tree_t *tree,
                                                          char **out_tag) {
   struct c_low_strbuf_t tsb;
   cdd_c_error_t rc;
+  *out_tag = NULL;
   memset(&tsb, 0, sizeof(tsb));
   rc = c_low_sb_append(&tsb, " __cdd_rst_tag_");
   if (rc != CDD_C_SUCCESS) {
@@ -2987,7 +3034,13 @@ static NO_DISCARD cdd_c_error_t tst_inject_synthetic_tag(cdd_cst_tree_t *tree,
   if (rc != CDD_C_SUCCESS) {
     return cdd_c_keep_err(rc, c_low_sb_free(&tsb));
   }
-  return c_low_sb_free(&tsb);
+  rc = c_low_sb_free(&tsb);
+  if (rc != CDD_C_SUCCESS) {
+    C_CDD_FREE(*out_tag);
+    *out_tag = NULL;
+    return rc;
+  }
+  return CDD_C_SUCCESS;
 }
 
 /**
