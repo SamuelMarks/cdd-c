@@ -43,6 +43,11 @@ static cdd_c_error_t test_c_low_token_hash(const cdd_cst_tree_t *tree,
   unsigned long h = 2166136261UL;
   size_t i;
   h = (h ^ (unsigned long)tree->base_tokens->size) * 16777619UL;
+  h = (h ^ (unsigned long)tree->num_synthesized) * 16777619UL;
+  h = (h ^ (unsigned long)tree->num_strings) * 16777619UL;
+  h = (h ^
+       (unsigned long)(tree->root != NULL ? tree->root->num_children : 0u)) *
+      16777619UL;
   for (i = 0; i < tree->base_tokens->size; i++) {
     const cdd_token_t *tk = &tree->base_tokens->tokens[i];
     h = (h ^ (unsigned long)tk->kind) * 16777619UL;
@@ -79,10 +84,12 @@ static cdd_c_error_t test_c_low_sweep_phases(const char *tu_src,
   int dce_steps = 0;
   int mod_mutated = 0;
   int leg_mutated = 0;
+  int dce_mutated = 0;
   int fi;
   unsigned long h0 = 0;
   unsigned long h1 = 0;
   unsigned long h2 = 0;
+  unsigned long h3 = 0;
   cdd_cst_tree_t *t = NULL;
   struct c_lowering_ctx_t lctx;
   cdd_c_error_t rc;
@@ -108,10 +115,10 @@ static cdd_c_error_t test_c_low_sweep_phases(const char *tu_src,
     rc = cdd_cst_parse(az_span_create_from_str(tu_src), &t);
     if (rc != CDD_C_SUCCESS)
       return rc;
-    g_cdd_step_fail = 100000;
+    CDD_STEP_FAIL_BEGIN(100000);
     rc = cdd_transform_c_lowering(t, cfg);
     tot_ms = 100000 - g_cdd_step_fail;
-    g_cdd_step_fail = 0;
+    CDD_STEP_FAIL_BEGIN(0);
     rc = cdd_c_keep_err(rc, cdd_cst_tree_free(t));
     t = NULL;
     if (rc != CDD_C_SUCCESS)
@@ -120,9 +127,9 @@ static cdd_c_error_t test_c_low_sweep_phases(const char *tu_src,
       rc = cdd_cst_parse(az_span_create_from_str(tu_src), &t);
       if (rc != CDD_C_SUCCESS)
         return rc;
-      g_cdd_step_fail = fi;
+      CDD_STEP_FAIL_BEGIN(fi);
       g_cdd_last_alloc_err = cdd_transform_c_lowering(t, cfg);
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
       rc = cdd_cst_tree_free(t);
       t = NULL;
       if (rc != CDD_C_SUCCESS)
@@ -151,29 +158,33 @@ static cdd_c_error_t test_c_low_sweep_phases(const char *tu_src,
     rc = cdd_c_keep_err(rc, cdd_cst_scope_env_free(lctx.sem_env));
     return cdd_c_keep_err(rc, cdd_cst_tree_free(t));
   }
-  g_cdd_step_fail = 100000;
+  CDD_STEP_FAIL_BEGIN(100000);
   rc = c_lower_modern_passes(&lctx);
   mod_steps = 100000 - g_cdd_step_fail;
-  g_cdd_step_fail = 0;
+  CDD_STEP_FAIL_BEGIN(0);
   if (rc == CDD_C_SUCCESS)
     rc = test_c_low_token_hash(t, &h1);
   mod_mutated = (h1 != h0) ? 1 : 0;
+  h2 = h1;
 
   if (rc == CDD_C_SUCCESS && is_legacy_c89) {
-    g_cdd_step_fail = 100000;
+    CDD_STEP_FAIL_BEGIN(100000);
     rc = c_lower_legacy_passes(&lctx);
     leg_steps = 100000 - g_cdd_step_fail;
-    g_cdd_step_fail = 0;
+    CDD_STEP_FAIL_BEGIN(0);
     if (rc == CDD_C_SUCCESS)
       rc = test_c_low_token_hash(t, &h2);
     leg_mutated = (h2 != h1) ? 1 : 0;
   }
 
   if (rc == CDD_C_SUCCESS && with_dce && (is_msvc || is_legacy_c89)) {
-    g_cdd_step_fail = 100000;
+    CDD_STEP_FAIL_BEGIN(100000);
     rc = c_lower_const_zero_dce(&lctx);
     dce_steps = 100000 - g_cdd_step_fail;
-    g_cdd_step_fail = 0;
+    CDD_STEP_FAIL_BEGIN(0);
+    if (rc == CDD_C_SUCCESS)
+      rc = test_c_low_token_hash(t, &h3);
+    dce_mutated = (h3 != h2) ? 1 : 0;
   }
 
   rc = cdd_c_keep_err(rc, cdd_cst_scope_env_free(lctx.sem_env));
@@ -182,7 +193,7 @@ static cdd_c_error_t test_c_low_sweep_phases(const char *tu_src,
   if (rc != CDD_C_SUCCESS)
     return rc;
 
-  if (mod_mutated || !leg_mutated) {
+  if (mod_mutated || (!leg_mutated && !dce_mutated)) {
     for (fi = 1; fi <= mod_steps; fi++) {
       rc = cdd_cst_parse(az_span_create_from_str(tu_src), &t);
       if (rc != CDD_C_SUCCESS)
@@ -198,9 +209,9 @@ static cdd_c_error_t test_c_low_sweep_phases(const char *tu_src,
                                           &lctx.sem_env);
       if (rc != CDD_C_SUCCESS)
         return cdd_c_keep_err(rc, cdd_cst_tree_free(t));
-      g_cdd_step_fail = fi;
+      CDD_STEP_FAIL_BEGIN(fi);
       g_cdd_last_alloc_err = c_lower_modern_passes(&lctx);
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
       rc = cdd_cst_scope_env_free(lctx.sem_env);
       rc = cdd_c_keep_err(rc, cdd_cst_tree_free(t));
       t = NULL;
@@ -209,7 +220,7 @@ static cdd_c_error_t test_c_low_sweep_phases(const char *tu_src,
     }
   }
 
-  if (is_legacy_c89 && (leg_mutated || !mod_mutated)) {
+  if (is_legacy_c89 && (leg_mutated || (!mod_mutated && !dce_mutated))) {
     for (fi = 1; fi <= leg_steps; fi++) {
       rc = cdd_cst_parse(az_span_create_from_str(tu_src), &t);
       if (rc != CDD_C_SUCCESS)
@@ -232,9 +243,9 @@ static cdd_c_error_t test_c_low_sweep_phases(const char *tu_src,
           return cdd_c_keep_err(rc, cdd_cst_tree_free(t));
         }
       }
-      g_cdd_step_fail = fi;
+      CDD_STEP_FAIL_BEGIN(fi);
       g_cdd_last_alloc_err = c_lower_legacy_passes(&lctx);
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
       rc = cdd_cst_scope_env_free(lctx.sem_env);
       rc = cdd_c_keep_err(rc, cdd_cst_tree_free(t));
       t = NULL;
@@ -243,7 +254,7 @@ static cdd_c_error_t test_c_low_sweep_phases(const char *tu_src,
     }
   }
 
-  if (with_dce && dce_steps > 1) {
+  if (with_dce && dce_mutated && dce_steps > 1) {
     for (fi = 1; fi <= dce_steps; fi++) {
       rc = cdd_cst_parse(az_span_create_from_str(tu_src), &t);
       if (rc != CDD_C_SUCCESS)
@@ -273,9 +284,9 @@ static cdd_c_error_t test_c_low_sweep_phases(const char *tu_src,
           return cdd_c_keep_err(rc, cdd_cst_tree_free(t));
         }
       }
-      g_cdd_step_fail = fi;
+      CDD_STEP_FAIL_BEGIN(fi);
       g_cdd_last_alloc_err = c_lower_const_zero_dce(&lctx);
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
       rc = cdd_cst_scope_env_free(lctx.sem_env);
       rc = cdd_c_keep_err(rc, cdd_cst_tree_free(t));
       t = NULL;
@@ -4892,6 +4903,17 @@ TEST test_c_lowering_repro_branch_and_fault_completion(void) {
     sb.err = CDD_C_ERROR_MEMORY;
     ASSERT_EQ(CDD_C_ERROR_MEMORY, c_low_sb_append(&sb, "abc"));
     ASSERT_EQ(CDD_C_SUCCESS, c_low_sb_free(&sb));
+
+#ifdef CDD_BUILD_TESTS
+    /* Trailing EOF comment UTF-8 sanitization fault percolation */
+    {
+      cdd_transform_config_t tr_cfg;
+      memset(&tr_cfg, 0, sizeof(tr_cfg));
+      tr_cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                test_c_low_sweep_phases("int g_tr_u; /* \xf6 */", &tr_cfg, 0));
+    }
+#endif
   }
 
   /* Pipeline `(struct S){}` through GNU + C_LOWERING (hits `" char _pad; }"`)
@@ -6056,18 +6078,6 @@ TEST test_c_lowering_wave02_typedef_attrs_ckd_and_hoist(void) {
     }
     cfg.target_profile = CDD_TARGET_PROFILE_MSVC_LEGACY;
     cfg.target_c89 = 1;
-    for (fk = 1; fk <= 250; fk++) {
-      cdd_c_error_t frc;
-      tree = NULL;
-      ASSERT_EQ(CDD_C_SUCCESS,
-                cdd_cst_parse(az_span_create_from_str(k_leg_anon), &tree));
-      g_cdd_step_fail = fk;
-      frc = cdd_transform_c_lowering(tree, &cfg);
-      g_cdd_step_fail = 0;
-      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-      if (frc == CDD_C_SUCCESS)
-        break;
-    }
     for (fk = 1; fk <= 500; fk++) {
       cdd_c_error_t frc;
       tree = NULL;
@@ -6080,20 +6090,7 @@ TEST test_c_lowering_wave02_typedef_attrs_ckd_and_hoist(void) {
       if (frc == CDD_C_SUCCESS)
         break;
     }
-    for (fk = 1; fk <= 6000; fk++) {
-      int rem = 0;
-      cdd_c_error_t frc;
-      tree = NULL;
-      ASSERT_EQ(CDD_C_SUCCESS,
-                cdd_cst_parse(az_span_create_from_str(k_leg_anon), &tree));
-      g_cdd_step_fail = fk;
-      frc = cdd_transform_c_lowering(tree, &cfg);
-      rem = g_cdd_step_fail;
-      g_cdd_step_fail = 0;
-      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-      if (frc == CDD_C_SUCCESS && rem > 0)
-        break;
-    }
+    ASSERT_EQ(CDD_C_SUCCESS, test_c_low_sweep_phases(k_leg_anon, &cfg, 0));
   }
 #endif
 
@@ -8732,21 +8729,8 @@ TEST test_c_lowering_ws4_65_compound_literals_and_desig_inits(void) {
     cfg.target_c89 = 1;
     for (fi = 0; fi < sizeof(k_faults_65) / sizeof(k_faults_65[0]); fi++) {
       int fk;
-      for (fk = 1; fk <= 2200; fk++) {
-        cdd_c_error_t frc;
-        int rem = 0;
-        ASSERT_EQ(
-            CDD_C_SUCCESS,
-            cdd_cst_parse(az_span_create_from_str(k_faults_65[fi]), &tree));
-        g_cdd_step_fail = fk;
-        frc = cdd_transform_c_lowering(tree, &cfg);
-        rem = g_cdd_step_fail;
-        g_cdd_step_fail = 0;
-        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-        tree = NULL;
-        if (frc == CDD_C_SUCCESS && rem > 0)
-          break;
-      }
+      ASSERT_EQ(CDD_C_SUCCESS,
+                test_c_low_sweep_phases(k_faults_65[fi], &cfg, 0));
       for (fk = 1; fk <= 600; fk++) {
         cdd_c_error_t frc;
         int rem = 0;
@@ -9214,21 +9198,8 @@ TEST test_c_lowering_ws4_66_bool_conversions(void) {
     cfg.target_c89 = 1;
     for (fi = 0; fi < sizeof(k_faults_66) / sizeof(k_faults_66[0]); fi++) {
       int fk;
-      for (fk = 1; fk <= 4000; fk++) {
-        cdd_c_error_t frc;
-        int rem = 0;
-        ASSERT_EQ(
-            CDD_C_SUCCESS,
-            cdd_cst_parse(az_span_create_from_str(k_faults_66[fi]), &tree));
-        g_cdd_step_fail = fk;
-        frc = cdd_transform_c_lowering(tree, &cfg);
-        rem = g_cdd_step_fail;
-        g_cdd_step_fail = 0;
-        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-        tree = NULL;
-        if (frc == CDD_C_SUCCESS && rem > 0)
-          break;
-      }
+      ASSERT_EQ(CDD_C_SUCCESS,
+                test_c_low_sweep_phases(k_faults_66[fi], &cfg, 0));
       for (fk = 1; fk <= 400; fk++) {
         cdd_c_error_t frc;
         int rem = 0;
@@ -10691,20 +10662,7 @@ TEST test_c_lowering_ws5_73_packed_atomic_u8_and_mem_casts(void) {
       if (frc == CDD_C_SUCCESS && rem > 0)
         break;
     }
-    for (fk = 1; fk <= 6000; fk++) {
-      cdd_c_error_t frc;
-      int rem = 0;
-      ASSERT_EQ(CDD_C_SUCCESS,
-                cdd_cst_parse(az_span_create_from_str(full_c73), &tree));
-      g_cdd_step_fail = fk;
-      frc = cdd_transform_c_lowering(tree, &cfg);
-      rem = g_cdd_step_fail;
-      g_cdd_step_fail = 0;
-      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-      tree = NULL;
-      if (frc == CDD_C_SUCCESS && rem > 0)
-        break;
-    }
+    ASSERT_EQ(CDD_C_SUCCESS, test_c_low_sweep_phases(full_c73, &cfg, 0));
     for (fk = 1; fk <= 150; fk++) {
       cdd_c_error_t frc;
       int rem = 0;
@@ -11039,40 +10997,82 @@ TEST test_c_lowering_ws5_75_preproc_c4067_c5106(void) {
 }
 
 /**
- * @brief Suite registration for `transformer_c_lowering_suite`.
+ * @brief Suite registration shard 1/8 for `transformer_c_lowering_suite`.
  */
 SUITE(transformer_c_lowering_suite) {
   RUN_TEST(test_c_lowering_phase_3_1_modern_and_vla_hybrid);
   RUN_TEST(test_c_lowering_phase_3_2_legacy_msvc_c89);
   RUN_TEST(test_c_lowering_phase_3_3_interop);
   RUN_TEST(test_c_lowering_errors_and_oom);
+  RUN_TEST(test_c_lowering_ws5_73_packed_atomic_u8_and_mem_casts);
+}
+
+/**
+ * @brief Suite registration shard 2/8 for `transformer_c_lowering_p2_suite`.
+ */
+SUITE(transformer_c_lowering_p2_suite) {
+  RUN_TEST(test_c_lowering_complete_coverage);
   RUN_TEST(test_c_lowering_branches_and_pipeline_c89);
   RUN_TEST(test_c_lowering_golden_exhaustive_legacy_modern);
-  RUN_TEST(test_c_lowering_complete_coverage);
+}
+
+/**
+ * @brief Suite registration shard 3/8 for `transformer_c_lowering_p3_suite`.
+ */
+SUITE(transformer_c_lowering_p3_suite) {
+  RUN_TEST(test_c_lowering_repro_branch_and_fault_completion);
+}
+
+/**
+ * @brief Suite registration shard 4/8 for `transformer_c_lowering_p4_suite`.
+ */
+SUITE(transformer_c_lowering_p4_suite) {
   RUN_TEST(test_c_lowering_modern_branch_completion);
   RUN_TEST(test_c_lowering_legacy_branch_completion);
   RUN_TEST(test_cross_pass_pipeline_and_int128_coverage);
+  RUN_TEST(test_c_lowering_repro_8_desig_struct_arrays_and_cl);
+}
+
+/**
+ * @brief Suite registration shard 5/8 for `transformer_c_lowering_p5_suite`.
+ */
+SUITE(transformer_c_lowering_p5_suite) {
   RUN_TEST(test_c_lowering_multidim_vla_cl_desig_and_gnu_pipeline);
   RUN_TEST(test_c_lowering_long_tokens_and_attr_caps);
   RUN_TEST(test_c_lowering_const_block_cl_and_nested_file_cl);
   RUN_TEST(test_c_lowering_zero_patch_branch_completion);
+  RUN_TEST(test_c_lowering_wave02_typedef_attrs_ckd_and_hoist);
+}
+
+/**
+ * @brief Suite registration shard 6/8 for `transformer_c_lowering_p6_suite`.
+ */
+SUITE(transformer_c_lowering_p6_suite) {
   RUN_TEST(test_c_lowering_repro_1_2_3_anon_atomic_c23_safety);
   RUN_TEST(test_c_lowering_repro_4_5_inline_param_watcom_hygiene);
   RUN_TEST(test_c_lowering_repro_6_7_hoisting_for_vla_const_fold);
-  RUN_TEST(test_c_lowering_repro_8_desig_struct_arrays_and_cl);
-  RUN_TEST(test_c_lowering_repro_branch_and_fault_completion);
-  RUN_TEST(test_c_lowering_wave02_typedef_attrs_ckd_and_hoist);
+  RUN_TEST(test_c_lowering_ws4_61_64_hoisting_const_and_str_arrays);
+  RUN_TEST(test_c_lowering_ws4_67_ieee754_div0);
+}
+
+/**
+ * @brief Suite registration shard 7/8 for `transformer_c_lowering_p7_suite`.
+ */
+SUITE(transformer_c_lowering_p7_suite) {
   RUN_TEST(test_c_lowering_cl_disambig_reparse_and_array_hoist);
   RUN_TEST(test_c_lowering_dynamic_atomic_vars_scaling_and_oom);
   RUN_TEST(test_c_lowering_modern_and_legacy_100pct_completion);
-  RUN_TEST(test_c_lowering_ws3_noreturn_restrict_and_inline_hygiene);
-  RUN_TEST(test_c_lowering_ws4_61_64_hoisting_const_and_str_arrays);
   RUN_TEST(test_c_lowering_ws4_65_compound_literals_and_desig_inits);
+}
+
+/**
+ * @brief Suite registration shard 8/8 for `transformer_c_lowering_p8_suite`.
+ */
+SUITE(transformer_c_lowering_p8_suite) {
+  RUN_TEST(test_c_lowering_ws3_noreturn_restrict_and_inline_hygiene);
   RUN_TEST(test_c_lowering_ws4_66_bool_conversions);
-  RUN_TEST(test_c_lowering_ws4_67_ieee754_div0);
   RUN_TEST(test_c_lowering_ws4_68_const_zero_dce);
   RUN_TEST(test_c_lowering_ws4_69_sa_maxalign_countof_fam_c89);
-  RUN_TEST(test_c_lowering_ws5_73_packed_atomic_u8_and_mem_casts);
   RUN_TEST(test_c_lowering_ws5_75_preproc_c4067_c5106);
 }
 

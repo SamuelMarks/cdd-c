@@ -686,6 +686,87 @@ c_lower_msvc_stack_fam(struct c_lowering_ctx_t *ctx, int *io_mutated);
 C_CDD_EXPORT NO_DISCARD cdd_c_error_t
 c_low_sanitize_msvc_preproc_c4067_c5106(cdd_cst_tree_t *tree);
 
+#ifdef CDD_BUILD_TESTS
+/** @brief Default per-TU caller line salt for `c_lowering` callsite tags. */
+#define C_LOW_FILE_SALT 0
+
+/** @brief Callsite-tracking wrapper for `c_low_is_ident_tok`. */
+#define c_low_is_ident_tok(tok, out_is_id)                                     \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_is_ident_tok((tok), (out_is_id)))
+/** @brief Callsite-tracking wrapper for `c_low_is_pp_tok`. */
+#define c_low_is_pp_tok(tok, out_is_pp)                                        \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__, c_low_is_pp_tok((tok), (out_is_pp)))
+/** @brief Callsite-tracking wrapper for `c_low_is_cvr_qual_tok`. */
+#define c_low_is_cvr_qual_tok(tok, out_is_cvr)                                 \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_is_cvr_qual_tok((tok), (out_is_cvr)))
+/** @brief Callsite-tracking wrapper for `c_low_prev_nz`. */
+#define c_low_prev_nz(toks, idx, out_idx)                                      \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_prev_nz((toks), (idx), (out_idx)))
+/** @brief Callsite-tracking wrapper for `c_low_next_nz`. */
+#define c_low_next_nz(toks, idx, limit, out_idx)                               \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_next_nz((toks), (idx), (limit), (out_idx)))
+/** @brief Callsite-tracking wrapper for `c_low_scan_init_item_end`. */
+#define c_low_scan_init_item_end(toks, start, limit, stop_at_pp, out_end)      \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_scan_init_item_end((toks), (start), (limit),             \
+                                         (stop_at_pp), (out_end)))
+/** @brief Callsite-tracking wrapper for `c_low_tok_eq`. */
+#define c_low_tok_eq(tok, str, out_eq)                                         \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_tok_eq((tok), (str), (out_eq)))
+/** @brief Callsite-tracking wrapper for `c_low_tok_starts_with`. */
+#define c_low_tok_starts_with(tok, prefix, out_sw)                             \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_tok_starts_with((tok), (prefix), (out_sw)))
+/** @brief Callsite-tracking wrapper for `c_low_skip_hspace`. */
+#define c_low_skip_hspace(s, p, len, out_p)                                    \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_skip_hspace((s), (p), (len), (out_p)))
+/** @brief Callsite-tracking wrapper for `c_low_has_word_at`. */
+#define c_low_has_word_at(s, len, pos, word, out_has)                          \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_has_word_at((s), (len), (pos), (word), (out_has)))
+/** @brief Callsite-tracking wrapper for `c_low_scan_quoted`. */
+#define c_low_scan_quoted(s, p, len, out_p)                                    \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_scan_quoted((s), (p), (len), (out_p)))
+/** @brief Callsite-tracking wrapper for `c_low_next_code_tok`. */
+#define c_low_next_code_tok(toks, idx, limit, out_idx)                         \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_next_code_tok((toks), (idx), (limit), (out_idx)))
+/** @brief Callsite-tracking wrapper for `c_low_find_matching_delim`. */
+#define c_low_find_matching_delim(toks, open_idx, limit, out_close)            \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      c_low_find_matching_delim((toks), (open_idx), (limit), (out_close)))
+/** @brief Callsite-tracking wrapper for `c_low_lbrace_is_agg`. */
+#define c_low_lbrace_is_agg(toks, lb_idx, allow_enum, out_is_enum, out_is_agg) \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_lbrace_is_agg((toks), (lb_idx), (allow_enum),            \
+                                    (out_is_enum), (out_is_agg)))
+/** @brief Callsite-tracking wrapper for `c_low_opt_scope_lookup`. */
+#define c_low_opt_scope_lookup(scope, name, kind, out_sym)                     \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_opt_scope_lookup((scope), (name), (kind), (out_sym)))
+/** @brief Callsite-tracking wrapper for `c_low_slice_text`. */
+#define c_low_slice_text(toks, s, e_excl, buf, cap)                            \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_slice_text((toks), (s), (e_excl), (buf), (cap)))
+/** @brief Callsite-tracking wrapper for `c_low_find_matching_rbrace`. */
+#define c_low_find_matching_rbrace(toks, lb_idx, limit, out_idx)               \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      c_low_find_matching_rbrace((toks), (lb_idx), (limit), (out_idx)))
+/** @brief Callsite-tracking wrapper for `c_low_scope_at_tok`. */
+#define c_low_scope_at_tok(ctx, scope, tok_idx, out_scope)                     \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_scope_at_tok((ctx), (scope), (tok_idx), (out_scope)))
+#endif
+
 #ifdef __cplusplus
 }
 #endif /* __cplusplus */

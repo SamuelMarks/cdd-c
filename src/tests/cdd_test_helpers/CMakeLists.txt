@@ -12,11 +12,8 @@ target_include_directories(cdd_test_helpers PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>"
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>"
 )
-target_link_libraries(cdd_test_helpers PUBLIC c_cdd)
-
-if(TARGET Threads::Threads)
-    target_link_libraries(cdd_test_helpers PUBLIC Threads::Threads)
-endif()
-if(WIN32)
-    target_link_libraries(cdd_test_helpers PUBLIC ws2_32)
-endif()
+target_link_libraries(cdd_test_helpers PUBLIC
+    c_cdd
+    $<$<TARGET_EXISTS:Threads::Threads>:Threads::Threads>
+    $<$<PLATFORM_ID:Windows>:ws2_32>
+)

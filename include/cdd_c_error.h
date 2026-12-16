@@ -86,34 +86,78 @@ C_CDD_EXPORT NO_DISCARD cdd_c_error_t cdd_c_keep_err(cdd_c_error_t primary,
  * tests. */
 extern C_CDD_EXPORT int g_cdd_step_fail;
 
+/** @brief Caller source line tag captured at leaf-helper callsites in tests. */
+extern C_CDD_EXPORT int g_cdd_step_caller_id;
+
+/** @brief Monotonic fault-sweep generation counter for O(1) table resets. */
+extern C_CDD_EXPORT unsigned long g_cdd_step_run_id;
+
 /**
- * @brief Per-callsite bounded fault-injection countdown helper for leaf
- * predicates called inside tight token/byte loops.
+ * @brief Per-callsite bounded fault-injection countdown helper for arbitrary
+ * step counters called inside tight loops.
  *
- * Caps repeated `g_cdd_step_fail` decrements at the exact same `(site_id,
- * caller_ra)` pair within a single fault-injection run so `O(N^2)` step sweeps
- * do not re-test identical loop iterations hundreds of times.
+ * Caps repeated `*counter_ptr` decrements at the exact same `(site_id,
+ * caller_id)` pair within a single fault-injection run using O(1) generation
+ * numbering without GNU extensions or per-iteration table `memset`.
+ *
+ * @param[in,out] counter_ptr Countdown fault counter to decrement.
+ * @param[in] site_id Source line identifier of the callee fault point.
+ * @param[in] caller_id Explicit caller tag, or 0 to consume
+ * `g_cdd_step_caller_id`.
+ * @param[in] fail_rc Error code returned when `*counter_ptr` decrements to 0.
+ * @return `fail_rc` when `*counter_ptr` reaches 0, else `CDD_C_SUCCESS`.
+ */
+C_CDD_EXPORT NO_DISCARD cdd_c_error_t cdd_step_fail_hit_ptr(
+    int *counter_ptr, int site_id, int caller_id, cdd_c_error_t fail_rc);
+
+/**
+ * @brief Per-callsite bounded fault-injection countdown helper for
+ * `g_cdd_step_fail` in leaf predicates called inside tight token/byte loops.
  *
  * @param[in] site_id Source line identifier of the callee fault point.
- * @param[in] caller_ra Direct caller return address
- * (`__builtin_return_address`).
+ * @param[in] caller_id Explicit caller tag, or 0 to consume
+ * `g_cdd_step_caller_id`.
  * @return `CDD_C_ERROR_UNKNOWN` when `g_cdd_step_fail` decrements to 0, else
  * `CDD_C_SUCCESS`.
  */
 C_CDD_EXPORT NO_DISCARD cdd_c_error_t cdd_step_fail_hit(int site_id,
-                                                        const void *caller_ra);
+                                                        int caller_id);
 
-#if defined(__GNUC__) || defined(__clang__)
+/**
+ * @brief Starts a fresh fault-injection run for `g_cdd_step_fail` in O(1).
+ *
+ * @param[in] val Initial countdown step index (`>= 0`).
+ */
+#define CDD_STEP_FAIL_BEGIN(val)                                               \
+  do {                                                                         \
+    ++g_cdd_step_run_id;                                                       \
+    g_cdd_step_caller_id = 0;                                                  \
+    g_cdd_step_fail = (val);                                                   \
+  } while (0)
+
+/**
+ * @brief Stores `caller_id` into `g_cdd_step_caller_id` across a C89
+ * function-call sequence point.
+ *
+ * @param[in] caller_id Caller source line identifier.
+ * @return 0.
+ */
+C_CDD_EXPORT int test_cdd_step_set_caller(int caller_id);
+
+/**
+ * @brief Records `line_tag` in `g_cdd_step_caller_id` before evaluating
+ * `call_expr` using a sequence-point-safe ISO C89 comma expression.
+ *
+ * @param[in] line_tag Caller source line identifier.
+ * @param[in] call_expr Function call expression returning `cdd_c_error_t`.
+ */
+#define CDD_STEP_CALL(line_tag, call_expr)                                     \
+  (test_cdd_step_set_caller((int)(line_tag)), (call_expr))
+
 /** @brief Evaluates to non-zero when a callsite-deduplicated step fault fires.
  */
 #define CDD_STEP_FAIL_TRIGGERED()                                              \
-  (g_cdd_step_fail > 0 &&                                                      \
-   cdd_step_fail_hit(__LINE__, __builtin_return_address(0)) != CDD_C_SUCCESS)
-#else
-/** @brief Evaluates to non-zero when a step fault fires. */
-#define CDD_STEP_FAIL_TRIGGERED()                                              \
-  (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
-#endif
+  (g_cdd_step_fail > 0 && cdd_step_fail_hit(__LINE__, 0) != CDD_C_SUCCESS)
 #endif
 
 #ifdef __cplusplus

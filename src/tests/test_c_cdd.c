@@ -1082,6 +1082,9 @@ static void reset_mocks(void) {
           g_str_unquote_malloc_fail = 0;
           /* extern C_CDD_EXPORT int g_io_calls; (moved to global) */
           g_io_calls = 0;
+          CDD_STEP_FAIL_BEGIN(0);
+          g_ffi_emit_fail_step = 0;
+          g_ffi_fast_sink_io = 0;
           CDD_TEST_MUST_SUCCEED(cdd_json_set_allocation_functions(NULL, NULL));
         }
       }
@@ -1311,7 +1314,21 @@ int main(int argc, char **argv) {
   RUN_SUITE_RESET(crypto_suite);
   RUN_SUITE_RESET(c_cdd_int128_suite);
   RUN_SUITE_RESET(transformer_msvc_port_suite);
+  RUN_SUITE_RESET(transformer_msvc_port_p2_suite);
+  RUN_SUITE_RESET(transformer_msvc_port_p3_suite);
+  RUN_SUITE_RESET(transformer_msvc_port_p4_suite);
+  RUN_SUITE_RESET(ffi_ocaml_fortran_cobol_suite);
+  RUN_SUITE_RESET(ffi_ocaml_fortran_cobol_p2_suite);
+  RUN_SUITE_RESET(ffi_ocaml_fortran_cobol_p3_suite);
+  RUN_SUITE_RESET(transformer_gnu_standardizer_internals_coverage_suite);
   RUN_SUITE_RESET(transformer_c_lowering_suite);
+  RUN_SUITE_RESET(transformer_c_lowering_p2_suite);
+  RUN_SUITE_RESET(transformer_c_lowering_p3_suite);
+  RUN_SUITE_RESET(transformer_c_lowering_p4_suite);
+  RUN_SUITE_RESET(transformer_c_lowering_p5_suite);
+  RUN_SUITE_RESET(transformer_c_lowering_p6_suite);
+  RUN_SUITE_RESET(transformer_c_lowering_p7_suite);
+  RUN_SUITE_RESET(transformer_c_lowering_p8_suite);
   RUN_SUITE_RESET(transformer_extern_c_suite);
   RUN_SUITE_RESET(transformer_extern_c_coverage_suite);
   RUN_SUITE_RESET(transformer_macros_suite);
@@ -1322,7 +1339,6 @@ int main(int argc, char **argv) {
   RUN_SUITE_RESET(ffi_variadic_suite);
   RUN_SUITE_RESET(ffi_emitters_suite);
   RUN_SUITE_RESET(ffi_emitters_edge_suite);
-  RUN_SUITE_RESET(ffi_ocaml_fortran_cobol_suite);
   RUN_SUITE_RESET(cli_gen_suite);
   RUN_SUITE_RESET(codegen_cli_suite);
   RUN_SUITE_RESET(codegen_json_suite);
@@ -1435,7 +1451,6 @@ int main(int argc, char **argv) {
   RUN_SUITE_RESET(c2openapi_op_coverage_suite);
   RUN_SUITE_RESET(c2openapi_schema_suite);
   RUN_SUITE_RESET(transformer_gnu_standardizer_internals_suite);
-  RUN_SUITE_RESET(transformer_gnu_standardizer_internals_coverage_suite);
   RUN_SUITE_RESET(cdd_c_error_suite);
   RUN_SUITE_RESET(arazzo_types_suite);
   RUN_SUITE_RESET(arazzo_expr_suite);

@@ -24,7 +24,7 @@ configure_file("${TORTURE_INPUT}" "${_in_c}" COPYONLY)
 
 set(_cmd_prefix "")
 if(DEFINED EMULATOR AND NOT "${EMULATOR}" STREQUAL "")
-    set(_cmd_prefix "${EMULATOR}")
+    string(REPLACE "|" ";" _cmd_prefix "${EMULATOR}")
 endif()
 
 function(cdd_compile_and_run_torture label out_exe)
@@ -114,6 +114,14 @@ if(DEFINED C_COMPILER AND NOT "${C_COMPILER}" STREQUAL "")
             "${_exe}"
             "${C_COMPILER}" -std=c89 -Wall -Wextra -pedantic -Werror
             "-I${INCLUDE_DIR}" "${WORK_DIR}/torture_iso-c89.c" -o "${_exe}"
+        )
+    elseif(COMPILER_ID MATCHES "Watcom")
+        set(_exe "${WORK_DIR}/torture_ow.exe")
+        cdd_compile_and_run_torture(
+            "OpenWatcom C89"
+            "${_exe}"
+            "${C_COMPILER}" -q -wx -we "-i=${INCLUDE_DIR}"
+            "${WORK_DIR}/torture_legacy.c" "-fe=${_exe}"
         )
     endif()
 endif()

@@ -78,6 +78,29 @@ TEST test_cdd_c_strerror(void) {
   ASSERT_EQ(CDD_C_ERROR_MEMORY, CDD_C_FIRST_ERR(rc, CDD_C_SUCCESS));
   ASSERT_EQ(CDD_C_ERROR_MEMORY, CDD_C_FIRST_ERR(rc, CDD_C_ERROR_IO));
 
+#ifdef CDD_BUILD_TESTS
+  {
+    int custom_ctr = 0;
+    int hit_i;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_step_fail_hit_ptr(NULL, 10, 20, CDD_C_ERROR_IO));
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_step_fail_hit_ptr(&custom_ctr, 10, 20, CDD_C_ERROR_IO));
+    CDD_STEP_FAIL_BEGIN(7);
+    for (hit_i = 0; hit_i < 9; hit_i++) {
+      g_cdd_step_caller_id = 777;
+      rc = cdd_step_fail_hit(111, 0);
+      ASSERT_EQ(CDD_C_SUCCESS, rc);
+    }
+    /* Capped at 6 decrements for identical `(111, 777)`: 7 - 6 == 1 */
+    ASSERT_EQ(1, g_cdd_step_fail);
+    ASSERT_EQ(CDD_C_ERROR_UNKNOWN,
+              CDD_STEP_CALL(888, cdd_step_fail_hit(111, 0)));
+    ASSERT_EQ(0, g_cdd_step_fail);
+    CDD_STEP_FAIL_BEGIN(0);
+  }
+#endif
+
   PASS();
 }
 

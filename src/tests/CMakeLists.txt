@@ -1,8 +1,14 @@
 # ==============================================================================
-# 1. Test Framework & DRY CTest Helpers
+# 1. Test Framework, Mock Suite & DRY CTest Helpers
 # ==============================================================================
 function(c_cdd_setup_greatest)
-    FetchContent_GetProperties(greatest SOURCE_DIR _greatest_src_dir)
+    c_cdd_fetch_dependency(greatest
+        LOCAL_DIR "greatest"
+        GITHUB_REPO "SamuelMarks/greatest"
+        HEADER_ONLY
+    )
+    c_cdd_get_state(C_CDD_DEP_SOURCE_DIR_greatest _greatest_src_dir)
+
     set(_download_dir "${PROJECT_BINARY_DIR}/test_downloads")
     set(_dest_hdr "${_download_dir}/greatest.h")
 
@@ -28,8 +34,51 @@ function(c_cdd_setup_greatest)
     )
 endfunction()
 
+# Shared builder for src/mocks and src/tests/mocks targets.
+function(c_cdd_add_mock_suite lib_target exe_target)
+    string(TOUPPER "${lib_target}" _lib_upper)
+
+    add_library("${lib_target}" STATIC
+        "c_cdd_stdbool.h"
+        "emit/simple.h"
+        "emit/simple_json.h"
+        "emit/simple.c"
+        "emit/simple_json.c"
+    )
+    c_cdd_configure_target("${lib_target}" EXPORT_HEADER)
+    target_compile_definitions("${lib_target}" PUBLIC "${_lib_upper}_STATIC_DEFINE")
+    target_include_directories("${lib_target}"
+        PUBLIC
+            "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>"
+            "$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>"
+        PRIVATE
+            "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>"
+            "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/src/tests>"
+    )
+    target_link_libraries("${lib_target}" PUBLIC c_cdd c89stringutils)
+
+    add_executable("${exe_target}" "parse/main.c")
+    c_cdd_configure_target("${exe_target}")
+    target_include_directories("${exe_target}" PRIVATE
+        "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/src/tests>"
+    )
+    target_link_libraries("${exe_target}" PRIVATE "${lib_target}")
+endfunction()
+
+# DRY test executable factory applying target configuration, includes, and greatest.
+function(c_cdd_add_test_executable target_name)
+    cmake_parse_arguments(ARG "" "" "SOURCES;LIBS" ${ARGN})
+    add_executable("${target_name}" ${ARG_SOURCES})
+    c_cdd_configure_target("${target_name}")
+    target_include_directories("${target_name}" PRIVATE
+        "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>"
+        "$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>"
+    )
+    target_link_libraries("${target_name}" PRIVATE ${ARG_LIBS} c_cdd_greatest)
+endfunction()
+
 function(c_cdd_add_test test_name)
-    cmake_parse_arguments(ARG "WILL_FAIL;NO_LOCK;DEFAULT_CWD" "" "COMMAND;ENV" ${ARGN})
+    cmake_parse_arguments(ARG "WILL_FAIL;NO_LOCK;DEFAULT_CWD" "FIXTURES_SETUP;FIXTURES_REQUIRED" "COMMAND;ENV" ${ARGN})
     if(ARG_DEFAULT_CWD)
         add_test(NAME "${test_name}" COMMAND ${ARG_COMMAND})
     else()
@@ -42,13 +91,19 @@ function(c_cdd_add_test test_name)
     endif()
 
     if(NOT ARG_NO_LOCK)
-        set_tests_properties("${test_name}" PROPERTIES RESOURCE_LOCK cdd_shared_cwd)
+        set_property(TEST "${test_name}" PROPERTY RESOURCE_LOCK cdd_shared_cwd)
     endif()
     if(ARG_WILL_FAIL)
-        set_tests_properties("${test_name}" PROPERTIES WILL_FAIL TRUE)
+        set_property(TEST "${test_name}" PROPERTY WILL_FAIL TRUE)
+    endif()
+    if(ARG_FIXTURES_SETUP)
+        set_property(TEST "${test_name}" PROPERTY FIXTURES_SETUP "${ARG_FIXTURES_SETUP}")
+    endif()
+    if(ARG_FIXTURES_REQUIRED)
+        set_property(TEST "${test_name}" PROPERTY FIXTURES_REQUIRED "${ARG_FIXTURES_REQUIRED}")
     endif()
     if(_env)
-        set_tests_properties("${test_name}" PROPERTIES ENVIRONMENT "${_env}")
+        set_property(TEST "${test_name}" PROPERTY ENVIRONMENT "${_env}")
     endif()
 endfunction()
 
@@ -80,333 +135,129 @@ c_cdd_setup_greatest()
 # 2. Standalone Transformer-Only Test Suite (including 16/32-bit MS-DOS)
 # ==============================================================================
 if(CDD_C_TRANSFORMER_ONLY)
-    add_executable(test_tf "test_cdd_transform.c")
-    c_cdd_configure_target(test_tf)
-    target_include_directories(test_tf PRIVATE "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>")
+    c_cdd_add_test_executable(test_tf
+        SOURCES "test_cdd_transform.c"
+        LIBS c_cdd_transform
+    )
     if(CMAKE_SYSTEM_NAME STREQUAL "DOS" AND CMAKE_SYSTEM_PROCESSOR STREQUAL "I86")
         target_compile_definitions(test_tf PRIVATE CDD_DOS_I86_LEAN=1)
     endif()
-    target_link_libraries(test_tf PRIVATE c_cdd_transform c_cdd_greatest)
     c_cdd_add_test(test_tf DEFAULT_CWD NO_LOCK COMMAND test_tf)
-
     c_cdd_add_cli_smoke_tests(cdd-c-transform test_cdd_c_transform)
     return()
 endif()
 
 # ==============================================================================
-# 3. Full Test Suite Interface & Helpers
+# 3. Full Test Suite Subdirectories, Coverage Units & Test Executables
 # ==============================================================================
-set(_c_cdd_test_headers
-    "emit/sdk_tests.h"
-    "emit/test_aggregator.h"
-    "emit/test_arazzo_cli_gen.h"
-    "emit/test_arazzo_client_gen.h"
-    "emit/test_arazzo_server_gen.h"
-    "emit/test_codegen_build.h"
-    "emit/test_codegen_cli.h"
-    "emit/test_codegen_client_body.h"
-    "emit/test_codegen_client_body_common.h"
-    "emit/test_codegen_client_body_coverage.h"
-    "emit/test_codegen_client_body_exhaustive.h"
-    "emit/test_codegen_client_body_forms.h"
-    "emit/test_codegen_client_body_headers.h"
-    "emit/test_codegen_client_body_helpers.h"
-    "emit/test_codegen_client_body_internals.h"
-    "emit/test_codegen_client_body_io_failures.h"
-    "emit/test_codegen_client_body_joined.h"
-    "emit/test_codegen_client_body_media.h"
-    "emit/test_codegen_client_body_mega.h"
-    "emit/test_codegen_client_body_operations.h"
-    "emit/test_codegen_client_body_params.h"
-    "emit/test_codegen_client_body_responses.h"
-    "emit/test_codegen_client_body_types.h"
-    "emit/test_codegen_client_sig.h"
-    "emit/test_codegen_client_sig_branches.h"
-    "emit/test_codegen_client_sig_common.h"
-    "emit/test_codegen_client_sig_coverage.h"
-    "emit/test_codegen_client_sig_helpers.h"
-    "emit/test_codegen_client_sig_media.h"
-    "emit/test_codegen_client_sig_params.h"
-    "emit/test_codegen_client_sig_ultra.h"
-    "emit/test_codegen_defaults.h"
-    "emit/test_codegen_eq.h"
-    "emit/test_codegen_json.h"
-    "emit/test_codegen_make.h"
-    "emit/test_codegen_root_arrays.h"
-    "emit/test_codegen_sdk_tests.h"
-    "emit/test_codegen_security.h"
-    "emit/test_codegen_struct.h"
-    "emit/test_codegen_struct_common.h"
-    "emit/test_codegen_struct_fields.h"
-    "emit/test_codegen_struct_lifecycle.h"
-    "emit/test_codegen_struct_reflect.h"
-    "emit/test_codegen_struct_reflect_adv.h"
-    "emit/test_codegen_struct_reflect_edges.h"
-    "emit/test_codegen_types.h"
-    "emit/test_codegen_url.h"
-    "emit/test_codegen_url_internals.h"
-    "emit/test_codegen_validation.h"
-    "emit/test_diff.h"
-    "emit/test_generate_build_system.h"
-    "emit/test_openapi_client_gen.h"
-    "emit/test_openapi_client_gen_expanded.h"
-    "emit/test_openapi_client_gen_helpers.h"
-    "emit/test_openapi_client_gen_mocks.h"
-    "emit/test_openapi_writer.h"
-    "emit/test_openapi_writer_basic.h"
-    "emit/test_openapi_writer_branches.h"
-    "emit/test_openapi_writer_common.h"
-    "emit/test_openapi_writer_components.h"
-    "emit/test_openapi_writer_coverage.h"
-    "emit/test_openapi_writer_extensions.h"
-    "emit/test_openapi_writer_finish.h"
-    "emit/test_openapi_writer_headers.h"
-    "emit/test_openapi_writer_nail.h"
-    "emit/test_openapi_writer_oom.h"
-    "emit/test_openapi_writer_params.h"
-    "emit/test_openapi_writer_paths.h"
-    "emit/test_openapi_writer_reach.h"
-    "emit/test_openapi_writer_schemas.h"
-    "emit/test_openapi_writer_types.h"
-    "emit/test_rewriter_body.h"
-    "emit/test_rewriter_body_bounds.h"
-    "emit/test_rewriter_body_branches.h"
-    "emit/test_rewriter_body_corner.h"
-    "emit/test_rewriter_body_oom.h"
-    "emit/test_rewriter_sig.h"
-    "emit/test_safe_crt.h"
-    "emit/test_schema2tests.h"
-    "emit/test_schema_codegen.h"
-    "emit/test_sync_code.h"
-    "emit/test_text_patcher.h"
-    "emit/test_url_utils.h"
-    "ffi/test_ffi_ocaml_fortran_cobol.h"
-    "parse/test_analysis.h"
-    "parse/test_anonymous.h"
-    "parse/test_arazzo_eval.h"
-    "parse/test_arazzo_expr.h"
-    "parse/test_arazzo_parser.h"
-    "parse/test_arazzo_types.h"
-    "parse/test_arrays_object.h"
-    "parse/test_arrays_primitive.h"
-    "parse/test_c2arazzo.h"
-    "parse/test_c2openapi_op.h"
-    "parse/test_c2openapi_schema.h"
-    "parse/test_c_cdd_integration.h"
-    "parse/test_c_inspector_types.h"
-    "parse/test_c_mapping.h"
-    "parse/test_cli_c2openapi.h"
-    "parse/test_cli_c2openapi_branches.h"
-    "parse/test_cli_c2openapi_coverage.h"
-    "parse/test_cli_c2openapi_helpers.h"
-    "parse/test_cli_c2openapi_oom.h"
-    "parse/test_cli_c2openapi_reach.h"
-    "parse/test_cli_parser.h"
-    "parse/test_code2schema.h"
-    "parse/test_code2schema_coverage.h"
-    "parse/test_code2schema_internals.h"
-    "parse/test_code2schema_internals_branches.h"
-    "parse/test_code2schema_internals_exhaustive_p1.h"
-    "parse/test_code2schema_internals_exhaustive_p2.h"
-    "parse/test_code2schema_internals_exhaustive_p3.h"
-    "parse/test_code2schema_internals_exhaustive_p4.h"
-    "parse/test_code2schema_internals_reach.h"
-    "parse/test_code2schema_internals_writers.h"
-    "parse/test_crypto.h"
-    "parse/test_cst_parser.h"
-    "parse/test_cst_parser_branches.h"
-    "parse/test_cst_parser_coverage.h"
-    "parse/test_cst_parser_coverage_statements.h"
-    "parse/test_cst_parser_expressions.h"
-    "parse/test_dataclasses.h"
-    "parse/test_declarator_parser.h"
-    "parse/test_doc_parser.h"
-    "parse/test_fs.h"
-    "parse/test_fs_coverage.h"
-    "parse/test_integration_c2openapi.h"
-    "parse/test_json_from_and_to.h"
-    "parse/test_openapi_callbacks_and_oom_coverage.h"
-    "parse/test_openapi_components_coverage.h"
-    "parse/test_openapi_copy_components.h"
-    "parse/test_openapi_copy_operations.h"
-    "parse/test_openapi_copy_schema.h"
-    "parse/test_openapi_examples_coverage.h"
-    "parse/test_openapi_find_components.h"
-    "parse/test_openapi_find_coverage.h"
-    "parse/test_openapi_free_and_registry.h"
-    "parse/test_openapi_headers_links_coverage.h"
-    "parse/test_openapi_loader.h"
-    "parse/test_openapi_loader_advanced.h"
-    "parse/test_openapi_loader_branches.h"
-    "parse/test_openapi_loader_common.h"
-    "parse/test_openapi_loader_copy_free.h"
-    "parse/test_openapi_loader_coverage.h"
-    "parse/test_openapi_loader_info_metadata.h"
-    "parse/test_openapi_loader_inline_schemas.h"
-    "parse/test_openapi_loader_media.h"
-    "parse/test_openapi_loader_media_encodings.h"
-    "parse/test_openapi_loader_params.h"
-    "parse/test_openapi_loader_paths.h"
-    "parse/test_openapi_loader_refs.h"
-    "parse/test_openapi_loader_schemas.h"
-    "parse/test_openapi_loader_security.h"
-    "parse/test_openapi_loader_validation.h"
-    "parse/test_openapi_media_coverage.h"
-    "parse/test_openapi_metadata_coverage.h"
-    "parse/test_openapi_oauth_coverage.h"
-    "parse/test_openapi_paths_coverage.h"
-    "parse/test_openapi_request_body_coverage.h"
-    "parse/test_openapi_responses_coverage.h"
-    "parse/test_openapi_schema_ref_coverage.h"
-    "parse/test_openapi_schema_registry_coverage.h"
-    "parse/test_openapi_schemas_coverage.h"
-    "parse/test_openapi_uri_coverage.h"
-    "parse/test_openapi_utils_coverage.h"
-    "parse/test_openapi_validation_op_ids.h"
-    "parse/test_openapi_validation_querystring.h"
-    "parse/test_parsing.h"
-    "parse/test_preprocessor_internals.h"
-    "parse/test_preprocessor_internals_branches.h"
-    "parse/test_preprocessor_internals_coverage.h"
-    "parse/test_preprocessor_internals_directives.h"
-    "parse/test_query_projection.h"
-    "parse/test_refactor_api_sync.h"
-    "parse/test_schema_constraints.h"
-    "parse/test_schema_enum_required.h"
-    "parse/test_simple_json.h"
-    "parse/test_str_utils.h"
-    "parse/test_tokenizer.h"
-    "transformers/gnu_standardizer/test_gnu_standardizer_internals.h"
-    "transformers/gnulib_template/test_gnulib_template.h"
-    "transformers/msvc_port/test_multicall.h"
-    "transformers/msvc_port/test_vfork_lowering.h"
-    "transformers/safe_crt/test_safe_crt.h"
-    "transformers/safe_crt/test_safe_crt_branches.h"
-    "transformers/safe_crt/test_safe_crt_internals.h"
-    "transformers/safe_crt/test_safe_crt_internals_coverage.h"
-    "transformers/testable/test_testable.h"
-)
-source_group("test_c_cdd_lib Header Files" FILES ${_c_cdd_test_headers})
-
 add_subdirectory("cdd_test_helpers")
 add_subdirectory("mocks")
 add_subdirectory("${PROJECT_SOURCE_DIR}/src/mocks" "${CMAKE_CURRENT_BINARY_DIR}/src_mocks_build")
 
-add_library(test_c_cdd_lib INTERFACE)
-add_custom_target(test_c_cdd_lib-target SOURCES ${_c_cdd_test_headers})
-set_property(TARGET test_c_cdd_lib-target PROPERTY FOLDER "${CMAKE_CURRENT_SOURCE_DIR}")
-unset(_c_cdd_test_headers)
-
-target_include_directories(test_c_cdd_lib INTERFACE
-    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>"
-    "$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>"
-)
-target_include_directories(test_c_cdd_lib SYSTEM INTERFACE
-    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/mocks>"
-)
-target_link_libraries(test_c_cdd_lib INTERFACE
-    cdd_test_helpers
-    simple_mocks
-    c_cdd_greatest
-)
-
-# ==============================================================================
-# 4. Cross-Platform Crypto & Legacy CST Coverage Units
-# ==============================================================================
-add_library(cdd_platform_cov_units STATIC
-    "${PROJECT_SOURCE_DIR}/src/functions/parse/crypto_wasm.c"
-    "${PROJECT_SOURCE_DIR}/src/functions/parse/crypto_openssl.c"
-    "${PROJECT_SOURCE_DIR}/src/functions/parse/crypto_wincrypt.c"
-    "${PROJECT_SOURCE_DIR}/src/classes/parse/cdd_cst_transform.c"
-)
-c_cdd_configure_target(cdd_platform_cov_units)
-target_compile_definitions(cdd_platform_cov_units PRIVATE
-    CDD_CRYPTO_WASM_STANDALONE_TEST
-    CDD_CRYPTO_OPENSSL_STANDALONE_TEST
-    CDD_CRYPTO_WINCRYPT_STANDALONE_TEST
-    CDD_CST_TRANSFORM_LEGACY_STANDALONE
-)
-target_link_libraries(cdd_platform_cov_units PUBLIC c_cdd)
-
-c_cdd_find_openssl()
-if(TARGET OpenSSL::Crypto)
-    target_link_libraries(cdd_platform_cov_units PRIVATE OpenSSL::Crypto)
-else()
-    target_compile_definitions(cdd_platform_cov_units PUBLIC CDD_NO_OPENSSL CDD_TEST_NO_OPENSSL)
-endif()
-if(WIN32)
-    target_link_libraries(cdd_platform_cov_units PRIVATE crypt32 advapi32)
-endif()
-
-# ==============================================================================
-# 5. Test Executables & Registered CTest Targets
-# ==============================================================================
-add_test(
-    NAME test_c_cdd_prepare_workdir
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "${PROJECT_SOURCE_DIR}/build"
-)
-set_tests_properties(test_c_cdd_prepare_workdir PROPERTIES
-    FIXTURES_SETUP cdd_workdir_fixture
-    RESOURCE_LOCK cdd_shared_cwd
-)
-
-add_executable(test_c_cdd
-    "test_c_cdd.c"
-    "c_cdd/test_safe_crt_msvc_unit.c"
-    "c_cdd/test_crt_bridge_unit.c"
-    "c_cdd/test_platform_crypto_and_cst_unit.c"
-)
-c_cdd_configure_target(test_c_cdd)
-target_link_libraries(test_c_cdd PRIVATE test_c_cdd_lib cdd_platform_cov_units)
-if(MSVC)
-    target_link_options(test_c_cdd PRIVATE "/STACK:8388608")
-endif()
-
-foreach(_cdd_shard RANGE 0 7)
-    c_cdd_add_test("test_c_cdd_shard_${_cdd_shard}"
-        COMMAND test_c_cdd "--shard=${_cdd_shard}/8"
-        ENV "CDD_C_BIN=$<TARGET_FILE:cdd-c>"
+function(_c_cdd_register_full_test_suite)
+    add_library(cdd_platform_cov_units STATIC
+        "${PROJECT_SOURCE_DIR}/src/functions/parse/crypto_wasm.c"
+        "${PROJECT_SOURCE_DIR}/src/functions/parse/crypto_openssl.c"
+        "${PROJECT_SOURCE_DIR}/src/functions/parse/crypto_wincrypt.c"
+        "${PROJECT_SOURCE_DIR}/src/classes/parse/cdd_cst_transform.c"
     )
-    set_tests_properties("test_c_cdd_shard_${_cdd_shard}" PROPERTIES
-        FIXTURES_REQUIRED cdd_workdir_fixture
+    c_cdd_configure_target(cdd_platform_cov_units)
+    target_compile_definitions(cdd_platform_cov_units PRIVATE
+        CDD_CRYPTO_WASM_STANDALONE_TEST
+        CDD_CRYPTO_OPENSSL_STANDALONE_TEST
+        CDD_CRYPTO_WINCRYPT_STANDALONE_TEST
+        CDD_CST_TRANSFORM_LEGACY_STANDALONE
     )
-endforeach()
-unset(_cdd_shard)
+    target_link_libraries(cdd_platform_cov_units
+        PUBLIC c_cdd
+        PRIVATE $<$<PLATFORM_ID:Windows>:crypt32;advapi32>
+    )
+    c_cdd_target_link_openssl(cdd_platform_cov_units
+        NO_OPENSSL_SCOPE PUBLIC
+        EXTRA_NO_OPENSSL_DEFS CDD_TEST_NO_OPENSSL
+    )
 
-add_executable(test_simple_json
-    "parse/test_simple_json.h"
-    "parse/test_simple_json.c"
-)
-c_cdd_configure_target(test_simple_json)
-target_link_libraries(test_simple_json PRIVATE simple_mocks c_cdd_greatest)
-c_cdd_add_test(test_simple_json COMMAND test_simple_json)
-
-add_executable(test_src_mocks_unit "mocks/test_src_mocks_unit.c")
-c_cdd_configure_target(test_src_mocks_unit)
-target_include_directories(test_src_mocks_unit PRIVATE "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>")
-target_link_libraries(test_src_mocks_unit PRIVATE cdd_src_mocks c_cdd_greatest)
-c_cdd_add_test(test_src_mocks_unit COMMAND test_src_mocks_unit)
-
-c_cdd_add_cli_smoke_tests(cdd-c test_cdd_c)
-c_cdd_add_cli_smoke_tests(cdd-c-transform test_cdd_c_transform)
-
-if(TARGET cdd-c-transform)
-    c_cdd_add_test(test_cdd_c_transform_torture
+    c_cdd_add_test(test_c_cdd_prepare_workdir
         DEFAULT_CWD
-        COMMAND "${CMAKE_COMMAND}"
-                "-DTRANSFORM_BIN=$<TARGET_FILE:cdd-c-transform>"
-                "-DTORTURE_INPUT=${CMAKE_CURRENT_SOURCE_DIR}/transformers/torture_gnu_c23.c.in"
-                "-DWORK_DIR=${PROJECT_BINARY_DIR}/torture_test_work"
-                "-DINCLUDE_DIR=${PROJECT_SOURCE_DIR}/include"
-                "-DC_COMPILER=${CMAKE_C_COMPILER}"
-                "-DCOMPILER_ID=${CMAKE_C_COMPILER_ID}"
-                "-DCOMPILER_FRONTEND=${CMAKE_C_COMPILER_FRONTEND_VARIANT}"
-                "-DCOMPILER_VERSION=${CMAKE_C_COMPILER_VERSION}"
-                "-DTARGET_WIN32=${WIN32}"
-                "-DEMULATOR=${CMAKE_CROSSCOMPILING_EMULATOR}"
-                -P "${PROJECT_SOURCE_DIR}/cmake/modules/RunTransformTortureTest.cmake"
+        FIXTURES_SETUP cdd_workdir_fixture
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${PROJECT_SOURCE_DIR}/build"
     )
-endif()
 
-c_cdd_add_mock_cli_tests(test_mocks mocks)
-c_cdd_add_mock_cli_tests(test_src_mocks src_mocks)
+    c_cdd_add_test_executable(test_c_cdd
+        SOURCES
+            "test_c_cdd.c"
+            "c_cdd/test_safe_crt_msvc_unit.c"
+            "c_cdd/test_crt_bridge_unit.c"
+            "c_cdd/test_platform_crypto_and_cst_unit.c"
+        LIBS
+            cdd_test_helpers
+            simple_mocks
+            cdd_platform_cov_units
+    )
+    target_include_directories(test_c_cdd SYSTEM PRIVATE
+        "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/mocks>"
+    )
+    if(MSVC)
+        target_link_options(test_c_cdd PRIVATE "/STACK:8388608")
+    endif()
+
+    foreach(_shard RANGE 0 7)
+        c_cdd_add_test("test_c_cdd_shard_${_shard}"
+            FIXTURES_REQUIRED cdd_workdir_fixture
+            COMMAND test_c_cdd "--shard=${_shard}/8"
+            ENV "CDD_C_BIN=$<TARGET_FILE:cdd-c>"
+        )
+    endforeach()
+
+    c_cdd_add_test_executable(test_simple_json
+        SOURCES
+            "parse/test_simple_json.h"
+            "parse/test_simple_json.c"
+        LIBS simple_mocks
+    )
+    c_cdd_add_test(test_simple_json COMMAND test_simple_json)
+
+    c_cdd_add_test_executable(test_src_mocks_unit
+        SOURCES "mocks/test_src_mocks_unit.c"
+        LIBS cdd_src_mocks
+    )
+    c_cdd_add_test(test_src_mocks_unit COMMAND test_src_mocks_unit)
+
+    c_cdd_add_cli_smoke_tests(cdd-c test_cdd_c)
+    c_cdd_add_cli_smoke_tests(cdd-c-transform test_cdd_c_transform)
+
+    if(TARGET cdd-c-transform)
+        set(_emu_encoded "")
+        if(DEFINED CMAKE_CROSSCOMPILING_EMULATOR)
+            string(REPLACE ";" "|" _emu_encoded "${CMAKE_CROSSCOMPILING_EMULATOR}")
+        endif()
+        set(_target_win32 FALSE)
+        if(WIN32)
+            set(_target_win32 TRUE)
+        endif()
+        set(_cc_fe "")
+        if(DEFINED CMAKE_C_COMPILER_FRONTEND_VARIANT)
+            set(_cc_fe "${CMAKE_C_COMPILER_FRONTEND_VARIANT}")
+        endif()
+        c_cdd_add_test(test_cdd_c_transform_torture
+            DEFAULT_CWD
+            COMMAND "${CMAKE_COMMAND}"
+                    "-DTRANSFORM_BIN=$<TARGET_FILE:cdd-c-transform>"
+                    "-DTORTURE_INPUT=${CMAKE_CURRENT_SOURCE_DIR}/transformers/torture_gnu_c23.c.in"
+                    "-DWORK_DIR=${PROJECT_BINARY_DIR}/torture_test_work"
+                    "-DINCLUDE_DIR=${PROJECT_SOURCE_DIR}/include"
+                    "-DC_COMPILER=${CMAKE_C_COMPILER}"
+                    "-DCOMPILER_ID=${CMAKE_C_COMPILER_ID}"
+                    "-DCOMPILER_FRONTEND=${_cc_fe}"
+                    "-DCOMPILER_VERSION=${CMAKE_C_COMPILER_VERSION}"
+                    "-DTARGET_WIN32=${_target_win32}"
+                    "-DEMULATOR=${_emu_encoded}"
+                    -P "${PROJECT_SOURCE_DIR}/cmake/modules/RunTransformTortureTest.cmake"
+        )
+    endif()
+
+    c_cdd_add_mock_cli_tests(test_mocks mocks)
+    c_cdd_add_mock_cli_tests(test_src_mocks src_mocks)
+endfunction()
+
+_c_cdd_register_full_test_suite()

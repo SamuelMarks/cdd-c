@@ -7,6 +7,12 @@
 #include "c_lowering_internal.h"
 /* clang-format on */
 
+#ifdef CDD_BUILD_TESTS
+#undef C_LOW_FILE_SALT
+/** @brief Per-TU caller line salt for `c_lowering_legacy.c`. */
+#define C_LOW_FILE_SALT 0x20000
+#endif
+
 /**
  * @brief Anonymous `struct`/`union` member mapping entry for strict ISO C89
  * lowering (`owner.member` -> `owner.__anon_N.member`).
@@ -51,12 +57,18 @@ static cdd_c_error_t c_low_sym_has_fields(const cdd_cst_symbol_t *sym,
 static cdd_c_error_t c_low_step_past_comma(const cdd_token_t *toks, size_t ee,
                                            size_t limit, size_t *out_next) {
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_next = (ee < limit && toks[ee].kind == CDD_TOKEN_COMMA) ? (ee + 1) : ee;
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_step_past_comma`. */
+#define c_low_step_past_comma(toks, ee, limit, out_next)                       \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_step_past_comma((toks), (ee), (limit), (out_next)))
+#endif
 
 /**
  * @brief Checks whether `tok` is an empty wiped token, a `,` separator, or a
@@ -85,6 +97,12 @@ static cdd_c_error_t c_low_is_init_sep_or_pp(const cdd_token_t *tok,
   *out_is_sep = is_pp ? 1 : 0;
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_is_init_sep_or_pp`. */
+#define c_low_is_init_sep_or_pp(tok, out_is_sep)                               \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_is_init_sep_or_pp((tok), (out_is_sep)))
+#endif
 
 /**
  * @brief Checks whether `toks[vs..ve)` is a single `IDENT(...)` call expression
@@ -173,6 +191,12 @@ static cdd_c_error_t c_low_is_tag_kw(const cdd_token_t *tok, int *out_is_tag) {
                 (tok->length == 4 && memcmp(tok->start, "enum", 4) == 0);
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_is_tag_kw`. */
+#define c_low_is_tag_kw(tok, out_is_tag)                                       \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_is_tag_kw((tok), (out_is_tag)))
+#endif
 
 /*
  * @brief Inserts `ins` immediately after the opening `{` character of `tok`.
@@ -766,7 +790,7 @@ static cdd_c_error_t c_low_find_macro(const struct c_low_macro_tab_t *tab,
   size_t i;
   *out_mac = NULL;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   if (!tab)
@@ -780,6 +804,12 @@ static cdd_c_error_t c_low_find_macro(const struct c_low_macro_tab_t *tab,
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_find_macro`. */
+#define c_low_find_macro(tab, name, nlen, out_mac)                             \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_find_macro((tab), (name), (nlen), (out_mac)))
+#endif
 
 /**
  * @brief Expands a function-like macro invocation `toks[call_s..rp_idx]`
@@ -960,12 +990,12 @@ static cdd_c_error_t c_low_node_tok_bounds(const cdd_cst_tree_t *tree,
  * `tok_idx`.
  * @return CDD_C_SUCCESS.
  */
-cdd_c_error_t c_low_scope_at_tok(const struct c_lowering_ctx_t *ctx,
-                                 const cdd_cst_scope_t *scope, size_t tok_idx,
-                                 const cdd_cst_scope_t **out_scope) {
+cdd_c_error_t(c_low_scope_at_tok)(const struct c_lowering_ctx_t *ctx,
+                                  const cdd_cst_scope_t *scope, size_t tok_idx,
+                                  const cdd_cst_scope_t **out_scope) {
   size_t i;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_scope = scope;
@@ -1002,6 +1032,12 @@ static cdd_c_error_t c_low_tok_is_agg_kw(const cdd_token_t *tok,
                 (tok->length == 4 && memcmp(tok->start, "enum", 4) == 0);
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_tok_is_agg_kw`. */
+#define c_low_tok_is_agg_kw(tok, out_is_agg)                                   \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_tok_is_agg_kw((tok), (out_is_agg)))
+#endif
 
 /**
  * @brief Checks if token `tok` is any C/GNU `const` qualifier spelling
@@ -1024,10 +1060,22 @@ static NO_DISCARD cdd_c_error_t c_low_is_const_qual_tok(const cdd_token_t *tok,
                   : 0;
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_is_const_qual_tok`. */
+#define c_low_is_const_qual_tok(tok, out_is_c)                                 \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_is_const_qual_tok((tok), (out_is_c)))
+#endif
 
 static cdd_c_error_t
 c_low_tok_is_type_starter(const struct c_lowering_ctx_t *ctx,
                           const cdd_token_t *tok, int *out_is_type);
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_tok_is_type_starter`. */
+#define c_low_tok_is_type_starter(ctx, tok, out_is_type)                       \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_tok_is_type_starter((ctx), (tok), (out_is_type)))
+#endif
 
 /**
  * @brief Checks if an object-like `#define` macro replacement body expands
@@ -1153,9 +1201,9 @@ static NO_DISCARD cdd_c_error_t c_low_macro_body_is_type(
  * @param[out] out_is_type Set to 1 if `tok` is a declaration type starter.
  * @return CDD_C_SUCCESS or error code.
  */
-static cdd_c_error_t
-c_low_tok_is_type_starter(const struct c_lowering_ctx_t *ctx,
-                          const cdd_token_t *tok, int *out_is_type) {
+static cdd_c_error_t(c_low_tok_is_type_starter)(
+    const struct c_lowering_ctx_t *ctx, const cdd_token_t *tok,
+    int *out_is_type) {
   static const char *const k_starters[] = {"void",
                                            "char",
                                            "short",
@@ -1501,6 +1549,13 @@ static NO_DISCARD cdd_c_error_t c_low_is_syntactic_decl_head(
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_is_syntactic_decl_head`. */
+#define c_low_is_syntactic_decl_head(ctx, toks, pos, limit, out_is_decl)       \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_is_syntactic_decl_head((ctx), (toks), (pos), (limit),    \
+                                             (out_is_decl)))
+#endif
 
 /**
  * @brief Checks if `toks[s..e_excl)` contains only C89 constant expressions

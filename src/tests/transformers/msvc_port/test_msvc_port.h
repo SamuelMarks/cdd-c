@@ -7661,7 +7661,7 @@ TEST test_msvc_port_ws5_7_6_w4_clean_lowering(void) {
 }
 
 /**
- * @brief Test suite for MSVC port transformer.
+ * @brief Test suite shard 1/4 for MSVC port transformer.
  */
 SUITE(transformer_msvc_port_suite) {
   RUN_TEST(test_cdd_transform_msvc);
@@ -7670,12 +7670,24 @@ SUITE(transformer_msvc_port_suite) {
   RUN_TEST(test_cdd_transform_msvc_auto_win_and_arity);
   RUN_TEST(test_cdd_transform_msvc_llp64_bsd_and_sdk_hygiene);
   RUN_TEST(test_cdd_transform_msvc_toybox_bsd_and_sdk_guards);
+}
+
+/**
+ * @brief Test suite shard 2/4 for MSVC port transformer.
+ */
+SUITE(transformer_msvc_port_p2_suite) {
   RUN_TEST(test_cdd_transform_msvc_branch_completion);
   RUN_TEST(test_msvc_port_indirect_calls_and_strerror_bracing);
   RUN_TEST(test_msvc_port_sdk_collisions_and_restrict);
   RUN_TEST(test_msvc_port_llp64_and_watcom_reproducers);
   RUN_TEST(test_msvc_port_edge_branches_and_faults);
   RUN_TEST(test_msvc_port_wave02_linux_error_guards_and_taint);
+}
+
+/**
+ * @brief Test suite shard 3/4 for MSVC port transformer.
+ */
+SUITE(transformer_msvc_port_p3_suite) {
   RUN_TEST(test_msvc_port_dynamic_table_scaling_and_oom);
   RUN_TEST(test_msvc_port_ws3_restrict_spellings);
   RUN_TEST(test_msvc_port_ws5_7_1_scoped_and_addr_taint);
@@ -7683,6 +7695,12 @@ SUITE(transformer_msvc_port_suite) {
   RUN_TEST(test_msvc_port_ws5_7_3_atomic_and_array_ptrs);
   RUN_TEST(test_msvc_port_ws5_7_4_assert_and_struct_zero_init);
   RUN_TEST(test_msvc_port_ws5_7_5_sdk_safecrt_preproc_posix_ptrs);
+}
+
+/**
+ * @brief Test suite shard 4/4 for MSVC port transformer.
+ */
+SUITE(transformer_msvc_port_p4_suite) {
   RUN_TEST(test_msvc_port_ws5_7_6_w4_clean_lowering);
   RUN_TEST(test_msvc_port_ws5_7_7_dll_extern_data_annotation);
 }

@@ -51,7 +51,7 @@ static cdd_c_error_t msvc_inspect_call_arity(const cdd_cst_node_t *node,
   int commas = 0;
   int non_empty = 0;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_arity = 0;
@@ -95,6 +95,14 @@ static cdd_c_error_t msvc_inspect_call_arity(const cdd_cst_node_t *node,
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `msvc_inspect_call_arity`. */
+#define msvc_inspect_call_arity(node, lparen_idx, out_arity, out_comma0,       \
+                                out_rparen, out_ok)                            \
+  CDD_STEP_CALL(0x30000 ^ __LINE__,                                            \
+                msvc_inspect_call_arity((node), (lparen_idx), (out_arity),     \
+                                        (out_comma0), (out_rparen), (out_ok)))
+#endif
 
 /**
  * @brief Matches `s[0..len)` against the 20 POSIX identifiers mapped to UCRT
@@ -115,7 +123,7 @@ static NO_DISCARD cdd_c_error_t msvc_match_raw_posix_sym(const char *s,
       "rmdir",      "getcwd",      "snprintf", "strtok_r", "isnan"};
   size_t k;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_idx = -1;
@@ -128,6 +136,12 @@ static NO_DISCARD cdd_c_error_t msvc_match_raw_posix_sym(const char *s,
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `msvc_match_raw_posix_sym`. */
+#define msvc_match_raw_posix_sym(s, len, out_idx)                              \
+  CDD_STEP_CALL(0x30000 ^ __LINE__,                                            \
+                msvc_match_raw_posix_sym((s), (len), (out_idx)))
+#endif
 
 /**
  * @brief Replaces POSIX identifiers with MSVC counterparts.
@@ -650,7 +664,7 @@ struct msvc_tt_field_t {
 static cdd_c_error_t msvc_is_c_ident_tok(const cdd_token_t *tok,
                                          int *out_is_id) {
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_id = (tok->kind == CDD_TOKEN_IDENTIFIER ||
@@ -660,6 +674,11 @@ static cdd_c_error_t msvc_is_c_ident_tok(const cdd_token_t *tok,
                    : 0;
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `msvc_is_c_ident_tok`. */
+#define msvc_is_c_ident_tok(tok, out_is_id)                                    \
+  CDD_STEP_CALL(0x30000 ^ __LINE__, msvc_is_c_ident_tok((tok), (out_is_id)))
+#endif
 
 /**
  * @brief Advances preprocessor-balanced brace depth state `st` across token
@@ -673,7 +692,7 @@ static NO_DISCARD cdd_c_error_t msvc_pp_brace_step(struct msvc_pp_bd_t *st,
                                                    const cdd_token_t *tk) {
   enum cdd_token_kind_t k = tk->kind;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   if (k == CDD_TOKEN_PREPROC_IFDEF || k == CDD_TOKEN_PREPROC_IFNDEF) {
@@ -695,6 +714,11 @@ static NO_DISCARD cdd_c_error_t msvc_pp_brace_step(struct msvc_pp_bd_t *st,
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `msvc_pp_brace_step`. */
+#define msvc_pp_brace_step(st, tk)                                             \
+  CDD_STEP_CALL(0x30000 ^ __LINE__, msvc_pp_brace_step((st), (tk)))
+#endif
 
 /**
  * @brief Classifies an integer specifier or cv-qualifier token adjacent to
@@ -708,7 +732,7 @@ static NO_DISCARD cdd_c_error_t msvc_pp_brace_step(struct msvc_pp_bd_t *st,
 static NO_DISCARD cdd_c_error_t
 msvc_classify_long_neighbor(const cdd_token_t *tok, int *out_cls) {
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_cls = 0;
@@ -725,6 +749,12 @@ msvc_classify_long_neighbor(const cdd_token_t *tok, int *out_cls) {
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `msvc_classify_long_neighbor`. */
+#define msvc_classify_long_neighbor(tok, out_cls)                              \
+  CDD_STEP_CALL(0x30000 ^ __LINE__,                                            \
+                msvc_classify_long_neighbor((tok), (out_cls)))
+#endif
 
 /**
  * @brief Parses the full ISO C `long` type-specifier span containing
@@ -846,7 +876,7 @@ static cdd_c_error_t msvc_get_fn_id_at(const struct msvc_fn_range_t *fn_ranges,
                                        size_t *out_fn_id) {
   size_t fi;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_fn_id = 0;
@@ -859,6 +889,12 @@ static cdd_c_error_t msvc_get_fn_id_at(const struct msvc_fn_range_t *fn_ranges,
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `msvc_get_fn_id_at`. */
+#define msvc_get_fn_id_at(fn_ranges, num_fns, tok_idx, out_fn_id)              \
+  CDD_STEP_CALL(0x30000 ^ __LINE__, msvc_get_fn_id_at((fn_ranges), (num_fns),  \
+                                                      (tok_idx), (out_fn_id)))
+#endif
 
 /**
  * @brief Checks if `tok` exactly matches any literal string in `words[0..cnt)`.
@@ -874,7 +910,7 @@ static cdd_c_error_t msvc_tok_in_words(const cdd_token_t *tok,
                                        int *out_match) {
   size_t k;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_match = 0;
@@ -887,6 +923,12 @@ static cdd_c_error_t msvc_tok_in_words(const cdd_token_t *tok,
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `msvc_tok_in_words`. */
+#define msvc_tok_in_words(tok, words, cnt, out_match)                          \
+  CDD_STEP_CALL(0x30000 ^ __LINE__,                                            \
+                msvc_tok_in_words((tok), (words), (cnt), (out_match)))
+#endif
 
 /**
  * @brief Ensures a dynamically grown heap vector has capacity for at least one

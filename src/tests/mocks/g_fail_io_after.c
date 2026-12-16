@@ -192,70 +192,113 @@ C_CDD_EXPORT int g_build_system_fail_io_after = -1;
 /** @brief Countdown counter for step-level error-percolation fault injection in
  * tests. */
 C_CDD_EXPORT int g_cdd_step_fail = 0;
+/** @brief Caller source line tag captured at leaf-helper callsites in tests. */
+C_CDD_EXPORT int g_cdd_step_caller_id = 0;
+/** @brief Monotonic fault-sweep generation counter for O(1) table resets. */
+C_CDD_EXPORT unsigned long g_cdd_step_run_id = 1UL;
 
-/** @brief Hash-table entry tracking per-run `(site_id, caller_ra)` step hits.
+/** @brief Hash-table entry tracking per-run `(site_id, caller_id)` step hits.
  */
 struct cdd_step_hit_slot_t {
-  int site_id;           /**< Callee fault-site line number (0 = empty) */
-  const void *caller_ra; /**< Direct caller return address */
-  int count;             /**< Number of hits in current fault-injection run */
+  unsigned long run_id; /**< Active fault-injection run generation */
+  int site_id;          /**< Callee fault-site line number */
+  int caller_id;        /**< Direct caller line identifier */
+  int count;            /**< Number of hits in current fault-injection run */
 };
 
 /**
- * @brief Decrements `g_cdd_step_fail` at most 6 times per unique `(site_id,
- * caller_ra)` pair per fault-injection run.
+ * @brief Decrements `*counter_ptr` at most 6 times per unique `(site_id,
+ * caller_id)` pair per fault-injection run using O(1) generation numbering.
  *
+ * @param[in,out] counter_ptr Countdown fault counter to decrement.
  * @param[in] site_id Source line identifier of the callee fault point.
- * @param[in] caller_ra Direct caller return address.
- * @return `CDD_C_ERROR_UNKNOWN` when `g_cdd_step_fail` reaches 0, else
- * `CDD_C_SUCCESS`.
+ * @param[in] caller_id Explicit caller tag, or 0 to consume
+ * `g_cdd_step_caller_id`.
+ * @param[in] fail_rc Error code returned when `*counter_ptr` reaches 0.
+ * @return `fail_rc` when `*counter_ptr` reaches 0, else `CDD_C_SUCCESS`.
  */
-C_CDD_EXPORT cdd_c_error_t cdd_step_fail_hit(int site_id,
-                                             const void *caller_ra) {
+C_CDD_EXPORT cdd_c_error_t cdd_step_fail_hit_ptr(int *counter_ptr, int site_id,
+                                                 int caller_id,
+                                                 cdd_c_error_t fail_rc) {
   static struct cdd_step_hit_slot_t s_slots[1024];
+  static unsigned long s_active_gen = 1UL;
+  static unsigned long s_seen_run_id = 0UL;
+  static const int *s_last_ptr = NULL;
   static int s_expected_val = -1;
-  const unsigned char *ra_bytes =
-      (const unsigned char *)(const void *)&caller_ra;
-  unsigned long h = (unsigned long)(unsigned int)site_id * 2654435761UL;
-  size_t bi;
+  int cid = (caller_id != 0) ? caller_id : g_cdd_step_caller_id;
+  unsigned long h;
   size_t idx;
   size_t probe;
 
-  if (g_cdd_step_fail <= 0)
+  g_cdd_step_caller_id = 0;
+  if (!counter_ptr || *counter_ptr <= 0)
     return CDD_C_SUCCESS;
 
-  if (g_cdd_step_fail > s_expected_val ||
-      (s_expected_val - g_cdd_step_fail) > 40000) {
-    memset(s_slots, 0, sizeof(s_slots));
+  if (counter_ptr != s_last_ptr || g_cdd_step_run_id != s_seen_run_id ||
+      *counter_ptr > s_expected_val || (s_expected_val - *counter_ptr) > 4000) {
+    ++s_active_gen;
+    if (s_active_gen == 0UL) {
+      memset(s_slots, 0, sizeof(s_slots));
+      s_active_gen = 1UL;
+    }
+    s_last_ptr = counter_ptr;
+    s_seen_run_id = g_cdd_step_run_id;
   }
 
-  for (bi = 0; bi < sizeof(caller_ra); bi++) {
-    h = (h ^ (unsigned long)ra_bytes[bi]) * 16777619UL;
-  }
-  idx = (size_t)(h & 1023UL);
+  h = ((unsigned long)(unsigned int)site_id * 2654435761UL) ^
+      ((unsigned long)(unsigned int)cid * 2246822519UL);
+  idx = (size_t)(((h >> 16) ^ h) & 1023UL);
   for (probe = 0; probe < 1024u; probe++) {
     struct cdd_step_hit_slot_t *sl = &s_slots[(idx + probe) & 1023u];
-    if (sl->site_id == 0) {
+    if (sl->run_id != s_active_gen) {
+      sl->run_id = s_active_gen;
       sl->site_id = site_id;
-      sl->caller_ra = caller_ra;
+      sl->caller_id = cid;
       sl->count = 1;
-      --g_cdd_step_fail;
+      --(*counter_ptr);
       break;
     }
-    if (sl->site_id == site_id && sl->caller_ra == caller_ra) {
-      sl->count++;
-      if (sl->count <= 6) {
-        --g_cdd_step_fail;
+    if (sl->site_id == site_id && sl->caller_id == cid) {
+      if (sl->count < 6) {
+        sl->count++;
+        --(*counter_ptr);
       }
       break;
     }
   }
   if (probe == 1024u) {
-    --g_cdd_step_fail;
+    --(*counter_ptr);
   }
 
-  s_expected_val = g_cdd_step_fail;
-  return (g_cdd_step_fail == 0) ? CDD_C_ERROR_UNKNOWN : CDD_C_SUCCESS;
+  s_expected_val = *counter_ptr;
+  return (*counter_ptr == 0) ? fail_rc : CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Stores `caller_id` into `g_cdd_step_caller_id` across a C89
+ * function-call sequence point.
+ *
+ * @param[in] caller_id Caller source line identifier.
+ * @return 0.
+ */
+C_CDD_EXPORT int test_cdd_step_set_caller(int caller_id) {
+  g_cdd_step_caller_id = caller_id;
+  return 0;
+}
+
+/**
+ * @brief Decrements `g_cdd_step_fail` at most 6 times per unique `(site_id,
+ * caller_id)` pair per fault-injection run.
+ *
+ * @param[in] site_id Source line identifier of the callee fault point.
+ * @param[in] caller_id Explicit caller tag, or 0 to consume
+ * `g_cdd_step_caller_id`.
+ * @return `CDD_C_ERROR_UNKNOWN` when `g_cdd_step_fail` reaches 0, else
+ * `CDD_C_SUCCESS`.
+ */
+C_CDD_EXPORT cdd_c_error_t cdd_step_fail_hit(int site_id, int caller_id) {
+  return cdd_step_fail_hit_ptr(&g_cdd_step_fail, site_id, caller_id,
+                               CDD_C_ERROR_UNKNOWN);
 }
 /** @brief Test definition g_cdd_fail_media_type_base_len. */
 C_CDD_EXPORT int g_cdd_fail_media_type_base_len = 0;

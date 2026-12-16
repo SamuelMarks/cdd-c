@@ -6141,7 +6141,7 @@ TEST test_ffi_ocaml5_and_c_hdr_100_percent_coverage(void) {
 }
 
 /**
- * @brief Executes the `ffi_ocaml_fortran_cobol_suite` test suite.
+ * @brief Executes shard 1/3 of the `ffi_ocaml_fortran_cobol_suite` test suite.
  */
 SUITE(ffi_ocaml_fortran_cobol_suite) {
   RUN_TEST(test_ffi_abi_layout_calculator);
@@ -6152,9 +6152,21 @@ SUITE(ffi_ocaml_fortran_cobol_suite) {
   RUN_TEST(test_ffi_cobol_comprehensive);
   RUN_TEST(test_ffi_dsl_e2e_and_compiler_smoke);
   RUN_TEST(test_ffi_batch2_branch_and_oom_edges);
-  RUN_TEST(test_ffi_batch3_100_percent_edges);
   RUN_TEST(test_ffi_c_header_dir_and_dual_cobol);
   RUN_TEST(test_ffi_ocaml5_native_emitter_and_c_orm_hdr);
+}
+
+/**
+ * @brief Executes shard 2/3 of the `ffi_ocaml_fortran_cobol_p2_suite` suite.
+ */
+SUITE(ffi_ocaml_fortran_cobol_p2_suite) {
+  RUN_TEST(test_ffi_batch3_100_percent_edges);
+}
+
+/**
+ * @brief Executes shard 3/3 of the `ffi_ocaml_fortran_cobol_p3_suite` suite.
+ */
+SUITE(ffi_ocaml_fortran_cobol_p3_suite) {
   RUN_TEST(test_ffi_ocaml5_and_c_hdr_100_percent_coverage);
 }
 

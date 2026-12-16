@@ -7,9 +7,21 @@
 #include "c_lowering_internal.h"
 /* clang-format on */
 
+#ifdef CDD_BUILD_TESTS
+#undef C_LOW_FILE_SALT
+/** @brief Per-TU caller line salt for `c_lowering_modern.c`. */
+#define C_LOW_FILE_SALT 0x10000
+#endif
+
 static cdd_c_error_t c_low_is_storage_spec_tok(struct c_lowering_ctx_t *ctx,
                                                const cdd_token_t *tok,
                                                int *out_is_st);
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_is_storage_spec_tok`. */
+#define c_low_is_storage_spec_tok(ctx, tok, out_is_st)                         \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_is_storage_spec_tok((ctx), (tok), (out_is_st)))
+#endif
 
 /**
  * @brief Lowers a `noreturn` attribute/keyword token span
@@ -129,7 +141,7 @@ cdd_c_error_t c_low_apply_noreturn_span(struct c_lowering_ctx_t *ctx,
  * otherwise.
  * @return CDD_C_SUCCESS or error code on fault injection.
  */
-cdd_c_error_t c_low_is_ident_tok(const cdd_token_t *tok, int *out_is_id) {
+cdd_c_error_t(c_low_is_ident_tok)(const cdd_token_t *tok, int *out_is_id) {
 #ifdef CDD_BUILD_TESTS
   if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
@@ -157,7 +169,7 @@ cdd_c_error_t c_low_is_ident_tok(const cdd_token_t *tok, int *out_is_id) {
  * otherwise.
  * @return CDD_C_SUCCESS or error code on fault injection.
  */
-cdd_c_error_t c_low_is_pp_tok(const cdd_token_t *tok, int *out_is_pp) {
+cdd_c_error_t(c_low_is_pp_tok)(const cdd_token_t *tok, int *out_is_pp) {
 #ifdef CDD_BUILD_TESTS
   if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
@@ -182,7 +194,7 @@ cdd_c_error_t c_low_is_pp_tok(const cdd_token_t *tok, int *out_is_pp) {
  * otherwise.
  * @return CDD_C_SUCCESS or error code on fault injection.
  */
-cdd_c_error_t c_low_is_cvr_qual_tok(const cdd_token_t *tok, int *out_is_cvr) {
+cdd_c_error_t(c_low_is_cvr_qual_tok)(const cdd_token_t *tok, int *out_is_cvr) {
   static const char *const k_cvr[] = {"const",    "__const",    "__const__",
                                       "volatile", "__volatile", "__volatile__",
                                       "restrict", "__restrict", "__restrict__"};
@@ -210,8 +222,8 @@ cdd_c_error_t c_low_is_cvr_qual_tok(const cdd_token_t *tok, int *out_is_cvr) {
  * @param[out] out_idx Receives adjusted cursor index.
  * @return CDD_C_SUCCESS or error code on fault injection.
  */
-cdd_c_error_t c_low_prev_nz(const cdd_token_t *toks, size_t idx,
-                            size_t *out_idx) {
+cdd_c_error_t(c_low_prev_nz)(const cdd_token_t *toks, size_t idx,
+                             size_t *out_idx) {
 #ifdef CDD_BUILD_TESTS
   if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
@@ -232,8 +244,8 @@ cdd_c_error_t c_low_prev_nz(const cdd_token_t *toks, size_t idx,
  * `limit`.
  * @return CDD_C_SUCCESS or error code on fault injection.
  */
-cdd_c_error_t c_low_next_nz(const cdd_token_t *toks, size_t idx, size_t limit,
-                            size_t *out_idx) {
+cdd_c_error_t(c_low_next_nz)(const cdd_token_t *toks, size_t idx, size_t limit,
+                             size_t *out_idx) {
 #ifdef CDD_BUILD_TESTS
   if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
@@ -255,14 +267,14 @@ cdd_c_error_t c_low_next_nz(const cdd_token_t *toks, size_t idx, size_t limit,
  * @param[out] out_end Receives exclusive end token index of the item.
  * @return CDD_C_SUCCESS or error code on fault injection.
  */
-cdd_c_error_t c_low_scan_init_item_end(const cdd_token_t *toks, size_t start,
-                                       size_t limit, int stop_at_pp,
-                                       size_t *out_end) {
+cdd_c_error_t(c_low_scan_init_item_end)(const cdd_token_t *toks, size_t start,
+                                        size_t limit, int stop_at_pp,
+                                        size_t *out_end) {
   size_t ee = start;
   int epd = 0;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   while (ee < limit) {
@@ -296,8 +308,8 @@ cdd_c_error_t c_low_scan_init_item_end(const cdd_token_t *toks, size_t start,
  * @param[out] out_eq Receives 1 if `tok` matches `str`, 0 otherwise.
  * @return CDD_C_SUCCESS or error code on fault injection.
  */
-cdd_c_error_t c_low_tok_eq(const cdd_token_t *tok, const char *str,
-                           int *out_eq) {
+cdd_c_error_t(c_low_tok_eq)(const cdd_token_t *tok, const char *str,
+                            int *out_eq) {
   size_t slen = strlen(str);
 #ifdef CDD_BUILD_TESTS
   if (CDD_STEP_FAIL_TRIGGERED())
@@ -315,8 +327,8 @@ cdd_c_error_t c_low_tok_eq(const cdd_token_t *tok, const char *str,
  * @param[out] out_sw Receives 1 if `tok` starts with `prefix`, 0 otherwise.
  * @return CDD_C_SUCCESS or error code on fault injection.
  */
-cdd_c_error_t c_low_tok_starts_with(const cdd_token_t *tok, const char *prefix,
-                                    int *out_sw) {
+cdd_c_error_t(c_low_tok_starts_with)(const cdd_token_t *tok, const char *prefix,
+                                     int *out_sw) {
   size_t plen = strlen(prefix);
 #ifdef CDD_BUILD_TESTS
   if (CDD_STEP_FAIL_TRIGGERED())
@@ -337,8 +349,8 @@ cdd_c_error_t c_low_tok_starts_with(const cdd_token_t *tok, const char *prefix,
  * @param[out] out_p Receives first offset `>= p` that is `len` or non-hspace.
  * @return CDD_C_SUCCESS or error code on fault injection.
  */
-cdd_c_error_t c_low_skip_hspace(const char *s, size_t p, size_t len,
-                                size_t *out_p) {
+cdd_c_error_t(c_low_skip_hspace)(const char *s, size_t p, size_t len,
+                                 size_t *out_p) {
 #ifdef CDD_BUILD_TESTS
   if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
@@ -360,8 +372,8 @@ cdd_c_error_t c_low_skip_hspace(const char *s, size_t p, size_t len,
  * @param[out] out_has Receives 1 if `word` matches at `pos`, 0 otherwise.
  * @return CDD_C_SUCCESS or error code on fault injection.
  */
-cdd_c_error_t c_low_has_word_at(const char *s, size_t len, size_t pos,
-                                const char *word, int *out_has) {
+cdd_c_error_t(c_low_has_word_at)(const char *s, size_t len, size_t pos,
+                                 const char *word, int *out_has) {
   size_t wlen = strlen(word);
 #ifdef CDD_BUILD_TESTS
   if (CDD_STEP_FAIL_TRIGGERED())
@@ -388,8 +400,8 @@ cdd_c_error_t c_low_has_word_at(const char *s, size_t len, size_t pos,
  * @param[out] out_p Receives offset after closing quote, or `len` if unclosed.
  * @return CDD_C_SUCCESS or error code on fault injection.
  */
-cdd_c_error_t c_low_scan_quoted(const char *s, size_t p, size_t len,
-                                size_t *out_p) {
+cdd_c_error_t(c_low_scan_quoted)(const char *s, size_t p, size_t len,
+                                 size_t *out_p) {
   char q;
 #ifdef CDD_BUILD_TESTS
   if (CDD_STEP_FAIL_TRIGGERED())
@@ -421,8 +433,8 @@ cdd_c_error_t c_low_scan_quoted(const char *s, size_t p, size_t len,
  * @param[out] out_idx Receives first non-empty non-preprocessor token index.
  * @return CDD_C_SUCCESS or error code on fault injection.
  */
-cdd_c_error_t c_low_next_code_tok(const cdd_token_t *toks, size_t idx,
-                                  size_t limit, size_t *out_idx) {
+cdd_c_error_t(c_low_next_code_tok)(const cdd_token_t *toks, size_t idx,
+                                   size_t limit, size_t *out_idx) {
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
   if (CDD_STEP_FAIL_TRIGGERED())
@@ -454,9 +466,9 @@ cdd_c_error_t c_low_next_code_tok(const cdd_token_t *toks, size_t idx,
  * `limit`.
  * @return CDD_C_SUCCESS or error code on fault injection.
  */
-cdd_c_error_t c_low_find_matching_delim(const cdd_token_t *toks,
-                                        size_t open_idx, size_t limit,
-                                        size_t *out_close) {
+cdd_c_error_t(c_low_find_matching_delim)(const cdd_token_t *toks,
+                                         size_t open_idx, size_t limit,
+                                         size_t *out_close) {
   enum cdd_token_kind_t ok = toks[open_idx].kind;
   enum cdd_token_kind_t ck =
       (ok == CDD_TOKEN_LPAREN) ? CDD_TOKEN_RPAREN : CDD_TOKEN_RBRACKET;
@@ -493,14 +505,14 @@ cdd_c_error_t c_low_find_matching_delim(const cdd_token_t *toks,
  * @param[out] out_is_agg Receives 1 if aggregate/enum definition `{`, 0 else.
  * @return CDD_C_SUCCESS or error code on fault injection.
  */
-cdd_c_error_t c_low_lbrace_is_agg(const cdd_token_t *toks, size_t lb_idx,
-                                  int allow_enum, int *out_is_enum,
-                                  int *out_is_agg) {
+cdd_c_error_t(c_low_lbrace_is_agg)(const cdd_token_t *toks, size_t lb_idx,
+                                   int allow_enum, int *out_is_enum,
+                                   int *out_is_agg) {
   size_t pk = 0;
   int step;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_agg = 0;
@@ -540,7 +552,7 @@ cdd_c_error_t c_low_lbrace_is_agg(const cdd_token_t *toks, size_t lb_idx,
 static cdd_c_error_t c_low_buf_cat(char *buf, size_t *io_len, const char *str) {
   size_t sl = strlen(str);
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   memcpy(buf + *io_len, str, sl);
@@ -548,6 +560,12 @@ static cdd_c_error_t c_low_buf_cat(char *buf, size_t *io_len, const char *str) {
   buf[*io_len] = '\0';
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_buf_cat`. */
+#define c_low_buf_cat(buf, io_len, str)                                        \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_buf_cat((buf), (io_len), (str)))
+#endif
 
 /**
  * @brief Checks whether token `t`'s bounded slice contains `needle`.
@@ -562,7 +580,7 @@ static cdd_c_error_t c_low_tok_contains(const cdd_token_t *t,
   size_t nlen = strlen(needle);
   size_t k;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_has = 0;
@@ -574,6 +592,12 @@ static cdd_c_error_t c_low_tok_contains(const cdd_token_t *t,
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_tok_contains`. */
+#define c_low_tok_contains(t, needle, out_has)                                 \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_tok_contains((t), (needle), (out_has)))
+#endif
 
 /**
  * @brief Strips whitespace and newline trivia nodes while preserving comments.
@@ -616,13 +640,13 @@ static cdd_c_error_t c_low_strip_ws_trivia(cdd_trivia_t **head_ptr) {
  * @param[out] out_sym Resolved symbol pointer or NULL.
  * @return CDD_C_SUCCESS on completion, or error code on fault injection.
  */
-cdd_c_error_t c_low_opt_scope_lookup(const cdd_cst_scope_t *scope,
-                                     const char *name,
-                                     enum cdd_cst_symbol_kind_t kind,
-                                     cdd_cst_symbol_t **out_sym) {
+cdd_c_error_t(c_low_opt_scope_lookup)(const cdd_cst_scope_t *scope,
+                                      const char *name,
+                                      enum cdd_cst_symbol_kind_t kind,
+                                      cdd_cst_symbol_t **out_sym) {
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_sym = NULL;
@@ -829,7 +853,7 @@ static cdd_c_error_t c_low_is_joined_punct(const cdd_token_t *prev,
   char c0;
   char c1;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_joined = 0;
@@ -846,6 +870,12 @@ static cdd_c_error_t c_low_is_joined_punct(const cdd_token_t *prev,
   *out_joined = (c1 == '=' && strchr("<>+-*/%&|^!", c0) != NULL) ? 1 : 0;
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_is_joined_punct`. */
+#define c_low_is_joined_punct(prev, cur, out_joined)                           \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_is_joined_punct((prev), (cur), (out_joined)))
+#endif
 
 /**
  * @brief Formats `toks[s..e_excl)` into `buf` (up to `cap`) and records exact
@@ -934,11 +964,11 @@ static cdd_c_error_t c_low_format_slice(const cdd_token_t *toks, size_t s,
  * @param[in] cap Buffer capacity.
  * @return CDD_C_SUCCESS or error code.
  */
-cdd_c_error_t c_low_slice_text(const cdd_token_t *toks, size_t s, size_t e_excl,
-                               char *buf, size_t cap) {
+cdd_c_error_t(c_low_slice_text)(const cdd_token_t *toks, size_t s,
+                                size_t e_excl, char *buf, size_t cap) {
   size_t dummy = 0;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   if (!buf || cap == 0)
@@ -990,14 +1020,15 @@ cdd_c_error_t c_low_slice_text_dup(const cdd_token_t *toks, size_t s,
  * @param[out] out_idx Receives index of matching `}`, or `limit` if unclosed.
  * @return CDD_C_SUCCESS or error code on fault injection.
  */
-cdd_c_error_t c_low_find_matching_rbrace(const cdd_token_t *toks, size_t lb_idx,
-                                         size_t limit, size_t *out_idx) {
+cdd_c_error_t(c_low_find_matching_rbrace)(const cdd_token_t *toks,
+                                          size_t lb_idx, size_t limit,
+                                          size_t *out_idx) {
   size_t cur = lb_idx + 1;
   int bd = 1;
   int pp_save[16];
   int pp_d = 0;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_idx = limit;
@@ -1369,6 +1400,12 @@ static cdd_c_error_t c_low_utf8_seq_len(const uint8_t *p, size_t rem,
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_utf8_seq_len`. */
+#define c_low_utf8_seq_len(p, rem, out_len)                                    \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_utf8_seq_len((p), (rem), (out_len)))
+#endif
 
 /**
  * @brief Sanitizes any invalid non-UTF-8 bytes in `src[0..len)` into ASCII
@@ -1528,6 +1565,12 @@ static cdd_c_error_t c_low_starts_comment(const char *s, size_t p, size_t len,
                                                                            : 0;
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_starts_comment`. */
+#define c_low_starts_comment(s, p, len, out_is_cmt)                            \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_starts_comment((s), (p), (len), (out_is_cmt)))
+#endif
 
 /**
  * @brief Sanitizes invalid UTF-8 bytes inside trailing line or block
@@ -3363,6 +3406,12 @@ static cdd_c_error_t c_low_is_builtin_type_or_qual(const cdd_token_t *tok,
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_is_builtin_type_or_qual`. */
+#define c_low_is_builtin_type_or_qual(tok, out_is_ty)                          \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_is_builtin_type_or_qual((tok), (out_is_ty)))
+#endif
 
 /**
  * @brief Checks if `toks[s..e_excl)` contains a runtime variable reference
@@ -7284,6 +7333,13 @@ static cdd_c_error_t c_low_classify_decl_spec_tok(struct c_lowering_ctx_t *ctx,
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_classify_decl_spec_tok`. */
+#define c_low_classify_decl_spec_tok(ctx, tok, out_is_st, out_is_inl)          \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      c_low_classify_decl_spec_tok((ctx), (tok), (out_is_st), (out_is_inl)))
+#endif
 
 /**
  * @brief Checks if `tok` is `static`, `extern`, an uppercase storage-class
@@ -7295,11 +7351,11 @@ static cdd_c_error_t c_low_classify_decl_spec_tok(struct c_lowering_ctx_t *ctx,
  * @param[out] out_is_st Set to 1 if storage-class specifier/macro.
  * @return CDD_C_SUCCESS or error code.
  */
-static cdd_c_error_t c_low_is_storage_spec_tok(struct c_lowering_ctx_t *ctx,
-                                               const cdd_token_t *tok,
-                                               int *out_is_st) {
+static cdd_c_error_t(c_low_is_storage_spec_tok)(struct c_lowering_ctx_t *ctx,
+                                                const cdd_token_t *tok,
+                                                int *out_is_st) {
   int dummy_inl = 0;
-  return c_low_classify_decl_spec_tok(ctx, tok, out_is_st, &dummy_inl);
+  return (c_low_classify_decl_spec_tok)(ctx, tok, out_is_st, &dummy_inl);
 }
 
 /**
@@ -7329,6 +7385,11 @@ static cdd_c_error_t c_low_bool_skip_empty(struct c_low_bool_eval_t *st) {
 #endif
   return c_low_next_nz(st->toks, st->pos, st->end, &st->pos);
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_bool_skip_empty`. */
+#define c_low_bool_skip_empty(st)                                              \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__, c_low_bool_skip_empty((st)))
+#endif
 
 /**
  * @brief Parses a primary/unary constant boolean operand (`"..."`, `0`, `1`,
@@ -7710,6 +7771,12 @@ static cdd_c_error_t c_low_is_c_type_kw(const cdd_token_t *tk, int *out_is_kw) {
   *out_is_kw = 0;
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_is_c_type_kw`. */
+#define c_low_is_c_type_kw(tk, out_is_kw)                                      \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_is_c_type_kw((tk), (out_is_kw)))
+#endif
 
 /**
  * @brief Checks whether `tk` is an all-uppercase macro-style identifier
@@ -7741,6 +7808,12 @@ static cdd_c_error_t c_low_is_upper_macro_tok(const cdd_token_t *tk,
   *out_is_macro = has_upper;
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_is_upper_macro_tok`. */
+#define c_low_is_upper_macro_tok(tk, out_is_macro)                             \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_is_upper_macro_tok((tk), (out_is_macro)))
+#endif
 
 /**
  * @brief Lowers scalar `const` integer constant expressions into array bounds,

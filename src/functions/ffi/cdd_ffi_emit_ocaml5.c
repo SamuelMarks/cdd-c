@@ -67,7 +67,9 @@ static NO_DISCARD cdd_c_error_t oc5_str_in_list(const char *str,
                                                 size_t count, int *out_found) {
   size_t i;
 #ifdef CDD_BUILD_TESTS
-  if (g_ffi_emit_fail_step > 0 && --g_ffi_emit_fail_step == 0)
+  if (g_ffi_emit_fail_step > 0 &&
+      cdd_step_fail_hit_ptr(&g_ffi_emit_fail_step, __LINE__, 0,
+                            CDD_C_ERROR_IO) != CDD_C_SUCCESS)
     return CDD_C_ERROR_IO;
 #endif
   *out_found = 0;
@@ -79,6 +81,12 @@ static NO_DISCARD cdd_c_error_t oc5_str_in_list(const char *str,
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `oc5_str_in_list`. */
+#define oc5_str_in_list(str, list, count, out_found)                           \
+  CDD_STEP_CALL(0x40000 ^ __LINE__,                                            \
+                oc5_str_in_list((str), (list), (count), (out_found)))
+#endif
 
 /**
  * @brief Extracts the basename of an input header path for `#include` emission.
@@ -203,7 +211,9 @@ oc5_find_type_node(const cdd_ffi_ir_t *ir, const char *name,
                    const cdd_ffi_ir_node_t **out_node) {
   size_t i;
 #ifdef CDD_BUILD_TESTS
-  if (g_ffi_emit_fail_step > 0 && --g_ffi_emit_fail_step == 0)
+  if (g_ffi_emit_fail_step > 0 &&
+      cdd_step_fail_hit_ptr(&g_ffi_emit_fail_step, __LINE__, 0,
+                            CDD_C_ERROR_IO) != CDD_C_SUCCESS)
     return CDD_C_ERROR_IO;
 #endif
   *out_node = NULL;
@@ -217,6 +227,12 @@ oc5_find_type_node(const cdd_ffi_ir_t *ir, const char *name,
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `oc5_find_type_node`. */
+#define oc5_find_type_node(ir, name, out_node)                                 \
+  CDD_STEP_CALL(0x40000 ^ __LINE__,                                            \
+                oc5_find_type_node((ir), (name), (out_node)))
+#endif
 
 /**
  * @brief Checks if `name` ends with `suffix`.
@@ -232,7 +248,9 @@ static NO_DISCARD cdd_c_error_t oc5_ends_with(const char *name,
   size_t nlen;
   size_t slen;
 #ifdef CDD_BUILD_TESTS
-  if (g_ffi_emit_fail_step > 0 && --g_ffi_emit_fail_step == 0)
+  if (g_ffi_emit_fail_step > 0 &&
+      cdd_step_fail_hit_ptr(&g_ffi_emit_fail_step, __LINE__, 0,
+                            CDD_C_ERROR_IO) != CDD_C_SUCCESS)
     return CDD_C_ERROR_IO;
 #endif
   nlen = strlen(name);
@@ -241,6 +259,12 @@ static NO_DISCARD cdd_c_error_t oc5_ends_with(const char *name,
       (nlen >= slen && strcmp(name + nlen - slen, suffix) == 0) ? 1 : 0;
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `oc5_ends_with`. */
+#define oc5_ends_with(name, suffix, out_match)                                 \
+  CDD_STEP_CALL(0x40000 ^ __LINE__,                                            \
+                oc5_ends_with((name), (suffix), (out_match)))
+#endif
 
 /**
  * @brief Checks whether `fn_node` is a single-argument handle destructor
