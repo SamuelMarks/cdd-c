@@ -94,7 +94,7 @@ static NO_DISCARD cdd_c_error_t gnu_push_inner_var(struct gnu_nested_vars_t *nv,
       memcpy(raw, nv->inner_vars, nv->num_inner * sizeof(*nv->inner_vars));
     }
     C_CDD_FREE(nv->inner_vars);
-    nv->inner_vars = (char(*)[96])raw;
+    nv->inner_vars = (char (*)[96])raw;
     nv->cap_inner = new_cap;
   }
   CDD_SNPRINTF(nv->inner_vars[nv->num_inner], 96, "%.95s", name);
@@ -825,14 +825,10 @@ static cdd_c_error_t gnu_check_no_trampoline(cdd_cst_node_t *scope_root,
   return CDD_C_SUCCESS;
 }
 
-/**
+/*
  * @brief Standardizes GNU function-level extensions (inline assembly, magic
  * function name identifiers, control-flow graph verification, and nested
  * functions/trampolines) using semantic context.
- *
- * @param[in,out] tree CST tree to transform.
- * @param[in,out] gctx Optional GNU standardizer context.
- * @return CDD_C_SUCCESS on success, or error code on failure.
  */
 cdd_c_error_t gnu_standardize_fn_ctx(cdd_cst_tree_t *tree,
                                      struct gnu_standardizer_ctx_t *gctx) {
@@ -948,22 +944,15 @@ cleanup:
   return cdd_c_keep_err(rc, rc_free);
 }
 
-/**
+/*
  * @brief Standardizes GNU function-level extensions without external context.
- *
- * @param[in,out] tree CST tree to transform.
- * @return CDD_C_SUCCESS on success, or error code on failure.
  */
 cdd_c_error_t gnu_standardize_fn(cdd_cst_tree_t *tree) {
   return gnu_standardize_fn_ctx(tree, NULL);
 }
 
-/**
+/*
  * @brief Applies GNU extension standardization transformations to the CST.
- *
- * @param[in,out] tree CST tree to transform.
- * @param[in] config Optional transformation configuration.
- * @return CDD_C_SUCCESS on success, or error code on failure.
  */
 cdd_c_error_t cdd_transform_gnu(cdd_cst_tree_t *tree,
                                 const cdd_transform_config_t *config) {

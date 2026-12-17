@@ -11,10 +11,6 @@
 #ifndef TEST_CODEGEN_STRUCT_H
 #define TEST_CODEGEN_STRUCT_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
-
 /* clang-format off */
 #include "emit/test_codegen_struct_common.h"
 #include "emit/test_codegen_struct_lifecycle.h"
@@ -22,7 +18,13 @@ extern "C" {
 #include "emit/test_codegen_struct_reflect.h"
 #include "emit/test_codegen_struct_reflect_adv.h"
 #include "emit/test_codegen_struct_reflect_edges.h"
+#include "emit/test_codegen_struct_reflect_edges_p2.h"
+#include "emit/test_codegen_struct_reflect_edges_p3.h"
 /* clang-format on */
+
+#ifdef __cplusplus
+extern "C" {
+#endif /* __cplusplus */
 
 /**
  * @brief Executes the codegen_struct_suite test suite.
@@ -41,6 +43,8 @@ SUITE(codegen_struct_suite) {
   RUN_TEST(test_struct_invalid_args);
   RUN_TEST(test_reflection_advanced_features);
   RUN_TEST(test_reflection_edge_cases_and_oom);
+  RUN_TEST(test_reflection_edge_cases_and_oom_p2);
+  RUN_TEST(test_reflection_edge_cases_and_oom_p3);
 }
 
 #ifdef __cplusplus

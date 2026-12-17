@@ -238,13 +238,9 @@ static cdd_c_error_t gnu_append_case_val(char *p, int v, int use_char,
   return cdd_append_int(p, v, out_p);
 }
 
-/**
+/*
  * @brief Standardizes GNU case ranges (`case A ... B:`), array range
  * designators (`[A ... B] = V`), empty braces (`{}`), and `__builtin_expect`.
- *
- * @param[in,out] tree CST tree to transform.
- * @param[in,out] gctx Optional GNU standardizer context.
- * @return CDD_C_SUCCESS on success, or error code on failure.
  */
 cdd_c_error_t gnu_standardize_ranges_ctx(cdd_cst_tree_t *tree,
                                          struct gnu_standardizer_ctx_t *gctx) {
@@ -674,12 +670,9 @@ cdd_c_error_t gnu_standardize_ranges_ctx(cdd_cst_tree_t *tree,
   return CDD_C_SUCCESS;
 }
 
-/**
+/*
  * @brief Expands GNU case range statements (case A ... B:) without external
  * context.
- *
- * @param[in,out] tree CST tree to transform.
- * @return CDD_C_SUCCESS on success, or error code on failure.
  */
 cdd_c_error_t gnu_standardize_ranges(cdd_cst_tree_t *tree) {
   return gnu_standardize_ranges_ctx(tree, NULL);

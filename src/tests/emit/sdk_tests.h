@@ -46,8 +46,8 @@ struct SdkTestsConfig {
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((format(printf, 2, 3)))
 #endif
-static NO_DISCARD cdd_c_error_t
-sdk_tests_fprintf(FILE *fp, const char *fmt, ...) {
+static NO_DISCARD cdd_c_error_t sdk_tests_fprintf(FILE *fp, const char *fmt,
+                                                  ...) {
   int ret = -1;
 #ifdef CDD_BUILD_TESTS
   if (g_fail_io_after < 0 || ++g_io_calls <= g_fail_io_after)

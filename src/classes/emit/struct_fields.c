@@ -111,7 +111,7 @@ cdd_c_error_t struct_fields_init(struct StructFields *sf) {
   return CDD_C_SUCCESS;
 }
 
-/**
+/*
  * @brief Releases all heap-allocated members of a single StructField in-place.
  *
  * @param[in,out] f Pointer to the StructField whose heap members are freed.

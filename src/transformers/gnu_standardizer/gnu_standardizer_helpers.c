@@ -20,12 +20,8 @@ C_CDD_EXPORT volatile int g_gnu_malloc_fail = 0;
 C_CDD_EXPORT volatile int g_gnu_find_fail = 0;
 #endif
 
-/**
+/*
  * @brief Allocates memory for GNU standardizer transformations.
- *
- * @param[in] sz Number of bytes to allocate.
- * @param[out] out_ptr Output pointer receiving the allocated memory block.
- * @return CDD_C_SUCCESS on success, or CDD_C_ERROR_MEMORY on failure.
  */
 cdd_c_error_t gnu_malloc(size_t sz, void **out_ptr) {
   if (!out_ptr)
@@ -42,12 +38,8 @@ cdd_c_error_t gnu_malloc(size_t sz, void **out_ptr) {
   return CDD_C_SUCCESS;
 }
 
-/**
+/*
  * @brief Allocates a new CST node with fault-injection support.
- *
- * @param[in] kind CST node kind to allocate.
- * @param[out] out_node Output pointer receiving the allocated CST node.
- * @return CDD_C_SUCCESS on success, or CDD_C_ERROR_MEMORY on failure.
  */
 cdd_c_error_t gnu_alloc_node(enum cdd_cst_node_kind_t kind,
                              cdd_cst_node_t **out_node) {
@@ -58,15 +50,8 @@ cdd_c_error_t gnu_alloc_node(enum cdd_cst_node_kind_t kind,
   return cdd_cst_alloc_node(kind, out_node);
 }
 
-/**
+/*
  * @brief Finds the parent CST node and child index for a given token.
- *
- * @param[in] root Root CST node to search.
- * @param[in] tok Target token to locate.
- * @param[out] out_idx Output pointer receiving the child index within the
- * parent node.
- * @param[out] out_node Output pointer receiving the parent CST node.
- * @return CDD_C_SUCCESS on success, or CDD_C_ERROR_NOT_FOUND if not found.
  */
 cdd_c_error_t gnu_find_node(cdd_cst_node_t *root, cdd_token_t *tok,
                             size_t *out_idx, cdd_cst_node_t **out_node) {
@@ -625,19 +610,9 @@ cdd_c_error_t cdd_infer_type(const cdd_token_t *tokens, size_t num_tokens,
   }
 }
 
-/**
+/*
  * @brief Evaluates an expression or type slice using `gctx->sem_env` and
  * `cdd_cst_type_eval`.
- *
- * @param[in] gctx Optional GNU standardizer context.
- * @param[in] context_node Optional CST node locating the active lexical scope.
- * @param[in] tokens Token slice to evaluate.
- * @param[in] num_tokens Number of tokens in `tokens`.
- * @param[in] mode `cdd_cst_type_eval_mode_t` evaluation mode.
- * @param[out] out_buf Output buffer receiving canonical C type text.
- * @param[in] out_cap Capacity of `out_buf`.
- * @param[out] out_is_type_expr Optional flag set to 1 if `tokens` names a type.
- * @return CDD_C_SUCCESS on success, or error code on failure.
  */
 cdd_c_error_t cdd_eval_expr_type_scoped(struct gnu_standardizer_ctx_t *gctx,
                                         cdd_cst_node_t *context_node,
@@ -669,12 +644,8 @@ cdd_c_error_t cdd_eval_expr_type_scoped(struct gnu_standardizer_ctx_t *gctx,
                                   out_is_type_expr);
 }
 
-/**
+/*
  * @brief Checks if `config` targets an MSVC compiler profile.
- *
- * @param[in] config Optional transformer configuration.
- * @param[out] out_is_msvc Receives 1 if targeting MSVC, else 0.
- * @return CDD_C_SUCCESS or CDD_C_ERROR_INVALID_ARGUMENT.
  */
 cdd_c_error_t gnu_is_msvc_target(const cdd_transform_config_t *config,
                                  int *out_is_msvc) {
@@ -698,12 +669,8 @@ cdd_c_error_t gnu_is_msvc_target(const cdd_transform_config_t *config,
   return CDD_C_SUCCESS;
 }
 
-/**
+/*
  * @brief Checks if `config` targets strict non-MSVC ISO C89.
- *
- * @param[in] config Optional transformer configuration.
- * @param[out] out_is_iso_c89 Receives 1 if targeting strict ISO C89, else 0.
- * @return CDD_C_SUCCESS or CDD_C_ERROR_INVALID_ARGUMENT.
  */
 cdd_c_error_t gnu_is_strict_iso_c89(const cdd_transform_config_t *config,
                                     int *out_is_iso_c89) {
@@ -731,14 +698,8 @@ cdd_c_error_t gnu_is_strict_iso_c89(const cdd_transform_config_t *config,
   return CDD_C_SUCCESS;
 }
 
-/**
+/*
  * @brief Best-effort lookup of a token's owning CST node and child index.
- *
- * @param[in] root Root CST node to search.
- * @param[in] tok Target token to locate.
- * @param[out] out_idx Child index when found.
- * @param[out] out_node Owning CST node, or NULL when not found.
- * @return CDD_C_SUCCESS or fault-injected error code.
  */
 cdd_c_error_t gnu_opt_find_node(cdd_cst_node_t *root, cdd_token_t *tok,
                                 size_t *out_idx, cdd_cst_node_t **out_node) {
@@ -755,13 +716,8 @@ cdd_c_error_t gnu_opt_find_node(cdd_cst_node_t *root, cdd_token_t *tok,
   return CDD_C_SUCCESS;
 }
 
-/**
+/*
  * @brief Best-effort lookup of the lexical scope enclosing `node`.
- *
- * @param[in] env Semantic scope environment.
- * @param[in] node Target CST node.
- * @param[in,out] io_scope Updated to the found scope on match.
- * @return CDD_C_SUCCESS or fault-injected error code.
  */
 cdd_c_error_t gnu_opt_scope_for_node(const cdd_cst_scope_env_t *env,
                                      const cdd_cst_node_t *node,
@@ -777,14 +733,8 @@ cdd_c_error_t gnu_opt_scope_for_node(const cdd_cst_scope_env_t *env,
   return CDD_C_SUCCESS;
 }
 
-/**
+/*
  * @brief Best-effort symbol lookup in `scope` and ancestor scopes.
- *
- * @param[in] scope Starting lexical scope.
- * @param[in] name Symbol identifier to look up.
- * @param[in] kind Symbol namespace/kind filter.
- * @param[out] out_sym Found symbol pointer, or NULL when not found.
- * @return CDD_C_SUCCESS or fault-injected error code.
  */
 cdd_c_error_t gnu_opt_scope_lookup(const cdd_cst_scope_t *scope,
                                    const char *name,
@@ -803,19 +753,8 @@ cdd_c_error_t gnu_opt_scope_lookup(const cdd_cst_scope_t *scope,
   return CDD_C_SUCCESS;
 }
 
-/**
+/*
  * @brief Best-effort scoped type evaluation returning `*out_ok = 1` on success.
- *
- * @param[in] gctx Optional GNU standardizer context.
- * @param[in] context_node Optional CST node locating the active lexical scope.
- * @param[in] tokens Token slice to evaluate.
- * @param[in] num_tokens Number of tokens in `tokens`.
- * @param[in] mode Evaluation mode.
- * @param[out] out_buf Output buffer receiving canonical C type text.
- * @param[in] out_cap Capacity of `out_buf`.
- * @param[out] out_is_type_expr Optional flag set to 1 if `tokens` names a type.
- * @param[out] out_ok Receives 1 if type evaluation succeeded, 0 otherwise.
- * @return CDD_C_SUCCESS or fault-injected error code.
  */
 cdd_c_error_t gnu_opt_eval_type_scoped(struct gnu_standardizer_ctx_t *gctx,
                                        cdd_cst_node_t *context_node,
@@ -838,16 +777,9 @@ cdd_c_error_t gnu_opt_eval_type_scoped(struct gnu_standardizer_ctx_t *gctx,
   return CDD_C_SUCCESS;
 }
 
-/**
+/*
  * @brief Pools `snippet`, parses it via `cdd_cst_builder_t`, and splices its
  * children into `*target_parent` at `[insert_idx, insert_idx + delete_cnt)`.
- *
- * @param[in,out] tree Owning CST tree.
- * @param[in,out] target_parent Pointer to parent node pointer.
- * @param[in] insert_idx Child insertion index.
- * @param[in] delete_cnt Number of existing children to replace.
- * @param[in] snippet C source snippet to pool and splice.
- * @return CDD_C_SUCCESS on success, or error code on failure.
  */
 cdd_c_error_t gnu_splice_snippet_at(cdd_cst_tree_t *tree,
                                     cdd_cst_node_t **target_parent,
@@ -893,15 +825,9 @@ cdd_c_error_t gnu_splice_snippet_at(cdd_cst_tree_t *tree,
                         cdd_cst_free_node_only(node));
 }
 
-/**
+/*
  * @brief Serializes `toks[0..count)` into `out_buf` by iterating tokens without
  * subtracting `start` pointers across separate heap allocations.
- *
- * @param[in] toks First token of slice.
- * @param[in] count Number of tokens in slice.
- * @param[out] out_buf Destination character buffer.
- * @param[in] cap Capacity of `out_buf` in bytes.
- * @return CDD_C_SUCCESS on success, or error code on failure.
  */
 cdd_c_error_t gnu_tokens_to_str(const cdd_token_t *toks, size_t count,
                                 char *out_buf, size_t cap) {
@@ -950,13 +876,9 @@ cdd_c_error_t gnu_tokens_to_str(const cdd_token_t *toks, size_t count,
   return CDD_C_SUCCESS;
 }
 
-/**
+/*
  * @brief Checks if `tok` is a built-in C type/storage/qualifier keyword or
  * standard fixed-width integer typedef name.
- *
- * @param[in] tok Token to inspect.
- * @param[out] out_is_type_kw Receives 1 if `tok` is a type keyword, else 0.
- * @return CDD_C_SUCCESS or error code.
  */
 cdd_c_error_t gnu_is_type_kw_tok(const cdd_token_t *tok, int *out_is_type_kw) {
   static const char *const k_type_kws[] = {

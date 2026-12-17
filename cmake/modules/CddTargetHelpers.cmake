@@ -832,25 +832,13 @@ function(c_cdd_fetch_dependency dep_name)
             set_property(TARGET c_cdd_internal_flags PROPERTY "C_CDD_DEP_SOURCE_DIR_${dep_name}" "${_local_dir}")
             return()
         endif()
-        if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.18")
-            FetchContent_Declare(
-                "${dep_name}"
-                GIT_REPOSITORY "https://github.com/${ARG_GITHUB_REPO}.git"
-                GIT_TAG "master"
-                SOURCE_SUBDIR "_c_cdd_header_only_noop"
-            )
-            FetchContent_MakeAvailable("${dep_name}")
-        else()
-            FetchContent_Declare(
-                "${dep_name}"
-                GIT_REPOSITORY "https://github.com/${ARG_GITHUB_REPO}.git"
-                GIT_TAG "master"
-            )
-            FetchContent_GetProperties("${dep_name}")
-            if(NOT ${dep_name}_POPULATED)
-                FetchContent_Populate("${dep_name}")
-            endif()
-        endif()
+        FetchContent_Declare(
+            "${dep_name}"
+            GIT_REPOSITORY "https://github.com/${ARG_GITHUB_REPO}.git"
+            GIT_TAG "master"
+            SOURCE_SUBDIR "_c_cdd_header_only_noop"
+        )
+        FetchContent_MakeAvailable("${dep_name}")
         set_property(TARGET c_cdd_internal_flags PROPERTY "C_CDD_DEP_SOURCE_DIR_${dep_name}" "${${dep_name}_SOURCE_DIR}")
         return()
     endif()

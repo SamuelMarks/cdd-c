@@ -21,8 +21,7 @@
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((format(printf, 2, 3)))
 #endif
-static int
-call_test_crt_vasprintf(char **out_str, const char *fmt, ...) {
+static int call_test_crt_vasprintf(char **out_str, const char *fmt, ...) {
   va_list ap;
   int rc;
   va_start(ap, fmt);

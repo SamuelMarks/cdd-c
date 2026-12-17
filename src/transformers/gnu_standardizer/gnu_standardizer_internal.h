@@ -81,14 +81,6 @@ extern C_CDD_EXPORT volatile int g_gnu_find_fail;
 #endif
 
 /**
- * @brief Allocates memory for GNU standardizer transformations.
- * @param[in] sz Number of bytes to allocate.
- * @param[out] out_ptr Pointer to receive allocated memory.
- * @return CDD_C_SUCCESS on success or CDD_C_ERROR_MEMORY on failure.
- */
-C_CDD_EXPORT cdd_c_error_t gnu_malloc(size_t sz, void **out_ptr);
-
-/**
  * @brief Allocates a CST node of the specified kind.
  * @param[in] kind CST node kind.
  * @param[out] out_node Pointer to receive allocated CST node.
@@ -545,6 +537,137 @@ C_CDD_EXPORT cdd_c_error_t gnu_standardize_builtins(cdd_cst_tree_t *tree);
  */
 C_CDD_EXPORT cdd_c_error_t gnu_skip_def_ws(const char *s, size_t len,
                                            size_t *io_p);
+
+/** @brief Exact per-variant bitmask flags for portable builtin/intrinsic shims.
+ */
+#define GNU_SHIM_CLZ (((uint64_t)1u) << 0)
+/** @brief Bitmask flag for `__cdd_builtin_clzl`. */
+#define GNU_SHIM_CLZL (((uint64_t)1u) << 1)
+/** @brief Bitmask flag for `__cdd_builtin_clzll`. */
+#define GNU_SHIM_CLZLL (((uint64_t)1u) << 2)
+/** @brief Bitmask flag for `__cdd_builtin_ctz`. */
+#define GNU_SHIM_CTZ (((uint64_t)1u) << 3)
+/** @brief Bitmask flag for `__cdd_builtin_ctzl`. */
+#define GNU_SHIM_CTZL (((uint64_t)1u) << 4)
+/** @brief Bitmask flag for `__cdd_builtin_ctzll`. */
+#define GNU_SHIM_CTZLL (((uint64_t)1u) << 5)
+/** @brief Bitmask flag for `__cdd_builtin_ffs`. */
+#define GNU_SHIM_FFS (((uint64_t)1u) << 6)
+/** @brief Bitmask flag for `__cdd_builtin_ffsl`. */
+#define GNU_SHIM_FFSL (((uint64_t)1u) << 7)
+/** @brief Bitmask flag for `__cdd_builtin_ffsll`. */
+#define GNU_SHIM_FFSLL (((uint64_t)1u) << 8)
+/** @brief Bitmask flag for `__cdd_builtin_popcount`. */
+#define GNU_SHIM_POPCOUNT (((uint64_t)1u) << 9)
+/** @brief Bitmask flag for `__cdd_builtin_popcountl`. */
+#define GNU_SHIM_POPCOUNTL (((uint64_t)1u) << 10)
+/** @brief Bitmask flag for `__cdd_builtin_popcountll`. */
+#define GNU_SHIM_POPCOUNTLL (((uint64_t)1u) << 11)
+/** @brief Bitmask flag for `__cdd_builtin_parity`. */
+#define GNU_SHIM_PARITY (((uint64_t)1u) << 12)
+/** @brief Bitmask flag for `__cdd_builtin_parityl`. */
+#define GNU_SHIM_PARITYL (((uint64_t)1u) << 13)
+/** @brief Bitmask flag for `__cdd_builtin_parityll`. */
+#define GNU_SHIM_PARITYLL (((uint64_t)1u) << 14)
+/** @brief Bitmask flag for `__cdd_builtin_bswap16`. */
+#define GNU_SHIM_BSWAP16 (((uint64_t)1u) << 15)
+/** @brief Bitmask flag for `__cdd_builtin_bswap32`. */
+#define GNU_SHIM_BSWAP32 (((uint64_t)1u) << 16)
+/** @brief Bitmask flag for `__cdd_builtin_bswap64`. */
+#define GNU_SHIM_BSWAP64 (((uint64_t)1u) << 17)
+/** @brief Bitmask flag for `__cdd_builtin_sadd_overflow`. */
+#define GNU_SHIM_SADD_OVF (((uint64_t)1u) << 18)
+/** @brief Bitmask flag for `__cdd_builtin_saddl_overflow`. */
+#define GNU_SHIM_SADDL_OVF (((uint64_t)1u) << 19)
+/** @brief Bitmask flag for `__cdd_builtin_saddll_overflow`. */
+#define GNU_SHIM_SADDLL_OVF (((uint64_t)1u) << 20)
+/** @brief Bitmask flag for `__cdd_builtin_uadd_overflow`. */
+#define GNU_SHIM_UADD_OVF (((uint64_t)1u) << 21)
+/** @brief Bitmask flag for `__cdd_builtin_uaddl_overflow`. */
+#define GNU_SHIM_UADDL_OVF (((uint64_t)1u) << 22)
+/** @brief Bitmask flag for `__cdd_builtin_uaddll_overflow`. */
+#define GNU_SHIM_UADDLL_OVF (((uint64_t)1u) << 23)
+/** @brief Bitmask flag for `__cdd_builtin_ssub_overflow`. */
+#define GNU_SHIM_SSUB_OVF (((uint64_t)1u) << 24)
+/** @brief Bitmask flag for `__cdd_builtin_ssubl_overflow`. */
+#define GNU_SHIM_SSUBL_OVF (((uint64_t)1u) << 25)
+/** @brief Bitmask flag for `__cdd_builtin_ssubll_overflow`. */
+#define GNU_SHIM_SSUBLL_OVF (((uint64_t)1u) << 26)
+/** @brief Bitmask flag for `__cdd_builtin_usub_overflow`. */
+#define GNU_SHIM_USUB_OVF (((uint64_t)1u) << 27)
+/** @brief Bitmask flag for `__cdd_builtin_usubl_overflow`. */
+#define GNU_SHIM_USUBL_OVF (((uint64_t)1u) << 28)
+/** @brief Bitmask flag for `__cdd_builtin_usubll_overflow`. */
+#define GNU_SHIM_USUBLL_OVF (((uint64_t)1u) << 29)
+/** @brief Bitmask flag for `__cdd_builtin_smul_overflow`. */
+#define GNU_SHIM_SMUL_OVF (((uint64_t)1u) << 30)
+/** @brief Bitmask flag for `__cdd_builtin_smull_overflow`. */
+#define GNU_SHIM_SMULL_OVF (((uint64_t)1u) << 31)
+/** @brief Bitmask flag for `__cdd_builtin_smulll_overflow`. */
+#define GNU_SHIM_SMULLL_OVF (((uint64_t)1u) << 32)
+/** @brief Bitmask flag for `__cdd_builtin_umul_overflow`. */
+#define GNU_SHIM_UMUL_OVF (((uint64_t)1u) << 33)
+/** @brief Bitmask flag for `__cdd_builtin_umull_overflow`. */
+#define GNU_SHIM_UMULL_OVF (((uint64_t)1u) << 34)
+/** @brief Bitmask flag for `__cdd_builtin_umulll_overflow`. */
+#define GNU_SHIM_UMULLL_OVF (((uint64_t)1u) << 35)
+/** @brief Bitmask flag for `_ReadWriteBarrier` shim. */
+#define GNU_SHIM_ASM_BARRIER (((uint64_t)1u) << 36)
+/** @brief Bitmask flag for `_mm_pause` shim. */
+#define GNU_SHIM_ASM_PAUSE (((uint64_t)1u) << 37)
+/** @brief Bitmask flag for `__rdtsc` shim. */
+#define GNU_SHIM_ASM_RDTSC (((uint64_t)1u) << 38)
+/** @brief Bitmask flag for `__cpuid` shim. */
+#define GNU_SHIM_ASM_CPUID (((uint64_t)1u) << 39)
+/** @brief Bitmask flag for `__debugbreak` shim. */
+#define GNU_SHIM_TRAP_MSVC (((uint64_t)1u) << 40)
+/** @brief Group bitmask of all bit-manipulation `l`-width shims. */
+#define GNU_SHIM_BITOPS_L_MASK                                                 \
+  (GNU_SHIM_CLZL | GNU_SHIM_CTZL | GNU_SHIM_FFSL | GNU_SHIM_POPCOUNTL |        \
+   GNU_SHIM_PARITYL)
+
+/**
+ * @brief Parses balanced call arguments starting at `lparen_idx`.
+ *
+ * @param[in] toks Base token array.
+ * @param[in] n Total token count.
+ * @param[in] lparen_idx Index of opening `(`.
+ * @param[out] out_rparen Receives index of matching `)`.
+ * @param[out] out_commas Array of up to 8 top-level comma token indices.
+ * @param[out] out_num_commas Number of commas recorded.
+ * @param[out] out_found Receives 1 if matching `)` was found.
+ * @return CDD_C_SUCCESS or error code on fault injection.
+ */
+cdd_c_error_t gnu_parse_call_args(const cdd_token_t *toks, size_t n,
+                                  size_t lparen_idx, size_t *out_rparen,
+                                  size_t out_commas[8], size_t *out_num_commas,
+                                  int *out_found);
+
+/**
+ * @brief Extracts the token text covered by `toks[s..e_excl)`.
+ *
+ * @param[in] toks Token array.
+ * @param[in] s Start token index (inclusive).
+ * @param[in] e_excl End token index (exclusive).
+ * @param[out] buf Output buffer.
+ * @param[in] cap Output buffer capacity.
+ * @return CDD_C_SUCCESS.
+ */
+cdd_c_error_t gnu_slice_text(const cdd_token_t *toks, size_t s, size_t e_excl,
+                             char *buf, size_t cap);
+
+/**
+ * @brief Replaces token span `toks[start_idx..end_idx]` inclusive with a single
+ * pooled replacement string on `toks[start_idx]` and wipes the rest.
+ *
+ * @param[in,out] tree CST tree.
+ * @param[in] start_idx First token index.
+ * @param[in] end_idx Last token index (inclusive).
+ * @param[in] repl Null-terminated replacement string.
+ * @return CDD_C_SUCCESS or error code.
+ */
+cdd_c_error_t gnu_replace_token_range(cdd_cst_tree_t *tree, size_t start_idx,
+                                      size_t end_idx, const char *repl);
 
 /**
  * @brief Lowers GCC inline assembly (`__asm__`, `__asm`, `asm`) idioms in a CST

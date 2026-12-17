@@ -39,7 +39,7 @@ extern C_CDD_EXPORT int g_cdd_fail_is_grouping_paren;
 
 #ifndef SIZE_MAX
 /** @brief SIZE_MAX definition */
-#define SIZE_MAX ((size_t) - 1)
+#define SIZE_MAX ((size_t)-1)
 #endif
 
 /**

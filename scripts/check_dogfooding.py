@@ -90,8 +90,13 @@ def check_file(filepath: str) -> list:
             line_no = raw.count("\n", 0, m.start()) + 1
             errors.append(f"{filepath}:{line_no}: Forbidden '{m.group(1)}()' call (must dogfood cdd-c CLI parser)")
 
-    # 3. Check legacy unchecked Parson calls in src/ (excluding src/json_dom.c and include/parson.h)
-    if norm_path.startswith("src" + os.sep) and norm_path != os.path.normpath("src/json_dom.c"):
+    # 3. Check legacy unchecked Parson calls in src/ (excluding src/json_dom*.{c,h} and include/parson.h)
+    is_json_dom_mod = (
+        os.path.dirname(norm_path) == "src"
+        and os.path.basename(norm_path).startswith("json_dom")
+        and norm_path.endswith((".c", ".h"))
+    )
+    if norm_path.startswith("src" + os.sep) and not is_json_dom_mod:
         scan_target = (
             raw
             if norm_path

@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.15...4.0)
+cmake_minimum_required(VERSION 3.18...4.0)
 
 if(CMAKE_HOST_APPLE AND CMAKE_SYSTEM_NAME MATCHES "^(Windows|DOS)$")
     set(CMAKE_OSX_ARCHITECTURES "")

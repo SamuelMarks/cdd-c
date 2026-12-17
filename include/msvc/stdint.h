@@ -85,7 +85,7 @@ typedef unsigned int uintptr_t;
 
 #ifndef SIZE_MAX
 /** @brief Maximum value of size_t */
-#define SIZE_MAX ((size_t) - 1)
+#define SIZE_MAX ((size_t)-1)
 #endif
 
 #ifndef INT64_C

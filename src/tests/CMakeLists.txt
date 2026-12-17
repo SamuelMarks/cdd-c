@@ -201,10 +201,10 @@ function(_c_cdd_register_full_test_suite)
         target_link_options(test_c_cdd PRIVATE "/STACK:8388608")
     endif()
 
-    foreach(_shard RANGE 0 7)
+    foreach(_shard RANGE 0 18)
         c_cdd_add_test("test_c_cdd_shard_${_shard}"
             FIXTURES_REQUIRED cdd_workdir_fixture
-            COMMAND test_c_cdd "--shard=${_shard}/8"
+            COMMAND test_c_cdd "--shard=${_shard}/19"
             ENV "CDD_C_BIN=$<TARGET_FILE:cdd-c>"
         )
     endforeach()

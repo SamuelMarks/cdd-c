@@ -151,10 +151,12 @@ static FILE *mock_tmpfile_fuzzer(void) {
 #include "emit/test_codegen_client_sig_ultra.h"
 #include "emit/test_codegen_defaults.h"
 #include "emit/test_codegen_cli.h"
+#include "emit/test_codegen_cli_sync.h"
 #include "emit/test_codegen_enum.h"
 #include "emit/test_codegen_eq.h"
 #include "emit/test_codegen_form.h"
 #include "emit/test_codegen_json.h"
+#include "emit/test_codegen_json_serde.h"
 #include "emit/test_codegen_json_comprehensive.h"
 #include "emit/test_codegen_jwt.h"
 #include "emit/test_codegen_make.h"
@@ -176,6 +178,9 @@ static FILE *mock_tmpfile_fuzzer(void) {
 #include "emit/test_codegen_validation.h"
 #include "emit/test_generate_build_system.h"
 #include "emit/test_standalone_json.h"
+#include "emit/test_json_dom_edges_p1.h"
+#include "emit/test_json_dom_edges_p2.h"
+#include "emit/test_json_dom_rfc_schema.h"
 #include "emit/test_cdd_cst_emit_unit.h"
 #include "emit/test_diff_generator.h"
 #include "emit/test_openapi_client_gen.h"
@@ -198,6 +203,9 @@ static FILE *mock_tmpfile_fuzzer(void) {
 #include "ffi/test_ffi_emitters.h"
 #include "ffi/test_ffi_emitters_edge.h"
 #include "ffi/test_ffi_ocaml_fortran_cobol.h"
+#include "ffi/test_ffi_batch2_edges.h"
+#include "ffi/test_ffi_ocaml5_cov_p1.h"
+#include "ffi/test_ffi_ocaml5_cov_p2.h"
 #include "dsl/test_dsl_tokenizer.h"
 #include "dsl/test_dsl_tokenizer_branches.h"
 #include "dsl/test_dsl_tokenizer_macros.h"
@@ -236,14 +244,22 @@ static FILE *mock_tmpfile_fuzzer(void) {
 #include "transformers/extern_c/test_extern_c.h"
 #include "transformers/extern_c/test_extern_c_coverage.h"
 #include "transformers/gnu_standardizer/test_gnu_standardizer.h"
+#include "transformers/gnu_standardizer/test_gnu_standardizer_int128_vptr.h"
+#include "transformers/gnu_standardizer/test_gnu_standardizer_watcom_magic.h"
+#include "transformers/gnu_standardizer/test_gnu_standardizer_elvis_align.h"
 #include "transformers/gnu_standardizer/test_gnu_standardizer_branches.h"
 #include "transformers/macros/test_macros.h"
 #include "transformers/msvc_port/test_msvc_port.h"
+#include "transformers/msvc_port/test_msvc_port_reproducers.h"
+#include "transformers/msvc_port/test_msvc_port_llp64_casts.h"
+#include "transformers/msvc_port/test_msvc_port_sdk_safecrt.h"
+#include "transformers/msvc_port/test_msvc_port_sdk_p2.h"
 #include "transformers/msvc_port/test_multicall.h"
 #include "transformers/msvc_port/test_vfork_lowering.h"
 #include "transformers/gnulib_template/test_gnulib_template.h"
 #include "transformers/testable/test_testable.h"
 #include "transformers/c_lowering/test_c_lowering.h"
+#include "transformers/c_lowering/test_c_lowering_ws5_suites.h"
 
 
 #include "parse/test_cmake_parser.h"
@@ -283,6 +299,9 @@ static FILE *mock_tmpfile_fuzzer(void) {
 /* New Suites */
 #include "../transformers/gnu_standardizer/test_gnu_standardizer_internals.h"
 #include "../transformers/gnu_standardizer/test_gnu_standardizer_internals_coverage.h"
+#include "../transformers/gnu_standardizer/test_gnu_standardizer_internals_cov_builtins.h"
+#include "../transformers/gnu_standardizer/test_gnu_standardizer_internals_cov_types.h"
+#include "../transformers/gnu_standardizer/test_gnu_standardizer_internals_cov_gcc16.h"
 #include "emit/test_rewriter_body.h"
 #include "parse/test_anonymous.h"
 #include "parse/test_arrays_object.h"
@@ -301,6 +320,7 @@ static FILE *mock_tmpfile_fuzzer(void) {
 #include "parse/test_code2schema_internals_exhaustive_p3.h"
 #include "parse/test_code2schema_internals_exhaustive_p4.h"
 #include "parse/test_code2schema_internals_reach.h"
+#include "parse/test_code2schema_internals_reach_p2.h"
 #include "parse/test_integration_c2openapi.h"
 #include "parse/test_integration_c2openapi_cli.h"
 #include "parse/test_main_coverage.h"
@@ -318,6 +338,7 @@ static FILE *mock_tmpfile_fuzzer(void) {
 #include "parse/test_cdd_cst_escape.h"
 #include "parse/test_cdd_cst_scope.h"
 #include "parse/test_cdd_cst_semantic.h"
+#include "parse/test_cdd_cst_semantic_aggregates.h"
 #include "parse/test_cdd_cst_semantic_branches.h"
 #include "parse/test_cdd_cst_type_eval.h"
 
@@ -344,6 +365,7 @@ static FILE *mock_tmpfile_fuzzer(void) {
 #include "parse/test_cdd_cst_builder_branches.h"
 #include "parse/test_cdd_cst_factory.h"
 #include "parse/test_cli_cst.h"
+#include "parse/test_cli_cst_includes.h"
 
 #include "c_cdd/test_context.h"
 #include "c_cdd/test_int128.h"
@@ -511,8 +533,8 @@ TEST test_cdd_helpers(void) {
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((format(printf, 3, 4)))
 #endif
-static cdd_c_error_t
-call_crt_vfprintf(FILE *fp, int *out_rc, const char *fmt, ...) {
+static cdd_c_error_t call_crt_vfprintf(FILE *fp, int *out_rc, const char *fmt,
+                                       ...) {
   va_list args;
   cdd_c_error_t rc;
   va_start(args, fmt);
@@ -535,8 +557,8 @@ call_crt_vfprintf(FILE *fp, int *out_rc, const char *fmt, ...) {
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((format(printf, 3, 4)))
 #endif
-static cdd_c_error_t
-call_crt_vasprintf(char **out_str, int *out_rc, const char *fmt, ...) {
+static cdd_c_error_t call_crt_vasprintf(char **out_str, int *out_rc,
+                                        const char *fmt, ...) {
   va_list args;
   cdd_c_error_t rc;
   va_start(args, fmt);
@@ -1329,6 +1351,8 @@ int main(int argc, char **argv) {
   RUN_SUITE_RESET(transformer_c_lowering_p6_suite);
   RUN_SUITE_RESET(transformer_c_lowering_p7_suite);
   RUN_SUITE_RESET(transformer_c_lowering_p8_suite);
+  RUN_SUITE_RESET(transformer_c_lowering_p9_suite);
+  RUN_SUITE_RESET(transformer_c_lowering_p10_suite);
   RUN_SUITE_RESET(transformer_extern_c_suite);
   RUN_SUITE_RESET(transformer_extern_c_coverage_suite);
   RUN_SUITE_RESET(transformer_macros_suite);

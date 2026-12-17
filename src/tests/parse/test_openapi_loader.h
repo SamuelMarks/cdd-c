@@ -27,6 +27,7 @@ extern "C" {
 #include "parse/test_openapi_schema_ref_coverage.h"
 #include "parse/test_openapi_schema_registry_coverage.h"
 #include "parse/test_openapi_utils_coverage.h"
+#include "parse/test_openapi_utils_percolation.h"
 #include "parse/test_openapi_paths_coverage.h"
 #include "parse/test_openapi_top_level_coverage.h"
 #include "parse/test_openapi_components_coverage.h"
