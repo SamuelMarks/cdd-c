@@ -496,6 +496,8 @@ TEST test_msvc_port_ws5_7_6_w4_clean_lowering(void) {
     ASSERT_EQ(CDD_C_SUCCESS,
               cdd_cst_parse(az_span_create_from_str(
                                 "#ifndef H_76_GUARD\n#define H_76_GUARD\n"
+                                "#ifdef H_IN_D\n#endif\n"
+                                "#ifndef H_IN_N\n#endif\n"
                                 "static int h_ifn_cb(int x) { return 0; }\n"
                                 "#endif\n"),
                             &tree));
@@ -522,9 +524,11 @@ TEST test_msvc_port_ws5_7_6_w4_clean_lowering(void) {
           ("#define __CDD_UNUSED_PARAM_DEFINED\n"
            "static void __cdd_unused_param(const volatile void *p) { "
            "if (p != 0) {} }\n"
-           "static int h_alr_cb(int x) { return 0; }\n")};
+           "static int h_alr_cb(int x) { return 0; }\n"),
+          ("#if __SIZEOF_POINTER__==4\n#define _TIME_BITS 64\n#endif\n"
+           "static int h_ftm_cb(int x) { return 0; }\n")};
       size_t hi;
-      for (hi = 0; hi < 4; hi++) {
+      for (hi = 0; hi < 5; hi++) {
         ASSERT_EQ(
             CDD_C_SUCCESS,
             cdd_cst_parse(az_span_create_from_str(k_hdr_vars[hi]), &tree));
@@ -565,7 +569,8 @@ TEST test_msvc_port_ws5_7_6_w4_clean_lowering(void) {
                                          "  char32_t nc32 = -c32;\n"
                                          "  wint_t nwi = -wi;\n";
     static const char *const k_expr_p3 =
-        "  unsigned int bin_sub = (u + 1U) - u + get_u_76() - u;\n"
+        "  size_t bin_sub = (size_t)((u + 1U) - u + get_u_76() - u) + "
+        "(sizeof(size_t) - sizeof(int));\n"
         "  int nuc = -uc;\n"
         "  char *p = NULL;\n"
         "  int x = 0;\n"
@@ -616,7 +621,8 @@ TEST test_msvc_port_ws5_7_6_w4_clean_lowering(void) {
                        "((unsigned long long)0 - (ull));") != NULL);
     ASSERT(strstr(out, "char32_t nc32 = ((char32_t)0 - (c32));") != NULL);
     ASSERT(strstr(out, "wint_t nwi = ((wint_t)0 - (wi));") != NULL);
-    ASSERT(strstr(out, "(u + 1U) - u + get_u_76() - u;") != NULL);
+    ASSERT(strstr(out, "(u + 1U) - u + get_u_76() - u") != NULL);
+    ASSERT(strstr(out, "(sizeof(size_t) - sizeof(int))") != NULL);
     ASSERT(strstr(out, "int nuc = -uc;") != NULL);
 
     /* 7.6.3 assertions */
@@ -850,6 +856,8 @@ TEST test_msvc_port_ws5_7_6_w4_clean_lowering(void) {
   {
     static const char *const k_br_p1 =
         "#define MY_Q76\n"
+        "#define IF_DESKTOP(x) x\n"
+        "#define M_WRAP76(x) do x while (0)\n"
         "#define NO_DO_76 42\n"
         "#define NULL ((void *)0)\n"
         "extern int errno;\n"
@@ -871,6 +879,7 @@ TEST test_msvc_port_ws5_7_6_w4_clean_lowering(void) {
         "int (paren_fn76)(int a) { return a; }\n";
     static const char *const k_br_p1c =
         "int fn_dec_attr76(int fp(int) MY_Q76) { return fp ? 1 : 0; }\n"
+        "int xato_p76(unsigned MY_Q76 lower) { return (int)lower; }\n"
         "static float ret_f76(double d) { return d; }\n"
         "static size_t ret_sz_neg76(unsigned int u) { return (size_t)-u; }\n"
         "static long llp_cal76(long lp, unsigned long ulp) {\n"
@@ -892,16 +901,20 @@ TEST test_msvc_port_ws5_7_6_w4_clean_lowering(void) {
         "};\n"
         "  enum E_76 ev = E76_A;\n"
         "  enum { ANON_E76 = 1 } aev = ANON_E76;\n";
-    static const char *const k_br_p2b = "  union U_76 uv = { 0 };\n"
-                                        "  ArrTd76 av76 = { 1, 2 };\n"
-                                        "  void *vp76 = &av76;\n"
-                                        "  int (MY_Q76 *ap_q76)[2] = vp76;\n"
-                                        "  UnknownHdrTy76 uht = 0;\n"
-                                        "  td76_8 deep_td = sz;\n"
-                                        "  int (*lfp)(int) = 0;\n"
-                                        "  int (** const lfp2)(int) = 0;\n"
-                                        "  int (*(*lfp_n)(int))(int) = 0;\n"
-                                        "  int (paren_loc) = (int)sz;\n";
+    static const char *const k_br_p2b =
+        "  union U_76 uv = { 0 };\n"
+        "  static IF_DESKTOP(long long MY_Q76) int if_loc76;\n"
+        "  int IF_NOT_FN76 = 0;\n"
+        "  size_t m64_76 = sz & ~(sz + 1U);\n"
+        "  ArrTd76 av76 = { 1, 2 };\n"
+        "  void *vp76 = &av76;\n"
+        "  int (MY_Q76 *ap_q76)[2] = vp76;\n"
+        "  UnknownHdrTy76 uht = 0;\n"
+        "  td76_8 deep_td = sz;\n"
+        "  int (*lfp)(int) = 0;\n"
+        "  int (** const lfp2)(int) = 0;\n"
+        "  int (*(*lfp_n)(int))(int) = 0;\n"
+        "  int (paren_loc) = (int)sz;\n";
     static const char *const k_br_p2c = "  MyInt76 **mpp = 0;\n"
                                         "  MyInt76 *mp_arr[2];\n"
                                         "  MyInt76 *mp1 = 0, * const mp2[2];\n"
@@ -968,6 +981,10 @@ TEST test_msvc_port_ws5_7_6_w4_clean_lowering(void) {
         "  av76[0] = al_v;\n"
         "  sh_asgn <<= 1;\n"
         "  (*get_ip76()) += sz;\n"
+        "  M_WRAP76({ q_i = 0; al_v += sz; });\n"
+        "  M_WRAP76({ (struct UBox76){0}.uf += 1U; al_v += (struct "
+        "UBox76){0}.uf });\n"
+        "  al_v = (true + false + E76_A + UNDECL_FM76);\n"
         "  *up-- += sz; up[0 + 1] += sz; up[0 + +1] += sz;\n"
         "  al_v+=sz;\n"
         "  al_v = (q_i != 0) + (q_i == 1) + (q_i <= 2) + (q_i >= 0);\n"
@@ -979,7 +996,8 @@ TEST test_msvc_port_ws5_7_6_w4_clean_lowering(void) {
         "  unm_cal76(1, sz);\n"
         "  var_fn76(1, sz);\n"
         "  q_bx.uf = 0U;\n"
-        "  anon_s.f = isalpha(sz);\n"
+        "  anon_s.f = isalpha(sz) + (int)if_loc76 + IF_NOT_FN76 + "
+        "(int)m64_76;\n"
         "  if (lfp || lfp2 || lfp_n || mp1 || mp2[0] || mpp || mp_arr[0] || "
         "ap_q76 || av76[0] || uninit_p1 || uninit_p2 || uv.a) {}\n";
     static const char *const k_br_p4e =
@@ -1059,6 +1077,27 @@ TEST test_msvc_port_ws5_7_6_w4_clean_lowering(void) {
       ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
       tree = NULL;
       if (mrc33 == CDD_C_SUCCESS)
+        break;
+    }
+    for (pi = 1; pi <= 600; pi++) {
+      static const char *const k_wat_fi =
+          "#define IF_DESKTOP(x) x\n"
+          "int fp_fi76(int (** const fp)(int)) {\n"
+          "  static IF_DESKTOP(long /*c*/) int l_if;\n"
+          "  l_if = 0;\n"
+          "  return (int)l_if;\n"
+          "}\n";
+      cdd_c_error_t frc76;
+      int rem76 = 0;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_wat_fi), &tree));
+      g_cdd_step_fail = pi;
+      frc76 = cdd_transform_msvc(tree, &cfg);
+      rem76 = g_cdd_step_fail;
+      g_cdd_step_fail = 0;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+      if (frc76 == CDD_C_SUCCESS && rem76 > 0)
         break;
     }
 #endif
@@ -1236,6 +1275,82 @@ TEST test_msvc_port_ws5_7_6_w4_clean_lowering(void) {
     }
   }
 
+  /* 5b. BusyBox prototype trailing attributes (`FAST_FUNC`/`NORETURN`) and
+         `UNUSED_PARAM` parameter extraction */
+  {
+    const char *bb_proto_src =
+        "struct S76 { int a; };\n"
+        "static int eval76(char *, int) FAST_FUNC;\n"
+        "static int dot76(int, char **) FAST_FUNC;\n"
+        "static void err76(const char *) FAST_FUNC;\n"
+        "static void skip76(ext_td_t *ah UNUSED_PARAM,\n"
+        "                   const ext_td_t fl CUSTOM_ATTR,\n"
+        "                   struct S76 st UNUSED_PARAM,\n"
+        "                   STATE_PARAM unsigned int cnt CUSTOM_ATTR,\n"
+        "                   ext_td_t *) {\n"
+        "  int v = 1;\n"
+        "  switch (v) { default: case 1: do (void *)v; while (0); }\n"
+        "}\n";
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+    cfg.with_auto_win_msvc = CDD_AWM_FLAG_LLP64_SAFE;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(bb_proto_src), &tree));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, &cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+    ASSERT(strstr(out, ")(intptr_t) FAST_FUNC") == NULL);
+    ASSERT(strstr(out, "&UNUSED_PARAM") == NULL);
+    ASSERT(strstr(out, "&CUSTOM_ATTR") == NULL);
+    ASSERT(strstr(out, "__cdd_unused_param(&ah)") != NULL);
+    ASSERT(strstr(out, "__cdd_unused_param(&fl)") != NULL);
+    ASSERT(strstr(out, "__cdd_unused_param(&st)") != NULL);
+    ASSERT(strstr(out, "__cdd_unused_param(&cnt)") != NULL);
+    ASSERT(strstr(out, "(void *)(intptr_t)v") != NULL);
+    C_CDD_FREE(out);
+    out = NULL;
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+  }
+
+  {
+    static const char k_iconv_deref[] =
+        "typedef int td_p76;\n"
+        "void kn_deref76(int *ip, size_t *sp, size_t n,\n"
+        "                int ATTR_UNUSED(u_to), int cb_i(int),\n"
+        "                int cb_sz(size_t), int cb_td(td_p76),\n"
+        "                int cb_2(int a)) {\n"
+        "  { \n#ifndef NO_OMP_76\n    size_t n = 2;\n#endif\n"
+        "    *ip = n;\n  }\n"
+        "  *sp += n;\n}\n"
+        "#if 1\n"
+        "void ic_deref76(char **inbuf, size_t *inleft) {\n"
+        "  size_t n = 1;\n"
+        "  { \n#if defined(_OPENMP)\n    size_t n = 2;\n#endif\n"
+        "    *inbuf += n;\n  }\n"
+        "  *inleft -= n;\n}\n"
+        "#endif\n";
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+    cfg.with_auto_win_msvc = CDD_AWM_FLAG_LLP64_SAFE;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(k_iconv_deref), &tree));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, &cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+    ASSERT(strstr(out, "*ip = (int)(n);") != NULL);
+    ASSERT(strstr(out, "*inbuf += n;") != NULL);
+    ASSERT(strstr(out, "*inleft -= n;") != NULL);
+    ASSERT(strstr(out, "__cdd_unused_param(&u_to)") != NULL);
+    ASSERT(strstr(out, "ATTR_UNUSED != 0") == NULL);
+    ASSERT(strstr(out, "if (cb_i != 0) {}") != NULL);
+    ASSERT(strstr(out, "if (cb_sz != 0) {}") != NULL);
+    ASSERT(strstr(out, "if (cb_td != 0) {}") != NULL);
+    ASSERT(strstr(out, "if (cb_2 != 0) {}") != NULL);
+    C_CDD_FREE(out);
+    out = NULL;
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+  }
+
 #ifdef CDD_BUILD_TESTS
   /* 6. Complete fault-injection sweeps (`g_cdd_step_fail`, `g_gnu_malloc_fail`,
         `g_gnu_replace_fail`, `g_cdd_alloc_fail`) reaching every Section 7.6
@@ -1278,7 +1393,28 @@ TEST test_msvc_port_ws5_7_6_w4_clean_lowering(void) {
         "#pragma once\n#include <stddef.h>\nstatic int h76_o(int u) { return "
         "0; }\n",
         "#ifndef H76_G\n#define H76_G\nstatic int h76_g(int u) { return 0; "
-        "}\n#endif\n"};
+        "}\n#endif\n",
+        ("#define bb_m76(argc, argv) bb_m76(argv)\n"
+         "static int bb_m76(int argc, char **argv) { return argv != 0; }\n"
+         "static int bb_if76(IF_FOO(int x,) char *p IF_BAR(, char *sc)) {\n"
+         "  IF_DESKTOP(long long) int n = 0;\n"
+         "  IF_PLAIN int m = 0;\n"
+         "  IF_DESKTOP(n += 1;)\n"
+         "  return (p != 0) + (int)n + m;\n}\n"),
+        ("struct S76 { int a; };\n"
+         "static int eval76(char *, int) FAST_FUNC;\n"
+         "static int dot76(int, char **) FAST_FUNC;\n"
+         "static void err76(const char *) FAST_FUNC;\n"
+         "static void skip76(ext_td_t *ah UNUSED_PARAM,\n"
+         "                   const ext_td_t fl CUSTOM_ATTR) {\n"
+         "  int v = 1;\n"
+         "  do (void *)v; while (0);\n}\n"),
+        ("typedef int td_p76;\n"
+         "void kn_f76(int *ip, size_t *sp, size_t n, int ATTR_UNUSED(ut),\n"
+         "            int cbi(int), int cbs(size_t), int cbt(td_p76),\n"
+         "            int cb2(int a)) { *ip = n; *sp += n; }\n"
+         "#if 1\nvoid ic_f76(char **ib) { size_t n = 1; *ib += n; "
+         "}\n#endif\n")};
     size_t ti;
     int fk;
     memset(&cfg, 0, sizeof(cfg));
@@ -1354,6 +1490,208 @@ TEST test_msvc_port_ws5_7_6_w4_clean_lowering(void) {
 }
 
 /**
+ * @brief Regression test for GNU Awk (`gawk`) Bison statement-prefix object
+ * macros (`YY_IGNORE_MAYBE_UNINITIALIZED_END`) before assignments/declarations
+ * and relational `<=` / `>=` comparisons inside `assert(...)`.
+ * @return greatest_test_res
+ */
+TEST test_msvc_port_gawk_prefix_macros_and_rel_assert(void) {
+  static const char k_src0_a[] =
+      "#define YY_IGN_END \\\r\n\t_Pragma(\"GCC diagnostic pop\")\n"
+      "#define YY_IGN_LF \\\n\n\n"
+      "#define YY_IGN_R \r\n"
+      "#define\tYY_IGN_END\n"
+      "#define YY_IGN_END_EX 1\n"
+      "#define YY_IGN_END(a) (a)\n"
+      "#define YY_AMB\n"
+      "#define YY_AMB int\n"
+      "#define YY_PRAG __pragma(warning(pop))\n"
+      "#define YY_ATTR __attribute__((unused))\n"
+      "#define YY_BLK { x++; }\n"
+      "#define YY_SEMI ;\n"
+      "#define YY_FN(x) (x)\n"
+      "#define MY_INT_T int\n";
+  static const char k_src0_b[] =
+      "typedef int real_td_t;\n"
+      "int yychar;\n"
+      "int gawk_yyparse(int x) {\n"
+      "  int yychar = 0;\n"
+      "  if (x > 0) {\n"
+      "    YY_IGN_END\n"
+      "    yychar = -2;\n"
+      "    YY_BLK\n"
+      "    yychar = -3;\n"
+      "    YY_SEMI\n"
+      "    yychar = -4;\n"
+      "    YY_PRAG YY_ATTR int inner_v = 1;\n"
+      "    real_td_t td_v = 2;\n"
+      "    MY_INT_T mac_v = 3;\n"
+      "    YY_AMB amb_v = 4;\n"
+      "    yychar += inner_v + td_v + mac_v + amb_v;\n"
+      "  }\n"
+      "  return yychar;\n"
+      "}\n";
+  const char *k_src1_a =
+      "#define UNUSED_PARAM\n"
+      "typedef int GawkTd76;\n"
+      "void assert(int c);\n"
+      "typedef unsigned long long size_t;\n"
+      "struct GawkWhy { void **buckets; unsigned int u; };\n"
+      "struct GawkNode { int tag; };\n"
+      "int gawk_fp_par(int (** const fp)(int), struct GawkNode gn,\n"
+      "                GawkTd76 gt UNUSED_PARAM) { return fp ? gn.tag : 0; }\n"
+      "unsigned long gawk_hash(unsigned long sz, void *p);\n";
+  const char *k_src1_b =
+      "int gawk_profile_assert(int lvl, int a, struct GawkNode *sym,\n"
+      "                        size_t code1) {\n"
+      "  unsigned long h = gawk_hash(1UL, NULL);\n"
+      "  sym->ahcode = code1; sym->tag = code1;\n"
+      "  assert(lvl >= 0); lvl++; assert(lvl <= 10); assert(= 1);\n"
+      "  assert(<= 1); assert(a--);\n"
+      "  assert((a <<= 1) != 0); assert((a >>= 1) != 0); assert((a = 3) != "
+      "0);\n"
+      "  if (sym->buckets != NULL && sym->u != 0U && sym->buckets[0]) return "
+      "(int)h;\n"
+      "  return lvl + a + sym->tag;\n"
+      "}\n";
+  char src0_buf[960];
+  char src1_buf[1024];
+  const char *k_srcs[3];
+  cdd_cst_tree_t *tree = NULL;
+  cdd_transform_config_t cfg;
+  char *out = NULL;
+  CDD_SNPRINTF(src0_buf, sizeof(src0_buf), "%s%s", k_src0_a, k_src0_b);
+  CDD_SNPRINTF(src1_buf, sizeof(src1_buf), "%s%s", k_src1_a, k_src1_b);
+  k_srcs[0] = src0_buf;
+  k_srcs[1] = src1_buf;
+  k_srcs[2] = "int gawk_long_id_edge(void) {\n"
+              "  int "
+              "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb;\n"
+              "  "
+              "cccccccccccccccccccccccccccccccccccccccccccccccc"
+              "dddddddddddddddddddddddddddddddddddddddddddddddd\n"
+              "  x = 1;\n"
+              "  return 0;\n"
+              "}\n";
+
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+  cfg.with_auto_win_msvc = CDD_AWM_FLAG_ACTIVE;
+
+  /* 1. Bison `YY_IGN_END` before `yychar = -2;` must not shadow-rename */
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_srcs[0]), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+  ASSERT(strstr(out, "yychar__cdd_shadow_1") != NULL);
+  ASSERT(strstr(out, "yychar__cdd_shadow_2") == NULL);
+  C_CDD_FREE(out);
+  out = NULL;
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+
+  /* 2. Relational `assert(lvl >= 0)` / `assert(lvl <= 10)` not hoisted */
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_srcs[1]), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+  ASSERT(strstr(out, "assert(lvl >= 0)") != NULL);
+  ASSERT(strstr(out, "assert(lvl <= 10)") != NULL);
+  ASSERT(strstr(out, "lvl__cdd_shadow") == NULL);
+  ASSERT(strstr(out, "(unsigned int)(sym->buckets)") == NULL);
+  ASSERT(strstr(out, "sym->ahcode = (int)") == NULL);
+  ASSERT(strstr(out, "sym->tag = (int)(code1)") != NULL);
+  ASSERT(strstr(out, "__awm_assert_ok = (a <<= 1 != 0)") != NULL ||
+         strstr(out, "__awm_assert_ok = ((a <<= 1) != 0)") != NULL);
+  C_CDD_FREE(out);
+  out = NULL;
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+
+  /* 3. >=96-char identifier & non-ID-start token guard */
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_srcs[2]), &tree));
+  tree->base_tokens->tokens[0].start = (const uint8_t *)"{bad}";
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+
+  /* 4. Header-defined `{ ... }` statement-prefix macros (`PRIV_START`) */
+  {
+    const char *inc_d[1];
+    static const char k_priv_tu[] =
+        "#define lzma_attribute(x)\n"
+        "#define ATTR_UNUSED(p) p\n"
+        "#define undef1 __unused\n"
+        "#include \"test_privs_pfx.h\"\n"
+        "typedef int priv_td_t;\n"
+        "int check_perm_priv(int x, const int *filter "
+        "lzma_attribute((__unused__)), int server undef1, "
+        "priv_td_t ATTR_UNUSED(td_par)) {\n"
+        "  int fp = 0;\n"
+        "  if (x > 0) {\n"
+        "    PRIV_START\n"
+        "    fp = 1;\n"
+        "    UNKNOWN_EXT_TD inner_u = 2;\n"
+        "    fp += inner_u;\n"
+        "  }\n"
+        "  return fp;\n"
+        "}\n";
+    ASSERT_EQ(CDD_C_SUCCESS, makedirs("test_priv_pfx_dir"));
+    ASSERT_EQ(CDD_C_SUCCESS,
+              write_to_file("test_priv_pfx_dir/test_privs_pfx.h",
+                            "#define HDR_Q_CONST const\n"
+                            "#define OTHER_PRIV { }\n"
+                            "#define PRIV_START { if (x < 0) return -1; }\n"));
+    inc_d[0] = "test_priv_pfx_dir";
+    cfg.include_dirs = inc_d;
+    cfg.num_include_dirs = 1;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(k_priv_tu), &tree));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, &cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+    ASSERT(strstr(out, "fp__cdd_shadow") == NULL);
+    C_CDD_FREE(out);
+    out = NULL;
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+    cfg.include_dirs = NULL;
+    cfg.num_include_dirs = 0;
+    remove("test_priv_pfx_dir/test_privs_pfx.h");
+#ifdef _WIN32
+    _rmdir("test_priv_pfx_dir");
+#else
+    rmdir("test_priv_pfx_dir");
+#endif
+  }
+
+#ifdef CDD_BUILD_TESTS
+  {
+    size_t si;
+    int fk;
+    for (si = 0; si < sizeof(k_srcs) / sizeof(k_srcs[0]); si++) {
+      for (fk = 1; fk <= 2500; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(CDD_C_SUCCESS,
+                  cdd_cst_parse(az_span_create_from_str(k_srcs[si]), &tree));
+        g_cdd_step_fail = fk;
+        frc = cdd_transform_msvc(tree, &cfg);
+        rem = g_cdd_step_fail;
+        g_cdd_step_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+    }
+  }
+#endif
+  PASS();
+}
+
+/**
  * @brief Test suite shard 1/4 for MSVC port transformer.
  */
 SUITE(transformer_msvc_port_suite) {
@@ -1396,6 +1734,7 @@ SUITE(transformer_msvc_port_p3_suite) {
 SUITE(transformer_msvc_port_p4_suite) {
   RUN_TEST(test_msvc_port_ws5_7_6_w4_clean_lowering);
   RUN_TEST(test_msvc_port_ws5_7_7_dll_extern_data_annotation);
+  RUN_TEST(test_msvc_port_gawk_prefix_macros_and_rel_assert);
 }
 
 #ifdef __cplusplus

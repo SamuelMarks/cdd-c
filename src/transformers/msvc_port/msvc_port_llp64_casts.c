@@ -168,8 +168,43 @@ NO_DISCARD cdd_c_error_t msvc_is_ptr_cast_rparen(const cdd_token_t *toks,
       pd--;
   }
   if (pd == 0 && lp + 1 < star_i - 1) {
-    *out_is_pcast = 1;
-    *out_lp_idx = lp;
+    static const char *const k_cast_kw_ids[] = {"case", "do"};
+    static const char *const k_type_ops[] = {
+        "sizeof",  "_Alignof", "__alignof__", "__alignof",
+        "alignof", "typeof",   "__typeof__",  "__typeof"};
+    size_t prev_nz = 0;
+    int bad_cast = 0;
+    size_t ik;
+    for (ik = lp + 1; ik < star_i - 1; ik++) {
+      if (toks[ik].kind == CDD_TOKEN_COMMA) {
+        bad_cast = 1;
+        break;
+      }
+    }
+    rc = c_low_prev_nz(toks, lp, &prev_nz);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    if (!bad_cast && prev_nz > 0) {
+      const cdd_token_t *pt = &toks[prev_nz - 1];
+      int is_ty_op = 0;
+      rc = msvc_tok_in_words(pt, k_type_ops, 8, &is_ty_op);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      if (is_ty_op) {
+        bad_cast = 1;
+      } else if (pt->kind == CDD_TOKEN_IDENTIFIER) {
+        int is_ckw = 0;
+        rc = msvc_tok_in_words(pt, k_cast_kw_ids, 2, &is_ckw);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        if (!is_ckw)
+          bad_cast = 1;
+      }
+    }
+    if (!bad_cast) {
+      *out_is_pcast = 1;
+      *out_lp_idx = lp;
+    }
   }
   return CDD_C_SUCCESS;
 }
@@ -723,6 +758,13 @@ NO_DISCARD cdd_c_error_t msvc_classify_decl_int_width(
 
       if (!(is_fn_ret || nk == CDD_TOKEN_SEMICOLON || nk == CDD_TOKEN_ASSIGN ||
             nk == CDD_TOKEN_COMMA || nk == CDD_TOKEN_RPAREN)) {
+        continue;
+      }
+      if (!is_fn_ret && k > search_s &&
+          toks[k - 1].kind != CDD_TOKEN_IDENTIFIER &&
+          toks[k - 1].kind != CDD_TOKEN_KEYWORD_INT &&
+          toks[k - 1].kind != CDD_TOKEN_COMMA &&
+          toks[k - 1].kind != CDD_TOKEN_STAR) {
         continue;
       }
       ts = k;

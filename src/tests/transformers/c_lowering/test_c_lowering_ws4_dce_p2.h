@@ -788,12 +788,33 @@ TEST test_c_lowering_ws4_67_ieee754_div0(void) {
  * @return Greatest test result.
  */
 TEST test_c_lowering_ws4_68_const_zero_dce(void) {
-  static const char k_autoconf_68[] = "#define ENABLE_FEATURE_CLEAN_UP 0\n"
+  static const char k_autoconf_68[] = "#ifndef AUTOCONF_68_H\n"
+                                      "#define AUTOCONF_68_H 1\n"
+                                      "#define ENABLE_FEATURE_CLEAN_UP 0\n"
                                       "#define CONFIG_GUNZIP_Z 0\n"
-                                      "#define ENABLE_ACTIVE_68 1\n";
+                                      "#define ENABLE_ACTIVE_68 1\n"
+                                      "#ifdef COND_MMU_68\n"
+                                      "#define BB_MMU_68 0\n"
+                                      "#else\n"
+                                      "#define BB_MMU_68 1\n"
+                                      "#endif\n"
+                                      "#endif\n";
+  static const char k_hdr_nonguard_68[] = "#ifndef PART_68\n"
+                                          "#define PART_68 1\n"
+                                          "#endif\n"
+                                          "#define AFTER_PART_68 0\n";
+  static const char k_hdr_else_68[] = "#ifndef ELSE_TOP_68\n"
+                                      "#define ELSE_TOP_68 1\n"
+                                      "#else\n"
+                                      "#define ELSE_TOP_68 0\n"
+                                      "#endif\n";
   static const char *const k_chunks_68[] = {
-      "#include \"autoconf_68.h\"\n"
+      "#include \"hdr_ng_68.h\"\n"
+      "#include \"hdr_el_68.h\"\n"
       "#define IN_TU_ZERO_68 0\n"
+      "#ifdef TU_COND_68\n"
+      "#define TU_COND_MAC_68 0\n"
+      "#endif\n"
       "void reset_ino_dev_hashtable(void);\n"
       "void sed_free_and_close_stuff(void);\n"
       "int unpack_Z_stream(void);\n"
@@ -852,9 +873,17 @@ TEST test_c_lowering_ws4_68_const_zero_dce(void) {
   cdd_transform_config_t cfg;
   char *out = NULL;
 
-  fh = fopen("autoconf_68.h", "wb");
+  fh = fopen("autoconf.h", "wb");
   ASSERT(fh != NULL);
   fputs(k_autoconf_68, fh);
+  fclose(fh);
+  fh = fopen("hdr_ng_68.h", "wb");
+  ASSERT(fh != NULL);
+  fputs(k_hdr_nonguard_68, fh);
+  fclose(fh);
+  fh = fopen("hdr_el_68.h", "wb");
+  ASSERT(fh != NULL);
+  fputs(k_hdr_else_68, fh);
   fclose(fh);
 
   for (ci = 0; ci < sizeof(k_chunks_68) / sizeof(k_chunks_68[0]); ci++)
@@ -893,7 +922,9 @@ TEST test_c_lowering_ws4_68_const_zero_dce(void) {
   tree = NULL;
   free(src_buf);
   src_buf = NULL;
-  remove("autoconf_68.h");
+  remove("autoconf.h");
+  remove("hdr_ng_68.h");
+  remove("hdr_el_68.h");
 
   /* Edge, preprocessor-split, and malformed boundary snippets */
   {
@@ -1548,7 +1579,9 @@ TEST test_c_lowering_ws4_69_sa_maxalign_countof_fam_c89(void) {
         "  va_end(b); va_end(a); helper69(); return n;\n"
         "}\n"
         "int main() { if (vfn69(1, 2) < 0) die69(1); helper69(); }\n",
-        "_Noreturn void die69b(int s); int main() { lbl69: die69b(0); }\n"};
+        "_Noreturn void die69b(int s); int main() { lbl69: die69b(0); }\n",
+        ("int sha3_td69(int s) { enum { NR69 = 2 }; s++; typedef int T69; "
+         "static const T69 a[NR69] = { 1, 2 }; return a[0] + s; }\n")};
     size_t fi;
     for (fi = 0; fi < sizeof(k_faults_69) / sizeof(k_faults_69[0]); fi++) {
       int fk;

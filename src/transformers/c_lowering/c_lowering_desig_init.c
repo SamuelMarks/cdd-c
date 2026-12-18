@@ -943,12 +943,14 @@ NO_DISCARD cdd_c_error_t c_lower_designated_inits(struct c_lowering_ctx_t *ctx,
                         tree->base_tokens->tokens, ek + 1, ee - 1, &pos_el);
                     if (rc != CDD_C_SUCCESS)
                       goto cleanup;
-                    rc = c_low_replace_span(tree, ek, ee - 1, pos_el);
-                    if (rc != CDD_C_SUCCESS) {
+                    if (pos_el) {
+                      rc = c_low_replace_span(tree, ek, ee - 1, pos_el);
+                      if (rc != CDD_C_SUCCESS) {
+                        C_CDD_FREE(pos_el);
+                        goto cleanup;
+                      }
                       C_CDD_FREE(pos_el);
-                      goto cleanup;
                     }
-                    C_CDD_FREE(pos_el);
                   }
                 }
                 rc = c_low_step_past_comma(tree->base_tokens->tokens, ee, rb,

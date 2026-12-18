@@ -612,6 +612,31 @@ cdd_c_error_t(c_low_is_syntactic_decl_head)(const struct c_lowering_ctx_t *ctx,
     }
     if (mm != NULL)
       return CDD_C_SUCCESS;
+    {
+      char mnm[128];
+      size_t di;
+      memcpy(mnm, id1->start, id1->length);
+      mnm[id1->length] = '\0';
+      for (di = 0; di < pos; di++) {
+        if (toks[di].kind == CDD_TOKEN_PREPROC_DEFINE) {
+          const char *ds = (const char *)toks[di].start;
+          size_t dl = toks[di].length;
+          size_t dp = 0;
+          int hw = 0;
+          rc = c_low_skip_hspace(ds, 1, dl, &dp);
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          rc = c_low_skip_hspace(ds, dp + 6, dl, &dp);
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          rc = c_low_has_word_at(ds, dl, dp, mnm, &hw);
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          if (hw)
+            return CDD_C_SUCCESS;
+        }
+      }
+    }
   }
 
   rc = c_low_next_nz(toks, pos + 1, limit, &nx);

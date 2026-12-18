@@ -552,12 +552,47 @@ TEST test_c_lowering_cl_disambig_reparse_and_array_hoist(void) {
   ASSERT(strstr(out, "(struct diff_result)") == NULL);
   ASSERT(strstr(out, "empty_buf = \"\"") == NULL);
   ASSERT(strstr(out, "__cdd_str_") != NULL);
+  ASSERT(strstr(out, ": ()0;") == NULL);
+  ASSERT(strstr(out, ": (char)0;") != NULL);
   ASSERT(strstr(out, "const int hoisted_const_arr[") == NULL);
   ASSERT(strstr(out, "const struct diff_state key_ref") == NULL);
   C_CDD_FREE(out);
   out = NULL;
   ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
   tree = NULL;
+
+  {
+    static const char k_cond_bison_mac[] =
+        "#ifndef YY_IGNORE_USELESS_CAST_BEGIN\n"
+        "# define YY_IGNORE_USELESS_CAST_BEGIN\n"
+        "# define YY_IGNORE_USELESS_CAST_BEGIN_EXTRA 1\n"
+        "#endif\n"
+        "#ifndef YY_IGNORE_MAYBE_UNINITIALIZED_END\n"
+        "#define YY_IGNORE_MAYBE_UNINITIALIZED_END\n"
+        "#endif\n"
+        "void f_bison_mac(void) {\n"
+        "  short yyssa[4];\n"
+        "  short *yyssp = yyssa;\n"
+        "  int yyerror_range[3];\n"
+        "  YY_IGNORE_USELESS_CAST_BEGIN *yyssp = 1;\n"
+        "  YY_IGNORE_MAYBE_UNINITIALIZED_END yyerror_range[2] = 7;\n"
+        "  (void)yyssp; (void)yyerror_range;\n"
+        "}\n";
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(k_cond_bison_mac), &tree));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+    ASSERT(strstr(out, "*yyssp = 1;") != NULL);
+    ASSERT(strstr(out, "yyerror_range[2] = 7;") != NULL);
+    C_CDD_FREE(out);
+    out = NULL;
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+#ifdef CDD_BUILD_TESTS
+    ASSERT_EQ(CDD_C_SUCCESS,
+              test_c_low_sweep_phases(k_cond_bison_mac, &cfg, 0));
+#endif
+  }
 
   memset(&cfg, 0, sizeof(cfg));
   cfg.target_profile = CDD_TARGET_PROFILE_ISO_C11;
@@ -1476,6 +1511,130 @@ TEST test_c_lowering_ws3_noreturn_restrict_and_inline_hygiene(void) {
       tree = NULL;
       if (frc == CDD_C_SUCCESS)
         break;
+    }
+
+    /* Conditional-only block-local variable silencing (`#ifdef` / `#ifndef`) */
+    {
+      static const char k_cond_p1[] =
+          "typedef int my_opt_td;\n"
+          "struct OptS { int optval; };\n"
+          "void unk_call_opt(int v);\n"
+          "int g_top_opt = 1;\n"
+          "int f_cond_opt(struct OptS *sp) {\n"
+          "  ;\n"
+          "  [[nodiscard]] int optval = 1;\n"
+          "  struct OptS sv;\n"
+          "  const my_opt_td *tv = 0;\n"
+          "  int uncond_v = 2;\n"
+          "  int plain_u = 3;\n"
+          "  int arr_d[2];\n"
+          "  int "
+          "llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll = "
+          "0;\n"
+          "  llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll"
+          "(1);\n";
+      static const char k_cond_p2[] =
+          "  unk_call_opt(sp->optval + (*sp).optval);\n"
+          "  *sp = (struct OptS){ 0 };\n"
+          "  for (int fj = 0; fj < 1; fj++) { plain_u += fj; }\n"
+          "#ifdef IP_BIND_ADDRESS_NO_PORT\n"
+          "#ifndef INNER_OPT_G\n"
+          "  unk_call_opt(optval + (int)sizeof(optval));\n"
+          "#endif\n"
+          "#endif\n"
+          "#ifndef NO_SV_G\n"
+          "  unk_call_opt(sv.optval);\n"
+          "#endif\n"
+          "#ifdef USE_TV_G\n"
+          "  if (tv != 0) { unk_call_opt(*tv); }\n"
+          "#endif\n";
+      static const char k_cond_p3[] = "#ifdef OPT_UNCOND_G\n"
+                                      "  int k8_guarded = 4;\n"
+                                      "  uncond_v++;\n"
+                                      "#else\n"
+                                      "#endif\n"
+                                      "#ifdef OPT_K8_USE\n"
+                                      "  unk_call_opt(k8_guarded);\n"
+                                      "#endif\n"
+                                      "  (void)arr_d;\n"
+                                      "  return uncond_v + plain_u;\n"
+                                      "}\n";
+      char k_cond_loc[1024];
+      char *cout = NULL;
+      size_t saved_n = 0;
+      size_t tr_k;
+      int sn_len = CDD_SNPRINTF(k_cond_loc, sizeof(k_cond_loc), "%s%s%s",
+                                k_cond_p1, k_cond_p2, k_cond_p3);
+      ASSERT(sn_len > 0);
+      memset(&cfg, 0, sizeof(cfg));
+      cfg.target_profile = CDD_TARGET_PROFILE_ISO_C11;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_cond_loc), &tree));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+      saved_n = tree->base_tokens->size;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &cout));
+      ASSERT(strstr(cout, "(void)optval;\n#ifdef IP_BIND_ADDRESS_NO_PORT") !=
+             NULL);
+      ASSERT(strstr(cout, "(void)sv;\n#ifndef NO_SV_G") != NULL);
+      ASSERT(strstr(cout, "(void)tv;\n#ifdef USE_TV_G") != NULL);
+      ASSERT(strstr(cout, "(void)uncond_v;") == NULL);
+      ASSERT(strstr(cout, "(void)plain_u;") == NULL);
+      ASSERT(strstr(cout, "(void)k8_guarded;") == NULL);
+      free(cout);
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+
+      for (tr_k = 1; tr_k < saved_n; tr_k++) {
+        ASSERT_EQ(CDD_C_SUCCESS,
+                  cdd_cst_parse(az_span_create_from_str(k_cond_loc), &tree));
+        tree->base_tokens->size = saved_n - tr_k;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+        tree->base_tokens->size = saved_n;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+      }
+      for (fk = 1; fk <= 500; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(CDD_C_SUCCESS,
+                  cdd_cst_parse(az_span_create_from_str(k_cond_loc), &tree));
+        g_cdd_step_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_cdd_step_fail;
+        g_cdd_step_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 40; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(CDD_C_SUCCESS,
+                  cdd_cst_parse(az_span_create_from_str(k_cond_loc), &tree));
+        g_gnu_malloc_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_gnu_malloc_fail;
+        g_gnu_malloc_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+      for (fk = 1; fk <= 40; fk++) {
+        cdd_c_error_t frc;
+        int rem = 0;
+        ASSERT_EQ(CDD_C_SUCCESS,
+                  cdd_cst_parse(az_span_create_from_str(k_cond_loc), &tree));
+        g_gnu_replace_fail = fk;
+        frc = cdd_transform_c_lowering(tree, &cfg);
+        rem = g_gnu_replace_fail;
+        g_gnu_replace_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (frc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
     }
   }
 #endif

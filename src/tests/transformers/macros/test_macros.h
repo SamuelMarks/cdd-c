@@ -1758,6 +1758,35 @@ TEST test_cdd_transform_macros_ws3_arch_conditional_hygiene(void) {
   ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
   tree = NULL;
 
+  /* 3. Arch-conditional `((void *)...)` (`libarchive` `Ppmd7_GetPtr`) stays
+        unexpanded while non-arch-conditional `((void *)...)` expands */
+  {
+    static const char k_ppmd_c[] =
+        "#ifdef _M_IX86\n"
+        "#define PPMD_32BIT 1\n"
+        "#endif\n"
+        "#ifdef PPMD_32BIT\n"
+        "#define Ppmd7_GetPtr(p, ptr) (ptr)\n"
+        "#else\n"
+        "#define Ppmd7_GetPtr(p, offs) ((void *)((p) + (offs)))\n"
+        "#endif\n"
+        "#define PLAIN_VPTR(p, offs) ((void *)((p) + (offs)))\n"
+        "void *use_ppmd(char *b, int o) {\n"
+        "  void *a = Ppmd7_GetPtr(b, o);\n"
+        "  return a ? a : PLAIN_VPTR(b, o);\n"
+        "}\n";
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(k_ppmd_c), &tree));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_macros(tree, &cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+    ASSERT(strstr(out, "void *a = Ppmd7_GetPtr(b, o);") != NULL);
+    ASSERT(strstr(out, ": PLAIN_VPTR(b, o)") == NULL);
+    free(out);
+    out = NULL;
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+  }
+
 #ifdef CDD_BUILD_TESTS
   {
     int sf;

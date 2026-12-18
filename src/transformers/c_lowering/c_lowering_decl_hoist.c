@@ -629,6 +629,7 @@ c_lower_mixed_decls_and_for(struct c_lowering_ctx_t *ctx) {
         int is_cont_brace = 0;
         size_t ap;
         size_t cur;
+        size_t last_top_td_end = 0;
         int pp_depth = 0;
         unsigned int next_pp_gid = 0;
         struct c_low_pp_frame_t *pp_stack = ms->pp_stack;
@@ -944,6 +945,25 @@ c_lower_mixed_decls_and_for(struct c_lowering_ctx_t *ctx) {
                   rc = c_low_tok_is_agg_kw(s0, &is_agg0);
                   if (rc != CDD_C_SUCCESS)
                     goto blk_cleanup;
+                  if (!is_agg0) {
+                    rc = c_low_tok_is_agg_kw(
+                        &tree->base_tokens->tokens[p_eq - 1], &is_agg0);
+                    if (rc != CDD_C_SUCCESS)
+                      goto blk_cleanup;
+                    if (!is_agg0 && p_eq - 1 > st_s &&
+                        tree->base_tokens->tokens[p_eq - 1].kind ==
+                            CDD_TOKEN_IDENTIFIER) {
+                      size_t p_agg = 0;
+                      rc = c_low_prev_nz(tree->base_tokens->tokens, p_eq - 1,
+                                         &p_agg);
+                      if (rc != CDD_C_SUCCESS)
+                        goto blk_cleanup;
+                      rc = c_low_tok_is_agg_kw(
+                          &tree->base_tokens->tokens[p_agg - 1], &is_agg0);
+                      if (rc != CDD_C_SUCCESS)
+                        goto blk_cleanup;
+                    }
+                  }
                   rc = c_low_tok_eq(s0, "typedef", &is_td0);
                   if (rc != CDD_C_SUCCESS)
                     goto blk_cleanup;
@@ -1100,6 +1120,8 @@ c_lower_mixed_decls_and_for(struct c_lowering_ctx_t *ctx) {
                   }
                 }
                 if (!seen_exec && !nonconst_c89_agg) {
+                  if (is_type_def && pp_depth == 0)
+                    last_top_td_end = st_e;
                   rc = c_low_replay_pp_range(
                       tree->base_tokens->tokens, st_s + 1, st_e + 1, pp_stack,
                       &pp_depth, &next_pp_gid, &ctx->local_macro_store);
@@ -1421,6 +1443,27 @@ c_lower_mixed_decls_and_for(struct c_lowering_ctx_t *ctx) {
                       }
 
                       if (eq2 > 0 && fnm2 && eq2 + 1 < de2) {
+                        const cdd_token_t *init_tk =
+                            &tree->base_tokens->tokens[eq2 + 1];
+                        int is_lit_brace =
+                            (init_tk->kind == CDD_TOKEN_LBRACE ||
+                             (init_tk->length > 0 && init_tk->start[0] == '{'));
+                        int is_macro_brace = 0;
+                        if (!is_lit_brace &&
+                            init_tk->kind == CDD_TOKEN_IDENTIFIER) {
+                          const struct c_low_tu_macro_t *im = NULL;
+                          rc = c_low_find_macro(&ctx->tu_macro_store,
+                                                (const char *)init_tk->start,
+                                                init_tk->length, &im);
+                          if (rc != CDD_C_SUCCESS) {
+                            C_CDD_FREE(str_clean_lit);
+                            C_CDD_FREE(decl_part);
+                            goto decl_loop_fail;
+                          }
+                          if (im != NULL && im->body[0] == '{') {
+                            is_macro_brace = 1;
+                          }
+                        }
                         if (is_str_arr_init) {
                           char vnm[96];
                           int st_id = ++ctx->cl_idx;
@@ -1437,7 +1480,7 @@ c_lower_mixed_decls_and_for(struct c_lowering_ctx_t *ctx) {
                             goto decl_loop_fail;
                           }
                           rc = c_low_sb_append_n(
-                              &asgn_sb, 34, asgn_sb.len > 0 ? " " : "",
+                              &asgn_sb, 35, asgn_sb.len > 0 ? " " : "",
                               "{ static const ", bty_nonconst, " ", st_nm,
                               "[] = ", str_clean_lit, "; unsigned int ", k_nm,
                               "; for (", k_nm, " = 0; ", k_nm,
@@ -1457,12 +1500,7 @@ c_lower_mixed_decls_and_for(struct c_lowering_ctx_t *ctx) {
                             C_CDD_FREE(decl_part);
                             goto decl_loop_fail;
                           }
-                        } else if (tree->base_tokens->tokens[eq2 + 1].kind ==
-                                       CDD_TOKEN_LBRACE ||
-                                   (tree->base_tokens->tokens[eq2 + 1].length >
-                                        0 &&
-                                    tree->base_tokens->tokens[eq2 + 1]
-                                            .start[0] == '{')) {
+                        } else if (is_lit_brace || is_macro_brace) {
                           char vnm[96];
                           const char *arr_d = strchr(decl_part, '[');
                           rc = c_low_slice_text(tree->base_tokens->tokens, nm2,
@@ -1473,102 +1511,117 @@ c_lower_mixed_decls_and_for(struct c_lowering_ctx_t *ctx) {
                             goto decl_loop_fail;
                           }
 
-                          /* Check if 1D array of scalar/pointer expressions
-                             (`formats[] = {"a", "b"}`, `a[] = {1, 2, 3}`):
-                             emit direct element assignments `vnm[k] = val;`! */
-                          if (arr_d && !has_second_lbr) {
-                            size_t rbk_nz = 0;
-                            size_t rbk;
-                            size_t ck;
-                            int has_sub_brace = 0, epd = 0;
-                            rc = c_low_prev_nz(tree->base_tokens->tokens, de2,
-                                               &rbk_nz);
+                          /* Check if 1D array of non-zero scalar/pointer
+                             expressions (`formats[] = {"a", "b"}`,
+                             `a[] = {1, 2}`): emit direct element assignments
+                             `vnm[k] = val;` (skipping `{ 0 }` aggregate zero
+                             initializers so struct arrays zero all elements).
+                           */
+                          if (is_lit_brace && arr_d && !has_second_lbr) {
+                            int is_zero_b = 0;
+                            rc = c_low_is_zero_brace_init(
+                                tree->base_tokens->tokens, eq2 + 1, de2,
+                                &is_zero_b);
                             if (rc != CDD_C_SUCCESS) {
                               C_CDD_FREE(str_clean_lit);
                               C_CDD_FREE(decl_part);
                               goto decl_loop_fail;
                             }
-                            rbk = rbk_nz - 1;
-                            for (ck = eq2 + 2; ck < rbk; ck++) {
-                              if (tree->base_tokens->tokens[ck].kind ==
-                                  CDD_TOKEN_LPAREN)
-                                epd++;
-                              else if (tree->base_tokens->tokens[ck].kind ==
-                                       CDD_TOKEN_RPAREN)
-                                epd--;
-                              else if (epd == 0) {
-                                int ck_pp = 0;
+                            if (!is_zero_b) {
+                              size_t rbk_nz = 0;
+                              size_t rbk;
+                              size_t ck;
+                              int has_sub_brace = 0, epd = 0;
+                              rc = c_low_prev_nz(tree->base_tokens->tokens, de2,
+                                                 &rbk_nz);
+                              if (rc != CDD_C_SUCCESS) {
+                                C_CDD_FREE(str_clean_lit);
+                                C_CDD_FREE(decl_part);
+                                goto decl_loop_fail;
+                              }
+                              rbk = rbk_nz - 1;
+                              for (ck = eq2 + 2; ck < rbk; ck++) {
                                 if (tree->base_tokens->tokens[ck].kind ==
-                                    CDD_TOKEN_LBRACE) {
-                                  has_sub_brace = 1;
-                                  break;
-                                }
-                                rc = c_low_is_pp_tok(
-                                    &tree->base_tokens->tokens[ck], &ck_pp);
-                                if (rc != CDD_C_SUCCESS) {
-                                  C_CDD_FREE(str_clean_lit);
-                                  C_CDD_FREE(decl_part);
-                                  goto decl_loop_fail;
-                                }
-                                if (ck_pp) {
-                                  has_sub_brace = 1;
-                                  break;
+                                    CDD_TOKEN_LPAREN)
+                                  epd++;
+                                else if (tree->base_tokens->tokens[ck].kind ==
+                                         CDD_TOKEN_RPAREN)
+                                  epd--;
+                                else if (epd == 0) {
+                                  int ck_pp = 0;
+                                  if (tree->base_tokens->tokens[ck].kind ==
+                                      CDD_TOKEN_LBRACE) {
+                                    has_sub_brace = 1;
+                                    break;
+                                  }
+                                  rc = c_low_is_pp_tok(
+                                      &tree->base_tokens->tokens[ck], &ck_pp);
+                                  if (rc != CDD_C_SUCCESS) {
+                                    C_CDD_FREE(str_clean_lit);
+                                    C_CDD_FREE(decl_part);
+                                    goto decl_loop_fail;
+                                  }
+                                  if (ck_pp) {
+                                    has_sub_brace = 1;
+                                    break;
+                                  }
                                 }
                               }
-                            }
-                            if (!has_sub_brace) {
-                              size_t ek = eq2 + 2;
-                              int eidx = 0;
-                              while (ek < rbk) {
-                                size_t ee = 0;
-                                char *iv = NULL;
-                                rc = c_low_scan_init_item_end(
-                                    tree->base_tokens->tokens, ek, rbk, 0, &ee);
-                                if (rc != CDD_C_SUCCESS) {
-                                  C_CDD_FREE(str_clean_lit);
-                                  C_CDD_FREE(decl_part);
-                                  goto decl_loop_fail;
-                                }
-                                rc = c_low_slice_text_dup(
-                                    tree->base_tokens->tokens, ek, ee, &iv);
-                                if (rc != CDD_C_SUCCESS) {
-                                  C_CDD_FREE(str_clean_lit);
-                                  C_CDD_FREE(decl_part);
-                                  goto decl_loop_fail;
-                                }
-                                if (iv[0] != '\0') {
-                                  rc = c_low_sb_append_n(
-                                      &asgn_sb, 3, asgn_sb.len > 0 ? " " : "",
-                                      vnm, "[");
+                              if (!has_sub_brace) {
+                                size_t ek = eq2 + 2;
+                                int eidx = 0;
+                                while (ek < rbk) {
+                                  size_t ee = 0;
+                                  char *iv = NULL;
+                                  rc = c_low_scan_init_item_end(
+                                      tree->base_tokens->tokens, ek, rbk, 0,
+                                      &ee);
                                   if (rc != CDD_C_SUCCESS) {
-                                    C_CDD_FREE(iv);
                                     C_CDD_FREE(str_clean_lit);
                                     C_CDD_FREE(decl_part);
                                     goto decl_loop_fail;
                                   }
-                                  rc = c_low_sb_append_int(&asgn_sb, eidx++);
+                                  rc = c_low_slice_text_dup(
+                                      tree->base_tokens->tokens, ek, ee, &iv);
                                   if (rc != CDD_C_SUCCESS) {
-                                    C_CDD_FREE(iv);
                                     C_CDD_FREE(str_clean_lit);
                                     C_CDD_FREE(decl_part);
                                     goto decl_loop_fail;
                                   }
-                                  rc = c_low_sb_append_n(&asgn_sb, 3,
-                                                         "] = ", iv, ";");
-                                  if (rc != CDD_C_SUCCESS) {
-                                    C_CDD_FREE(iv);
-                                    C_CDD_FREE(str_clean_lit);
-                                    C_CDD_FREE(decl_part);
-                                    goto decl_loop_fail;
+                                  if (iv[0] != '\0') {
+                                    rc = c_low_sb_append_n(
+                                        &asgn_sb, 3, asgn_sb.len > 0 ? " " : "",
+                                        vnm, "[");
+                                    if (rc != CDD_C_SUCCESS) {
+                                      C_CDD_FREE(iv);
+                                      C_CDD_FREE(str_clean_lit);
+                                      C_CDD_FREE(decl_part);
+                                      goto decl_loop_fail;
+                                    }
+                                    rc = c_low_sb_append_int(&asgn_sb, eidx++);
+                                    if (rc != CDD_C_SUCCESS) {
+                                      C_CDD_FREE(iv);
+                                      C_CDD_FREE(str_clean_lit);
+                                      C_CDD_FREE(decl_part);
+                                      goto decl_loop_fail;
+                                    }
+                                    rc = c_low_sb_append_n(&asgn_sb, 3,
+                                                           "] = ", iv, ";");
+                                    if (rc != CDD_C_SUCCESS) {
+                                      C_CDD_FREE(iv);
+                                      C_CDD_FREE(str_clean_lit);
+                                      C_CDD_FREE(decl_part);
+                                      goto decl_loop_fail;
+                                    }
                                   }
+                                  C_CDD_FREE(iv);
+                                  ek = (ee < rbk) ? (ee + 1) : ee;
                                 }
-                                C_CDD_FREE(iv);
-                                ek = (ee < rbk) ? (ee + 1) : ee;
+                                C_CDD_FREE(str_clean_lit);
+                                C_CDD_FREE(decl_part);
+                                ds2 = (de2 < st_e) ? (de2 + 1) : de2;
+                                continue;
                               }
-                              C_CDD_FREE(str_clean_lit);
-                              C_CDD_FREE(decl_part);
-                              ds2 = (de2 < st_e) ? (de2 + 1) : de2;
-                              continue;
                             }
                           }
 
@@ -1611,7 +1664,7 @@ c_lower_mixed_decls_and_for(struct c_lowering_ctx_t *ctx) {
                                 }
                               }
                               rc = c_low_sb_append_n(
-                                  &asgn_sb, 19, ag_nm, arr_d, " = ", rhs2,
+                                  &asgn_sb, 23, ag_nm, arr_d, " = ", rhs2,
                                   "; unsigned int ", k_nm, "; for (", k_nm,
                                   " = 0; ", k_nm, " < (unsigned int)sizeof(",
                                   vnm, "); ", k_nm,
@@ -1739,17 +1792,33 @@ c_lower_mixed_decls_and_for(struct c_lowering_ctx_t *ctx) {
         rc = c_low_flush_pp_emit(&hty_sb, &ms->hty_em);
         if (rc != CDD_C_SUCCESS)
           goto blk_cleanup;
-        if (hall_sb.len > 0) {
-          rc = c_low_insert_hoisted_group(tree, alt_pairs, alt_cap, bi,
-                                          hall_sb.data);
-          if (rc != CDD_C_SUCCESS)
-            goto blk_cleanup;
-        }
-        if (hty_sb.len > 0) {
-          rc = c_low_insert_hoisted_group(tree, alt_pairs, alt_cap, bi,
-                                          hty_sb.data);
-          if (rc != CDD_C_SUCCESS)
-            goto blk_cleanup;
+        if (last_top_td_end > 0 && grp_cnt == 1) {
+          if (hty_sb.len > 0) {
+            rc = c_low_append_tok(
+                tree, &tree->base_tokens->tokens[last_top_td_end], hty_sb.data);
+            if (rc != CDD_C_SUCCESS)
+              goto blk_cleanup;
+          }
+          if (hall_sb.len > 0) {
+            rc = c_low_append_tok(tree,
+                                  &tree->base_tokens->tokens[last_top_td_end],
+                                  hall_sb.data);
+            if (rc != CDD_C_SUCCESS)
+              goto blk_cleanup;
+          }
+        } else {
+          if (hall_sb.len > 0) {
+            rc = c_low_insert_hoisted_group(tree, alt_pairs, alt_cap, bi,
+                                            hall_sb.data);
+            if (rc != CDD_C_SUCCESS)
+              goto blk_cleanup;
+          }
+          if (hty_sb.len > 0) {
+            rc = c_low_insert_hoisted_group(tree, alt_pairs, alt_cap, bi,
+                                            hty_sb.data);
+            if (rc != CDD_C_SUCCESS)
+              goto blk_cleanup;
+          }
         }
       blk_cleanup:
         ctx->active_local_macros = NULL;

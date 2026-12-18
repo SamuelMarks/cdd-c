@@ -954,10 +954,9 @@ static NO_DISCARD cdd_c_error_t msvc_port_extended_passes(
     rc = msvc_ext_apply_array_and_struct_hygiene(tree, &ctx);
     if (rc != CDD_C_SUCCESS)
       goto cleanup;
-    if (ctx.with_awm) {
-      rc = msvc_hoist_assert_side_effects(tree);
-      if (rc != CDD_C_SUCCESS)
-        goto cleanup;
+    if (ctx.with_awm && config->target_profile != CDD_TARGET_PROFILE_ISO_C89 &&
+        config->target_profile != CDD_TARGET_PROFILE_ISO_C99 &&
+        config->target_profile != CDD_TARGET_PROFILE_ISO_C11) {
       rc = msvc_rewrite_posix_stat_fn_ptrs(tree, ctx.sem_env);
       if (rc != CDD_C_SUCCESS)
         goto cleanup;
@@ -973,6 +972,12 @@ static NO_DISCARD cdd_c_error_t msvc_port_extended_passes(
   if (ctx.do_sdk_hygiene || ctx.do_llp64) {
     rc = msvc_run_w4_clean_passes(tree, config, ctx.do_llp64, ctx.sem_env,
                                   ctx.fn_ranges, ctx.num_fns);
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup;
+  }
+
+  if (ctx.with_awm) {
+    rc = msvc_hoist_assert_side_effects(tree);
     if (rc != CDD_C_SUCCESS)
       goto cleanup;
   }
@@ -1274,9 +1279,22 @@ cdd_c_error_t cdd_transform_msvc(cdd_cst_tree_t *tree,
       int has_win_dos;
     } pp_st[64];
     size_t pp_d = 0;
+    int brace_d = 0;
+    size_t fn_lbrace = 0;
     size_t ti;
     for (ti = 0; ti < tree->base_tokens->size; ti++) {
       cdd_token_t *ptk = &tree->base_tokens->tokens[ti];
+      if (ptk->kind == CDD_TOKEN_LBRACE) {
+        if (brace_d == 0)
+          fn_lbrace = ti;
+        brace_d++;
+        continue;
+      }
+      if (ptk->kind == CDD_TOKEN_RBRACE) {
+        if (brace_d > 0)
+          brace_d--;
+        continue;
+      }
       if (ptk->kind == CDD_TOKEN_PREPROC_IFDEF ||
           ptk->kind == CDD_TOKEN_PREPROC_IFNDEF) {
         if (pp_d < 64) {
@@ -1379,6 +1397,44 @@ cdd_c_error_t cdd_transform_msvc(cdd_cst_tree_t *tree,
                 ltk->start = (const uint8_t *)pooled_pp;
                 ltk->length = strlen(pooled_pp);
                 pp_st[pp_d - 1].has_win_dos = 1;
+                if (brace_d > 0) {
+                  size_t l_idx = pp_st[pp_d - 1].linux_idx;
+                  size_t hk;
+                  for (hk = fn_lbrace + 1; hk < l_idx; hk++) {
+                    cdd_token_t *htk = &tree->base_tokens->tokens[hk];
+                    if (htk->kind == ltk->kind && htk->length >= llen) {
+                      size_t hlen = htk->length;
+                      while (htk->start[hlen - 1] == ' ' ||
+                             htk->start[hlen - 1] == '\t' ||
+                             htk->start[hlen - 1] == '\r')
+                        hlen--;
+                      if (hlen == llen && memcmp(htk->start, lbuf, llen) == 0) {
+                        size_t ek;
+                        int hd = 0;
+                        int has_own_else = 0;
+                        for (ek = hk + 1; ek < l_idx; ek++) {
+                          enum cdd_token_kind_t ekd =
+                              tree->base_tokens->tokens[ek].kind;
+                          if (ekd == CDD_TOKEN_PREPROC_IFDEF ||
+                              ekd == CDD_TOKEN_PREPROC_IFNDEF) {
+                            hd++;
+                          } else if (ekd == CDD_TOKEN_PREPROC_ENDIF) {
+                            if (hd == 0)
+                              break;
+                            hd--;
+                          } else if (ekd == CDD_TOKEN_PREPROC_ELSE && hd == 0) {
+                            has_own_else = 1;
+                            break;
+                          }
+                        }
+                        if (!has_own_else) {
+                          htk->start = (const uint8_t *)pooled_pp;
+                          htk->length = ltk->length;
+                        }
+                      }
+                    }
+                  }
+                }
               }
             }
           }

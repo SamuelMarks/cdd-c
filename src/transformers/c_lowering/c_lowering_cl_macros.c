@@ -1331,6 +1331,64 @@ static NO_DISCARD cdd_c_error_t c_low_expand_cl_macro_sites(
 }
 
 /**
+ * @brief Checks whether aggregate or typedef symbol `sym` is completely
+ * declared prior to token index `limit_tok` (including declarations inside an
+ * outer `#ifndef`/`#ifdef` `CDD_CST_PREPROC_CONDITIONAL` header guard).
+ *
+ * @param[in] tree Target CST tree.
+ * @param[in] sym Aggregate tag or typedef symbol to inspect.
+ * @param[in] has_td_sym Non-zero when an associated typedef symbol is also
+ * checked (allowing anonymous `typedef struct { ... } name;` tags).
+ * @param[in] limit_tok Token index of the `#define` macro in `tree`.
+ * @param[out] out_ready Set to 1 if `sym` is complete before `limit_tok`.
+ * @return CDD_C_SUCCESS or error code.
+ */
+static NO_DISCARD cdd_c_error_t c_low_is_sym_ready_before_tok(
+    const cdd_cst_tree_t *tree, const cdd_cst_symbol_t *sym, int has_td_sym,
+    size_t limit_tok, int *out_ready) {
+  const cdd_token_t *toks = tree->base_tokens->tokens;
+  size_t k;
+  cdd_c_error_t rc;
+  if (!sym->decl_node || sym->decl_node->kind != CDD_CST_PREPROC_CONDITIONAL) {
+    size_t f_b = 0, l_b = 0;
+    int fnd = 0;
+    rc = c_low_node_tok_bounds(tree, sym->decl_node, &f_b, &l_b, &fnd);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    *out_ready = (l_b <= limit_tok);
+    return CDD_C_SUCCESS;
+  }
+  if (has_td_sym && strncmp(sym->name, "__cdd_anon_tag_", 15) == 0) {
+    *out_ready = 1;
+    return CDD_C_SUCCESS;
+  }
+  *out_ready = 0;
+  for (k = 0; k + 1 < limit_tok; k++) {
+    int eq_nm = 0;
+    rc = c_low_tok_eq(&toks[k], sym->name, &eq_nm);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    if (!eq_nm)
+      continue;
+    if (sym->kind == CDD_CST_SYMBOL_TYPEDEF) {
+      if (toks[k + 1].kind == CDD_TOKEN_SEMICOLON) {
+        *out_ready = 1;
+        return CDD_C_SUCCESS;
+      }
+    } else if (toks[k + 1].kind == CDD_TOKEN_LBRACE) {
+      size_t rb_k = 0;
+      rc = c_low_find_matching_rbrace(toks, k + 1, tree->base_tokens->size,
+                                      &rb_k);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      *out_ready = (rb_k < limit_tok);
+      return CDD_C_SUCCESS;
+    }
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
  * @brief Rewrites one `#define` compound-literal macro entry `mac` into a C89
  * `static __inline Type __cdd_cl_fn_<MACRO>(...)` helper or expands its
  * call/use sites in place.
@@ -1394,25 +1452,27 @@ static NO_DISCARD cdd_c_error_t c_low_lower_one_cl_macro(
       return cdd_c_keep_err(rc, cdd_cst_tree_free(mt));
     }
     if (cl_sym != NULL || td_sym != NULL || is_bt_ty) {
-      size_t f_b = 0, l_b = 0;
-      int fnd = 0;
       type_ready = 1;
       if (cl_sym) {
-        rc = c_low_node_tok_bounds(tree, cl_sym->decl_node, &f_b, &l_b, &fnd);
+        int cl_rdy = 0;
+        rc = c_low_is_sym_ready_before_tok(tree, cl_sym, td_sym != NULL,
+                                           mac->def_tok_idx, &cl_rdy);
         if (rc != CDD_C_SUCCESS) {
           C_CDD_FREE(ty_raw);
           return cdd_c_keep_err(rc, cdd_cst_tree_free(mt));
         }
-        if (l_b > mac->def_tok_idx)
+        if (!cl_rdy)
           type_ready = 0;
       }
       if (td_sym) {
-        rc = c_low_node_tok_bounds(tree, td_sym->decl_node, &f_b, &l_b, &fnd);
+        int td_rdy = 0;
+        rc = c_low_is_sym_ready_before_tok(tree, td_sym, 1, mac->def_tok_idx,
+                                           &td_rdy);
         if (rc != CDD_C_SUCCESS) {
           C_CDD_FREE(ty_raw);
           return cdd_c_keep_err(rc, cdd_cst_tree_free(mt));
         }
-        if (l_b > mac->def_tok_idx)
+        if (!td_rdy)
           type_ready = 0;
       }
     }

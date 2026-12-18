@@ -964,37 +964,44 @@ cdd_cli_prepare_shadow_include_dirs(struct cli_cst_options_t *opts) {
     return CDD_C_ERROR_MEMORY;
   }
 
-  opts->owned_shadow_paths[opts->owned_shadow_count++] = norm_out;
-  opts->shadow_inc_dirs[opts->shadow_inc_count++] = norm_out;
+  {
+    int emitted_root = 0;
+    opts->owned_shadow_paths[opts->owned_shadow_count++] = norm_out;
+    opts->owned_shadow_paths[opts->owned_shadow_count++] = norm_root;
 
-  for (i = 0; i < opts->inc_dirs_count; i++) {
-    char *norm_inc = NULL;
-    rc = fs_path_normalize(opts->inc_dirs_buf[i], &norm_inc);
-    if (rc != CDD_C_SUCCESS) {
-      C_CDD_FREE(norm_root);
-      return rc;
-    }
-    if (strcmp(norm_root, ".") != 0 &&
-        strncmp(norm_inc, norm_root, rlen) == 0 && norm_inc[rlen] == '/') {
-      char *shadow_sub = NULL;
-      rc = fs_path_join(norm_out, norm_inc + rlen + 1, &shadow_sub);
-      if (rc != CDD_C_SUCCESS) {
-        C_CDD_FREE(norm_inc);
-        C_CDD_FREE(norm_root);
+    for (i = 0; i < opts->inc_dirs_count; i++) {
+      char *norm_inc = NULL;
+      rc = fs_path_normalize(opts->inc_dirs_buf[i], &norm_inc);
+      if (rc != CDD_C_SUCCESS)
         return rc;
+      if (strcmp(norm_inc, norm_root) == 0) {
+        C_CDD_FREE(norm_inc);
+        if (!emitted_root) {
+          opts->shadow_inc_dirs[opts->shadow_inc_count++] = norm_out;
+          emitted_root = 1;
+        }
+      } else if (strcmp(norm_root, ".") != 0 &&
+                 strncmp(norm_inc, norm_root, rlen) == 0 &&
+                 norm_inc[rlen] == '/') {
+        char *shadow_sub = NULL;
+        rc = fs_path_join(norm_out, norm_inc + rlen + 1, &shadow_sub);
+        if (rc != CDD_C_SUCCESS) {
+          C_CDD_FREE(norm_inc);
+          return rc;
+        }
+        C_CDD_FREE(norm_inc);
+        opts->owned_shadow_paths[opts->owned_shadow_count++] = shadow_sub;
+        opts->shadow_inc_dirs[opts->shadow_inc_count++] = shadow_sub;
+      } else {
+        C_CDD_FREE(norm_inc);
       }
-      C_CDD_FREE(norm_inc);
-      opts->owned_shadow_paths[opts->owned_shadow_count++] = shadow_sub;
-      opts->shadow_inc_dirs[opts->shadow_inc_count++] = shadow_sub;
-    } else {
-      C_CDD_FREE(norm_inc);
+      opts->shadow_inc_dirs[opts->shadow_inc_count++] = opts->inc_dirs_buf[i];
     }
-  }
 
-  opts->owned_shadow_paths[opts->owned_shadow_count++] = norm_root;
-  opts->shadow_inc_dirs[opts->shadow_inc_count++] = norm_root;
-  for (i = 0; i < opts->inc_dirs_count; i++) {
-    opts->shadow_inc_dirs[opts->shadow_inc_count++] = opts->inc_dirs_buf[i];
+    if (!emitted_root) {
+      opts->shadow_inc_dirs[opts->shadow_inc_count++] = norm_out;
+      opts->shadow_inc_dirs[opts->shadow_inc_count++] = norm_root;
+    }
   }
 
   opts->config.include_dirs = opts->shadow_inc_dirs;

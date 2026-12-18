@@ -155,6 +155,44 @@ TEST test_vfork_lowering_guards_and_standalone(void) {
   ASSERT_EQ(CDD_C_SUCCESS, rc);
   tree = NULL;
 
+  /* BusyBox `libbb.h` / `FAST_FUNC` skip & `#ifdef` before `first_fn_tok` */
+  {
+    static const char *const k_bb_skips[] = {
+        "#include \"libbb.h\"\nint bb_vf(void) { return vfork(); }\n",
+        "#include \"busybox.h\"\nint bb_vf2(void) { return vfork(); }\n",
+        "int FAST_FUNC bb_vf3(void) { return vfork(); }\n",
+        "int bb_vf4(void) MAIN_EXTERNALLY_VISIBLE { return vfork(); }\n"};
+    size_t bi;
+    char *pp_out = NULL;
+    for (bi = 0u; bi < 4u; bi++) {
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_bb_skips[bi]), &tree));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_vfork_lowering_apply(tree, &cfg));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &pp_out));
+      ASSERT(strstr(pp_out, "__CDD_AWM_VFORK_CALL") == NULL);
+      C_CDD_FREE(pp_out);
+      pp_out = NULL;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+    }
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(
+                                "#ifdef __linux__\n"
+                                "int lin_only_fn(void) { return 0; }\n"
+                                "#endif\n"
+                                "int win_vf_fn(void) { return vfork(); }\n"),
+                            &tree));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_vfork_lowering_apply(tree, &cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &pp_out));
+    ASSERT(strstr(pp_out, "#define __CDD_AWM_VFORK_CALL()") != NULL);
+    ASSERT(strstr(pp_out, "#define __CDD_AWM_VFORK_CALL()") <
+           strstr(pp_out, "#ifdef __linux__"));
+    C_CDD_FREE(pp_out);
+    pp_out = NULL;
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+  }
+
   /* `exitshell` + `trapcnt` without `exitstatus` or `vforked`, plus `exitshell`
    * without `trapcnt`, unfinished decl, parenthesized top decl, and wrapper +
    * `vfork()` without `_exit()` */

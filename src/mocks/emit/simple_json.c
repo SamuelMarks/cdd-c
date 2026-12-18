@@ -105,7 +105,8 @@ static char *test_strdup(const char *s) {
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((format(printf, 2, 3)))
 #endif
-static int test_jasprintf(char **unto, const char *fmt, ...) {
+static int
+test_jasprintf(char **unto, const char *fmt, ...) {
   char *new_part = NULL;
   int rc = -1;
 
@@ -150,7 +151,8 @@ static int test_mock_fputs(const char *s, FILE *fh) {
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((format(printf, 2, 3)))
 #endif
-static int test_mock_fprintf(FILE *fh, const char *fmt, ...) {
+static int
+test_mock_fprintf(FILE *fh, const char *fmt, ...) {
   va_list args;
   int rc;
   if (g_simple_json_fail_io > 0) {

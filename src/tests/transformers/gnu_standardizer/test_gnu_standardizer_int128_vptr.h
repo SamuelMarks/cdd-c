@@ -1342,6 +1342,8 @@ TEST test_gnu_zero_patch_branch_completion(void) {
       "__packed int g_pack_tok0;\n"
       "_Pragma(\"comment(user, \\\"a\\\\b\\\")\")\n"
       "_Pragma(\"pack()\")\n"
+      "_Pragma(\"pack 1\")\n"
+      "_Pragma(\"pack 0\")\n"
       "__attribute__((aligned(12345678901234567890123456789012345))) int "
       "a_big;\n"
       "__attribute__((aligned(sizeof))) int a_sz1;\n"

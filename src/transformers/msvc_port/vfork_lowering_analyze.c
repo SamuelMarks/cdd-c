@@ -803,6 +803,41 @@ NO_DISCARD cdd_c_error_t vf_discover_all_wrappers(
   return rc_free;
 }
 
+/**
+ * @brief Evaluates whether a `#if` / `#ifdef` directive token explicitly guards
+ * a non-Windows, non-DOS host-only block (`__GLIBC__`, `__CYGWIN__`,
+ * `__linux__`, or `#if 0`) without `||` fallback clauses.
+ *
+ * @param[in] tk Preprocessor `#if` / `#ifdef` token.
+ * @param[out] out_inact Receives 1 if unconditionally inactive on Win32/DOS, 0
+ * otherwise.
+ * @return CDD_C_SUCCESS or fault-injection error.
+ */
+static NO_DISCARD cdd_c_error_t
+vf_pp_is_non_win_only_ifdef(const cdd_token_t *tk, int *out_inact) {
+  char buf[64];
+  size_t len =
+      (tk->length < sizeof(buf) - 1u) ? tk->length : (sizeof(buf) - 1u);
+#ifdef CDD_BUILD_TESTS
+  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0) {
+    return CDD_C_ERROR_UNKNOWN;
+  }
+#endif
+  memcpy(buf, tk->start, len);
+  buf[len] = '\0';
+  if (strchr(buf, '!') != NULL || strstr(buf, "||") != NULL) {
+    *out_inact = 0;
+    return CDD_C_SUCCESS;
+  }
+  if (strstr(buf, "__GLIBC__") != NULL || strstr(buf, "__CYGWIN__") != NULL ||
+      strstr(buf, "__linux__") != NULL) {
+    *out_inact = 1;
+    return CDD_C_SUCCESS;
+  }
+  *out_inact = 0;
+  return CDD_C_SUCCESS;
+}
+
 /*
  * @brief Collects file-scope mutable variables (either `extern` scalar/pointer
  * globals from local headers when `mode_extern == 1`, or TU-local `static`
@@ -814,6 +849,8 @@ NO_DISCARD cdd_c_error_t vf_collect_vars_from_tokens(
     struct vf_state_var_t **io_vars, size_t *io_count, int *io_has_exitshell,
     int *io_has_unwindredir, int *io_has_flushall) {
   size_t i = 0u;
+  int pp_inact[16];
+  int pp_d = 0;
   cdd_c_error_t rc;
 
   while (i < ntoks) {
@@ -823,10 +860,50 @@ NO_DISCARD cdd_c_error_t vf_collect_vars_from_tokens(
     size_t rp = (size_t)-1;
     size_t lb = (size_t)-1;
     size_t end_incl = i;
+    size_t pp_k;
 
-    rc = c_low_next_code_tok(toks, i, ntoks, &i);
-    if (rc != CDD_C_SUCCESS) {
-      return rc;
+    for (;;) {
+      const cdd_token_t *ptk;
+      rc = c_low_next_nz(toks, i, ntoks, &i);
+      if (rc != CDD_C_SUCCESS) {
+        return rc;
+      }
+      if (i >= ntoks) {
+        break;
+      }
+      ptk = &toks[i];
+      if (ptk->kind >= CDD_TOKEN_PREPROC_INCLUDE &&
+          ptk->kind <= CDD_TOKEN_PREPROC_PRAGMA) {
+        int par_in = (pp_d > 0) ? pp_inact[(pp_d - 1) & 15] : 0;
+        if (ptk->kind == CDD_TOKEN_PREPROC_IFDEF) {
+          int is_nw = 0;
+          rc = vf_pp_is_non_win_only_ifdef(ptk, &is_nw);
+          if (rc != CDD_C_SUCCESS) {
+            return rc;
+          }
+          pp_inact[pp_d & 15] = par_in | is_nw;
+          pp_d++;
+        } else if (ptk->kind == CDD_TOKEN_PREPROC_IFNDEF) {
+          pp_inact[pp_d & 15] = par_in;
+          pp_d++;
+        } else if (ptk->kind == CDD_TOKEN_PREPROC_ELIF && pp_d > 0) {
+          int anc_in = (pp_d > 1) ? pp_inact[(pp_d - 2) & 15] : 0;
+          int is_nw = 0;
+          rc = vf_pp_is_non_win_only_ifdef(ptk, &is_nw);
+          if (rc != CDD_C_SUCCESS) {
+            return rc;
+          }
+          pp_inact[(pp_d - 1) & 15] = anc_in | is_nw;
+        } else if (ptk->kind == CDD_TOKEN_PREPROC_ELSE && pp_d > 0) {
+          int anc_in = (pp_d > 1) ? pp_inact[(pp_d - 2) & 15] : 0;
+          pp_inact[(pp_d - 1) & 15] = anc_in;
+        } else if (ptk->kind == CDD_TOKEN_PREPROC_ENDIF && pp_d > 0) {
+          pp_d--;
+        }
+        i++;
+        continue;
+      }
+      break;
     }
     if (i >= ntoks) {
       break;
@@ -837,8 +914,20 @@ NO_DISCARD cdd_c_error_t vf_collect_vars_from_tokens(
     if (rc != CDD_C_SUCCESS) {
       return rc;
     }
+    for (pp_k = i + 1u; pp_k <= end_incl; pp_k++) {
+      const cdd_token_t *ptk = &toks[pp_k];
+      if (ptk->kind == CDD_TOKEN_PREPROC_IFDEF ||
+          ptk->kind == CDD_TOKEN_PREPROC_IFNDEF) {
+        int par_in = (pp_d > 0) ? pp_inact[(pp_d - 1) & 15] : 0;
+        pp_inact[pp_d & 15] = par_in;
+        pp_d++;
+      } else if (ptk->kind == CDD_TOKEN_PREPROC_ENDIF && pp_d > 0) {
+        pp_d--;
+      }
+    }
 
-    if (!is_fn && toks[end_incl].kind == CDD_TOKEN_SEMICOLON) {
+    if (!is_fn && toks[end_incl].kind == CDD_TOKEN_SEMICOLON &&
+        !(pp_d > 0 && pp_inact[(pp_d - 1) & 15])) {
       size_t k = i;
       unsigned int flags = 0u;
       int have_noun = 0;
@@ -1097,6 +1186,14 @@ NO_DISCARD cdd_c_error_t vf_collect_vars_from_tokens(
                   size_t pi;
 
                   memset(&tysb, 0, sizeof(tysb));
+                  if ((flags & VF_KW_CONST) != 0u) {
+                    rc = c_low_sb_append(&tysb, "const ");
+                    if (rc != CDD_C_SUCCESS) {
+                      return cdd_c_keep_err(
+                          rc, cdd_c_keep_err(c_low_sb_free(&tysb),
+                                             c_low_sb_free(&base_sb)));
+                    }
+                  }
                   rc = c_low_sb_append(&tysb, base_sb.data);
                   if (rc != CDD_C_SUCCESS) {
                     return cdd_c_keep_err(

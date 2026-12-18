@@ -977,12 +977,16 @@ TEST test_gnu_ws3_builtins_expr_and_types_branch_completion(void) {
         "  UnionTD utd_s = utd_s;\n"
         "  ArrTD atd_s = atd_s;\n"
         "  int *p_s = p_s;\n"
-        "  int __attribute__((alloc_size(1))) sc_s = sc_s;\n"
+        "  int __attribute__((alloc_size(1))) sc_s = sc_s;\n";
+    static const char k_ty10c[] =
+        "  int a = 7; ag1.a = a; pt1 = &ag1; pt1->a = a; sc_s = a = a;\n"
+        "  int cm1 = ag1.a, cm2 = cm2, *cm_ptr = cm_ptr;\n"
         "  for (sc_s = sc_s; 0; ) {}\n"
         "  sz_and_si_fn(sc_s = sc_s, 1);\n"
         "  sc_s = sc_s;\n"
         "  return (int)(s1 + s2 + s3 + ag1.a + ag_extra.a + un1.u + (pt1 != 0)"
-        " + td_s.a + utd_s.u + atd_s[0] + (p_s != 0) + sc_s);\n}\n";
+        " + td_s.a + utd_s.u + atd_s[0] + (p_s != 0) + (cm_ptr != 0)"
+        " + sc_s + cm1 + cm2);\n}\n";
     char nh_full[1024];
     char ty_full[8192];
     static const cdd_target_msvc_profile_t k_tprofs[] = {
@@ -1002,9 +1006,10 @@ TEST test_gnu_ws3_builtins_expr_and_types_branch_completion(void) {
     fclose(fh);
 
     CDD_SNPRINTF(ty_full, sizeof(ty_full),
-                 "%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s", k_ty1, k_ty2a, k_ty2b,
-                 k_ty3, k_ty4a, k_ty4a2, k_ty4b, k_ty5, k_ty6, k_ty6b, k_ty7a,
-                 k_ty7b, k_ty7c, k_ty8, k_ty9a, k_ty9b, k_ty10a, k_ty10b);
+                 "%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s", k_ty1, k_ty2a,
+                 k_ty2b, k_ty3, k_ty4a, k_ty4a2, k_ty4b, k_ty5, k_ty6, k_ty6b,
+                 k_ty7a, k_ty7b, k_ty7c, k_ty8, k_ty9a, k_ty9b, k_ty10a,
+                 k_ty10b, k_ty10c);
     inc_dirs[0] = "";
     inc_dirs[1] = "no_such_ws3_dir";
     inc_dirs[2] = ".";
@@ -1029,6 +1034,10 @@ TEST test_gnu_ws3_builtins_expr_and_types_branch_completion(void) {
                                                               &gctx.sem_env));
       ASSERT_EQ(CDD_C_SUCCESS, gnu_standardize_types_ctx(tree, &gctx));
       ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+      ASSERT(strstr(out, "ag1.a = a;") != NULL);
+      ASSERT(strstr(out, "pt1->a = a;") != NULL);
+      ASSERT(strstr(out, "sc_s = a = a;") != NULL);
+      ASSERT(strstr(out, "cm1 = ag1.a, cm2 = 0, *cm_ptr = 0;") != NULL);
       free(out);
       out = NULL;
       ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_scope_env_free(gctx.sem_env));
@@ -1329,8 +1338,6 @@ TEST test_gnu_ws3_builtins_expr_and_types_branch_completion(void) {
             "#ifdef UNCL_G\n{\n#endif\nuninitialized_var",
             "struct S_si2 { int a; };\n"
             "union U_si2 { int u; };\n"
-            "typedef int ScTD2;\n"
-            "typedef int *PtTD2;\n"
             "void si_edges(void) {\n"
             "  { { int z = 0; } int af_rb = af_rb; }\n"
             "  lbl_s: int af_col = af_col;\n"
@@ -1338,13 +1345,37 @@ TEST test_gnu_ws3_builtins_expr_and_types_branch_completion(void) {
             "  foo(af_col = af_col, 1);\n"
             "  foo(1 * af_col = af_col, 1);\n"
             "  while (af_col = af_col) { break; }\n"
+            "  for (int fi = fi; fi < 0; fi++) {}\n"
+            "  __attribute__((unused)) int au = au;\n"
+            "  char *p0 = 0, *nm = nm;\n"
+            "  if (1) *p0 = p0; else *p0 = p0;\n"
+            "  while (0) *p0 = p0; }\n",
+            "struct S_si2 { int a; };\n"
+            "union U_si2 { int u; };\n"
+            "typedef int ScTD2;\n"
+            "typedef int *PtTD2;\n"
+            "void si_edges2(char *p0, int af_col) {\n"
+            "  for (;0;) *p0 = p0;\n"
+            "  switch (0) *p0 = p0;\n"
+            "  do *p0 = p0; while (0);\n"
+            "  foo(0, 1), *p0 = p0;\n"
+            "  af_col = 1, *p0 = p0;\n"
+            "  if (0) return af_col = af_col;\n"
             "  const struct S_si2 cs2 = cs2;\n"
+            "  struct S_si2 *ps0 = 0, cs2b = cs2b;\n"
             "  union U_si2 u2 = u2;\n"
             "  struct S_si2 *ps2 = ps2;\n"
             "  ScTD2 sc2 = sc2;\n"
             "  PtTD2 pt2 = pt2;\n"
             "  UnknTD2 uk2 = uk2;\n"
             "  int b_par = (1 + 2); }\n",
+            "union U_si3 { int u; };\n"
+            "void si_edges3(char *p0, int a, int b) {\n"
+            "  if ((1)) *p0 = p0;\n"
+            "  fn5ab(0), *p0 = p0;\n"
+            "  fn6abc(0), *p0 = p0;\n"
+            "  foo(a * b, a = a);\n"
+            "  const union U_si3 cu3 = cu3;\n}\n",
             "void si_long_td(void) {\n"
             "  TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT"
             "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT lg2 = lg2;\n}\n",
@@ -1367,7 +1398,21 @@ TEST test_gnu_ws3_builtins_expr_and_types_branch_completion(void) {
             "fmt_s_ai(const char *f, ...);\n"
             "__attribute__((always_inline, unused)) static void un_ai(void) "
             "{}\n"
-            "__attribute__((always_inline, noinline)) void ai_ni_fn(void);\n"};
+            "__attribute__((always_inline, noinline)) void ai_ni_fn(void);\n",
+            "#define ALIGN_P16 __attribute__((aligned(16)))\n"
+            "#define ALIGN_PSZ __attribute__((aligned(sizeof(void*))))\n"
+            "typedef union { char r[4]; struct { short a; short b; } fmt "
+            "PACKED; } zh_t;\n"
+            "static void bb_nr(void) NORETURN;\n"
+            "static int bb_nrv(void) NORETURN;\n",
+            "static const char a1[] ALIGN1 = \"a\";\n"
+            "static const short a2[] ALIGN2 = { 1 };\n"
+            "static const int a4[] ALIGN4 = { 1 };\n"
+            "static const double a8[] ALIGN8 = { 1.0 };\n"
+            "static const int asuf ALIGN_SUFFIX = 1;\n"
+            "static const int aint ALIGN_INT = 1;\n"
+            "static const void *aptr ALIGN_PTR = 0;\n"
+            "static const int anot ALIGN9 = 1;\n"};
         static const cdd_target_msvc_profile_t k_eprofs[] = {
             CDD_TARGET_PROFILE_MSVC_MODERN, CDD_TARGET_PROFILE_MSVC_LEGACY,
             CDD_TARGET_PROFILE_ISO_C89, CDD_TARGET_PROFILE_ISO_C99,
@@ -1434,6 +1479,17 @@ TEST test_gnu_ws3_builtins_expr_and_types_branch_completion(void) {
                                       "int al_c99 __attribute__((aligned("
                                       "sizeof(int))));\n"),
                                   &tree));
+          memset(&gctx, 0, sizeof(gctx));
+          gctx.config = &cfg;
+          gctx.tree = tree;
+          ASSERT_EQ(CDD_C_SUCCESS, gnu_standardize_types_ctx(tree, &gctx));
+          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+          tree = NULL;
+
+          ASSERT_EQ(
+              CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str("{ tx = tx; }"), &tree));
+          tree->base_tokens->tokens[0].length = 0;
           memset(&gctx, 0, sizeof(gctx));
           gctx.config = &cfg;
           gctx.tree = tree;
@@ -1519,11 +1575,14 @@ TEST test_gnu_ws3_builtins_expr_and_types_branch_completion(void) {
           "#define M_KW __attribute__((always_inline, deprecated(\"x\"))) "
           "inline restrict a ## b\n"
           "struct S { int a; };\n"
+          "static const char a2_flt[] ALIGN2 = \"a\";\n"
+          "typedef int Td_si;\n"
           "int f_si(char *restrict p) {\n"
           "  size_t n = sizeof(struct { int a; });\n"
           "  struct S uninitialized_var(s);\n"
           "  int v = (v);\n"
-          "  return (int)n + s.a + v + (p != 0);\n}\n"};
+          "  Td_si tv = (tv);\n"
+          "  return (int)n + s.a + v + tv + (p != 0);\n}\n"};
       size_t fi;
       memset(&cfg, 0, sizeof(cfg));
       cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;

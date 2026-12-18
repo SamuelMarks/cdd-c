@@ -512,14 +512,16 @@ TEST test_msvc_port_ws5_7_4_assert_and_struct_zero_init(void) {
   const char *s74_c = "int test_hoist(int a) {\n"
                       "  int tid;\n"
                       "  int cnt = 1;\n"
+                      "  const char *quotes = \"x\";\n"
                       "  int expr_ctx = (1, assert(side_init(&cnt) == 0), 2);\n"
                       "  assert(side_init(&tid) == 0);\n"
+                      "  quotes = \"\";\n"
                       "  if (a > 0) assert((a = side_init(&tid)) == 0);\n"
                       "  else assert(++cnt > 0);\n"
                       "  assert(cnt-- > 0);\n"
                       "  assert(a + +cnt > -5);\n"
                       "  assert(sizeof(int) == 4 && alignof(int) > 0);\n"
-                      "  return tid + expr_ctx;\n"
+                      "  return tid + expr_ctx + (int)quotes[0];\n"
                       "}\n";
   const char *s74_d = "typedef struct quicklistEntry {\n"
                       "  int sz;\n"
@@ -590,6 +592,8 @@ TEST test_msvc_port_ws5_7_4_assert_and_struct_zero_init(void) {
   ASSERT(strstr(out, "{ int __awm_assert_ok = (side_init(&tid) == 0) ? 1 : 0; "
                      "if (!__awm_assert_ok) { assert(__awm_assert_ok); } }") !=
          NULL);
+  ASSERT(strstr(out, "quotes = \"\";") != NULL);
+  ASSERT(strstr(out, "quotes__cdd_shadow") == NULL);
   ASSERT(strstr(out, "{ int __awm_assert_ok = (++cnt > 0) ? 1 : 0;") != NULL);
   ASSERT(strstr(out, "{ int __awm_assert_ok = (cnt-- > 0) ? 1 : 0;") != NULL);
   /* Pure expressions and comma-expression context NOT hoisted */
@@ -640,7 +644,45 @@ TEST test_msvc_port_ws5_7_4_assert_and_struct_zero_init(void) {
          "}\n"
          "int g_after_74 = 0;\n"),
         "int f_trim_as(int x) { assert(0) + 1; assert(side_init(&x) == 0); "
-        "return x; }\n"};
+        "return x; }\n",
+        ("typedef struct S74Td { int f; } S74Td;\n"
+         "int ns::f_cxx74(char *p, S74Td *sp) {\n"
+         "  S74Td td; CxxCls obj; struct S74Td es;\n"
+         "  es.fn(1); obj.f = 1;\n"
+         "  while (char c = *p) { if (*p = c) {} if (td.f = 1) {} }\n"
+         "  if (sp->f = 1) {} if (p[0] = 1) {}\n"
+         "  return td.f;\n"
+         "}\n"),
+        ("struct PtrS74 { void *ret; };\n"
+         "void *f_p74a(int c, struct PtrS74 *sp) {\n"
+         "  ; static void *stp; extern void *exp; typedef void *tdp;\n"
+         "  int mul_a = 2;\n"
+         "  void *uncond_p;\n"
+         "  void *"
+         "llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll;\n"
+         "  llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll *"
+         " c;\n"
+         "  mul_a * c; uncond_p = sp;\n"
+         "  return uncond_p ? uncond_p : stp;\n"
+         "}\n"),
+        ("void init_p74(void **pp); void use_p74(void *p);\n"
+         "void *f_p74a2(int c, int m, void *sp) {\n"
+         "  void *addr_p; void *in_if_p;\n"
+         "  if (c > 2) { init_p74(&addr_p); }\n"
+         "  if (m > 2) { use_p74(addr_p); }\n"
+         "  if (c > 1) { in_if_p = sp; use_p74(in_if_p); }\n"
+         "  return in_if_p;\n"
+         "}\n"),
+        ("struct PtrS74 { void *ret; };\n"
+         "void use_p74(void *p);\n"
+         "void *f_p74b(int c, int m, struct PtrS74 *sp) {\n"
+         "  void *ret, *obj;\n"
+         "  if (c > 0) { ret = sp->ret; obj = ret; }\n"
+         "  else if (m > 0) { obj = ret = (*sp).ret; }\n"
+         "  else { obj = 0; }\n"
+         "  if (obj != 0) { use_p74(ret); }\n"
+         "  return obj;\n"
+         "}\n")};
     size_t ei;
     for (ei = 0; ei < sizeof(k_74_edges) / sizeof(k_74_edges[0]); ei++) {
       size_t saved_sz;
@@ -683,6 +725,88 @@ TEST test_msvc_port_ws5_7_4_assert_and_struct_zero_init(void) {
       ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
       tree = NULL;
     }
+    /* Verify C4703 conditional-assigned local pointer zero-init output */
+    {
+      char *pout = NULL;
+      ASSERT_EQ(
+          CDD_C_SUCCESS,
+          cdd_cst_parse(
+              az_span_create_from_str(
+                  "void init_p74(void **pp);\n"
+                  "void *do_alloc(int f, int lim) {\n"
+                  "  void *ret;\n"
+                  "  void *object;\n"
+                  "  void *addr_p;\n"
+                  "  void *uncond_p;\n"
+                  "  uncond_p = 0;\n"
+                  "  if (f > 0) { ret = &f; object = ret; init_p74(&addr_p); "
+                  "}\n"
+                  "  else if (lim > 0) { object = ret = &lim; }\n"
+                  "  else { object = 0; }\n"
+                  "  if (object != 0 && addr_p != uncond_p) { return ret; }\n"
+                  "  return object;\n"
+                  "}\n"),
+              &tree));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, &cfg));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &pout));
+      ASSERT(strstr(pout, "void *ret = 0;") != NULL);
+      ASSERT(strstr(pout, "void *object = 0;") != NULL);
+      ASSERT(strstr(pout, "void *addr_p = 0;") != NULL);
+      ASSERT(strstr(pout, "void *uncond_p;") != NULL);
+      free(pout);
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+    }
+    /* Self-init disambiguation in `for(...)`, post-`}`, call args, and 0-len
+       intermediate tokens */
+    {
+      char *sout = NULL;
+      size_t zi;
+      ASSERT_EQ(
+          CDD_C_SUCCESS,
+          cdd_cst_parse(
+              az_span_create_from_str(
+                  "typedef int Td74s;\n"
+                  "void fn3(int x, int y, int z); void foo4(int x, int y);\n"
+                  "int f_self74(int a, int b) {\n"
+                  "  { { int z = 0; } int af_rb = af_rb; a += af_rb; }\n"
+                  "  for (int fi = fi; fi < 0; fi++) {}\n"
+                  "  fn3(a * b, a = a, 1);\n"
+                  "  foo4(a = a, 1);\n"
+                  "  Td74s *pt = pt;\n"
+                  "  return a + (pt != 0);\n"
+                  "}\n"),
+              &tree));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, &cfg));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &sout));
+      ASSERT(strstr(sout, "int af_rb = 0;") != NULL);
+      ASSERT(strstr(sout, "for (int fi = 0;") != NULL);
+      ASSERT(strstr(sout, "fn3(a * b, a = a, 1);") != NULL);
+      ASSERT(strstr(sout, "foo4(a = a, 1);") != NULL);
+      ASSERT(strstr(sout, "Td74s *pt = 0;") != NULL);
+      free(sout);
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(
+                                  "typedef int Td74z;\n"
+                                  "int f_z74(void) { Td74z d74 x = x; return "
+                                  "x; }\n"),
+                              &tree));
+      for (zi = 0; zi < tree->base_tokens->size; zi++) {
+        if (tree->base_tokens->tokens[zi].length == 3 &&
+            memcmp(tree->base_tokens->tokens[zi].start, "d74", 3) == 0) {
+          tree->base_tokens->tokens[zi].length = 0;
+        }
+      }
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, &cfg));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &sout));
+      ASSERT(strstr(sout, "x = 0;") != NULL);
+      free(sout);
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+    }
   }
 
 #ifdef CDD_BUILD_TESTS
@@ -694,7 +818,9 @@ TEST test_msvc_port_ws5_7_4_assert_and_struct_zero_init(void) {
          "  else if (k == 2) assert(!(true));\n"
          "  else if (k == 3) assert(\"u\" && (0));\n"
          "  else assert(0 && \"u\"); }\n"),
-        "struct S { int x; }; int f(void) { struct S s; return s.x; }\n"};
+        "struct S { int x; }; int f(void) { struct S s; return s.x; }\n",
+        "void *fp(int c, void *q) { int a = 1; a * c; void *r; if (c) { r = q; "
+        "} return r; }\n"};
     int fk;
     size_t fi;
     for (fi = 0; fi < sizeof(k_74_faults) / sizeof(k_74_faults[0]); fi++) {
@@ -786,6 +912,8 @@ TEST test_msvc_port_ws5_7_5_sdk_safecrt_preproc_posix_ptrs(void) {
          "            TRANSPARENT = 4, OBJ_BITMAP = 5, SSIZE_MAX = 6,\n"
          "            INPUT = 7, UCHAR = 8, USHORT = 9, ULONG = 10,\n"
          "            FLOAT = 11, UINT = 12 };\n"
+         "int min(int a, int b);\n"
+         "int max(int a, int b);\n"
          "int use_sdk(struct interface *p, int small, int near, int far,\n"
          "            int min, int max) {\n"
          "  return p ? (small + near + far + min + max) : 0;\n"
@@ -1312,7 +1440,13 @@ TEST test_msvc_port_ws5_7_5_sdk_safecrt_preproc_posix_ptrs(void) {
          "struct stat { int x; };\n"
          "int stat(const char *p, struct stat *s);\n"
          "int (*g_sf)(const char *, struct stat *) = stat;\n"
-         "char *f_gs(char *d, const char *s) { return stpcpy(d, s); }\n"),
+         "char *f_gs(char *d, const char *s) { return stpcpy(d, s); }\n"
+         "#define EMP_A()\n"
+         "int min(int a);\n"
+         "struct SMin { int max; };\n"
+         "int f_ap(char (*prefixes)[4], EMP_A() int z) {\n"
+         "  return prefixes ? z : 0;\n}\n"
+         "int max"),
         ("#undef U_F\n#pragma once\n"
          "extern int errno;\nextern long timezone;\n"
          "__declspec(dllimport) int exp_f(void) { return 1; }\n"

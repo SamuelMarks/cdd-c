@@ -497,6 +497,30 @@ NO_DISCARD cdd_c_error_t gnu_normalize_noreturn_and_callers(
       if (ret_ty[0] == '\0') {
         CDD_SNPRINTF(ret_ty, sizeof(ret_ty), "int");
       }
+      if (!is_msvc) {
+        size_t di;
+        int ret_may_be_void = 0;
+        for (di = 0; di < fn_info.full_decl_idx; di++) {
+          const cdd_token_t *dt = &tree->base_tokens->tokens[di];
+          if (dt->kind == CDD_TOKEN_PREPROC_DEFINE) {
+            char dbuf[160];
+            char mnm[64];
+            char mval[64];
+            char mrem[4];
+            CDD_SNPRINTF(dbuf, sizeof(dbuf), "%.*s", (int)dt->length,
+                         (const char *)dt->start);
+            if (sscanf(dbuf, " # define %63s %63s %2s", mnm, mval, mrem) == 2 &&
+                strcmp(mnm, ret_ty) == 0 && strcmp(mval, "void") == 0) {
+              ret_may_be_void = 1;
+              break;
+            }
+          }
+        }
+        if (ret_may_be_void) {
+          i = body_rb;
+          continue;
+        }
+      }
     }
 
     for (k = body_lb + 1; k + 2 < body_rb; k++) {

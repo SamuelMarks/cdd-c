@@ -619,6 +619,25 @@ cdd_c_error_t cdd_vfork_lowering_apply(cdd_cst_tree_t *tree,
       return rc;
     }
   }
+  for (i = 0u; i < tree->base_tokens->size; i++) {
+    const cdd_token_t *bt = &tree->base_tokens->tokens[i];
+    if (bt->kind == CDD_TOKEN_PREPROC_INCLUDE && bt->length >= 15u) {
+      char ibuf[128];
+      size_t ilen =
+          (bt->length < sizeof(ibuf) - 1u) ? bt->length : (sizeof(ibuf) - 1u);
+      memcpy(ibuf, bt->start, ilen);
+      ibuf[ilen] = '\0';
+      if (strstr(ibuf, "\"libbb.h\"") != NULL ||
+          strstr(ibuf, "\"busybox.h\"") != NULL) {
+        return CDD_C_SUCCESS;
+      }
+    } else if (bt->kind == CDD_TOKEN_IDENTIFIER &&
+               (VF_TOK_EQ(bt, "FAST_FUNC") ||
+                VF_TOK_EQ(bt, "MAIN_EXTERNALLY_VISIBLE"))) {
+      return CDD_C_SUCCESS;
+    }
+  }
+  i = 0u;
 
   memset(&pre_sb, 0, sizeof(pre_sb));
   memset(&mname, 0, sizeof(mname));
@@ -648,132 +667,159 @@ cdd_c_error_t cdd_vfork_lowering_apply(cdd_cst_tree_t *tree,
   }
 
   /* Scan function bodies for `vfork()`, `<wrapper>(...)`, and `_exit(...)` */
-  while (i < ntoks) {
-    int is_fn = 0;
-    size_t fn_idx = (size_t)-1;
-    size_t lp = (size_t)-1;
-    size_t rp = (size_t)-1;
-    size_t lb = (size_t)-1;
-    size_t end_incl = i;
+  {
+    int top_pp_d = 0;
+    size_t outer_pp_tok = (size_t)-1;
+    while (i < ntoks) {
+      int is_fn = 0;
+      size_t fn_idx = (size_t)-1;
+      size_t lp = (size_t)-1;
+      size_t rp = (size_t)-1;
+      size_t lb = (size_t)-1;
+      size_t end_incl = i;
+      size_t scan_s = i;
+      size_t pk;
 
-    rc = c_low_next_code_tok(toks, i, ntoks, &i);
-    if (rc != CDD_C_SUCCESS) {
-      goto cleanup;
-    }
-    if (i >= ntoks) {
-      break;
-    }
-    rc = vf_scan_top_item(toks, ntoks, i, &is_fn, &fn_idx, &lp, &rp, &lb,
-                          &end_incl);
-    if (rc != CDD_C_SUCCESS) {
-      goto cleanup;
-    }
-
-    if (is_fn) {
-      size_t k;
-      int fn_uses_tu_arr = 0;
-      if (first_fn_tok == (size_t)-1) {
-        first_fn_tok = i;
+      rc = c_low_next_code_tok(toks, i, ntoks, &i);
+      if (rc != CDD_C_SUCCESS) {
+        goto cleanup;
+      }
+      for (pk = scan_s; pk < i && pk < ntoks; pk++) {
+        if (toks[pk].kind == CDD_TOKEN_PREPROC_IFDEF ||
+            toks[pk].kind == CDD_TOKEN_PREPROC_IFNDEF) {
+          if (top_pp_d == 0)
+            outer_pp_tok = pk;
+          top_pp_d++;
+        } else if (toks[pk].kind == CDD_TOKEN_PREPROC_ENDIF) {
+          top_pp_d -= (top_pp_d > 0);
+        }
+      }
+      if (i >= ntoks) {
+        break;
+      }
+      rc = vf_scan_top_item(toks, ntoks, i, &is_fn, &fn_idx, &lp, &rp, &lb,
+                            &end_incl);
+      if (rc != CDD_C_SUCCESS) {
+        goto cleanup;
       }
 
-      if (num_tu_arrays > 0u) {
-        for (k = lb + 1u; k < end_incl && !fn_uses_tu_arr; k++) {
-          size_t ai;
+      if (is_fn) {
+        size_t k;
+        int fn_uses_tu_arr = 0;
+        if (first_fn_tok == (size_t)-1) {
+          first_fn_tok = (top_pp_d > 0) ? outer_pp_tok : i;
+        }
+
+        if (num_tu_arrays > 0u) {
+          for (k = lb + 1u; k < end_incl && !fn_uses_tu_arr; k++) {
+            size_t ai;
+            if (VF_IS_SKIP_TOK(&toks[k])) {
+              continue;
+            }
+            for (ai = 0u; ai < num_tu_arrays; ai++) {
+              if (VF_TOK_EQ(&toks[k], tu_arrays[ai].name)) {
+                fn_uses_tu_arr = 1;
+                break;
+              }
+            }
+          }
+        }
+
+        for (k = lb + 1u; k < end_incl; k++) {
+          size_t call_lp;
+          size_t call_rp;
+          size_t pv;
+
           if (VF_IS_SKIP_TOK(&toks[k])) {
             continue;
           }
-          for (ai = 0u; ai < num_tu_arrays; ai++) {
-            if (VF_TOK_EQ(&toks[k], tu_arrays[ai].name)) {
-              fn_uses_tu_arr = 1;
+          rc = c_low_next_code_tok(toks, k + 1u, end_incl, &call_lp);
+          if (rc != CDD_C_SUCCESS) {
+            goto cleanup;
+          }
+          if (toks[call_lp].kind != CDD_TOKEN_LPAREN) {
+            continue;
+          }
+          rc = c_low_prev_nz(toks, k, &pv);
+          if (rc != CDD_C_SUCCESS) {
+            goto cleanup;
+          }
+          if ((toks[pv - 1u].kind == CDD_TOKEN_DOT) |
+              (toks[pv - 1u].kind == CDD_TOKEN_ARROW)) {
+            continue;
+          }
+
+          if (VF_TOK_EQ(&toks[k], "vfork")) {
+            rc = c_low_find_matching_delim(toks, call_lp, end_incl, &call_rp);
+            if (rc != CDD_C_SUCCESS) {
+              goto cleanup;
+            }
+            rc = replace_token_with_text(tree, &toks[k], CDD_TOKEN_IDENTIFIER,
+                                         "__CDD_AWM_VFORK_CALL", 20u);
+            if (rc != CDD_C_SUCCESS) {
+              goto cleanup;
+            }
+            used_vfork = 1;
+            continue;
+          }
+
+          if (VF_TOK_EQ(&toks[k], "_exit") &&
+              (num_wrappers > 0u || used_vfork)) {
+            rc = replace_token_with_text(tree, &toks[k], CDD_TOKEN_IDENTIFIER,
+                                         "__CDD_AWM_EXIT_CALL", 19u);
+            if (rc != CDD_C_SUCCESS) {
+              goto cleanup;
+            }
+            used_exit_call = 1;
+            continue;
+          }
+
+          for (wi = 0u; wi < num_wrappers; wi++) {
+            if (VF_TOK_EQ(&toks[fn_idx], wrappers[wi].name)) {
+              continue;
+            }
+            if (VF_TOK_EQ(&toks[k], wrappers[wi].name)) {
+              const char *pooled_mname = NULL;
+              rc = c_low_sb_free(&mname);
+              if (rc != CDD_C_SUCCESS) {
+                goto cleanup;
+              }
+              rc = c_low_sb_append_n(&mname, 2u, "__CDD_AWM_CALL_WRAP_",
+                                     wrappers[wi].name);
+              if (rc != CDD_C_SUCCESS) {
+                goto cleanup;
+              }
+              rc = cdd_pool_string_safe(tree, mname.data, &pooled_mname);
+              if (rc != CDD_C_SUCCESS) {
+                goto cleanup;
+              }
+              rc = replace_token_with_text(tree, &toks[k], CDD_TOKEN_IDENTIFIER,
+                                           pooled_mname, mname.len);
+              if (rc != CDD_C_SUCCESS) {
+                goto cleanup;
+              }
+              wrappers[wi].called_in_tu = 1;
+              used_wrapper_call = 1;
+              if (fn_uses_tu_arr) {
+                used_tu_array_save = 1;
+              }
               break;
             }
           }
         }
       }
-
-      for (k = lb + 1u; k < end_incl; k++) {
-        size_t call_lp;
-        size_t call_rp;
-        size_t pv;
-
-        if (VF_IS_SKIP_TOK(&toks[k])) {
-          continue;
-        }
-        rc = c_low_next_code_tok(toks, k + 1u, end_incl, &call_lp);
-        if (rc != CDD_C_SUCCESS) {
-          goto cleanup;
-        }
-        if (toks[call_lp].kind != CDD_TOKEN_LPAREN) {
-          continue;
-        }
-        rc = c_low_prev_nz(toks, k, &pv);
-        if (rc != CDD_C_SUCCESS) {
-          goto cleanup;
-        }
-        if ((toks[pv - 1u].kind == CDD_TOKEN_DOT) |
-            (toks[pv - 1u].kind == CDD_TOKEN_ARROW)) {
-          continue;
-        }
-
-        if (VF_TOK_EQ(&toks[k], "vfork")) {
-          rc = c_low_find_matching_delim(toks, call_lp, end_incl, &call_rp);
-          if (rc != CDD_C_SUCCESS) {
-            goto cleanup;
-          }
-          rc = replace_token_with_text(tree, &toks[k], CDD_TOKEN_IDENTIFIER,
-                                       "__CDD_AWM_VFORK_CALL", 20u);
-          if (rc != CDD_C_SUCCESS) {
-            goto cleanup;
-          }
-          used_vfork = 1;
-          continue;
-        }
-
-        if (VF_TOK_EQ(&toks[k], "_exit") && (num_wrappers > 0u || used_vfork)) {
-          rc = replace_token_with_text(tree, &toks[k], CDD_TOKEN_IDENTIFIER,
-                                       "__CDD_AWM_EXIT_CALL", 19u);
-          if (rc != CDD_C_SUCCESS) {
-            goto cleanup;
-          }
-          used_exit_call = 1;
-          continue;
-        }
-
-        for (wi = 0u; wi < num_wrappers; wi++) {
-          if (VF_TOK_EQ(&toks[fn_idx], wrappers[wi].name)) {
-            continue;
-          }
-          if (VF_TOK_EQ(&toks[k], wrappers[wi].name)) {
-            const char *pooled_mname = NULL;
-            rc = c_low_sb_free(&mname);
-            if (rc != CDD_C_SUCCESS) {
-              goto cleanup;
-            }
-            rc = c_low_sb_append_n(&mname, 2u, "__CDD_AWM_CALL_WRAP_",
-                                   wrappers[wi].name);
-            if (rc != CDD_C_SUCCESS) {
-              goto cleanup;
-            }
-            rc = cdd_pool_string_safe(tree, mname.data, &pooled_mname);
-            if (rc != CDD_C_SUCCESS) {
-              goto cleanup;
-            }
-            rc = replace_token_with_text(tree, &toks[k], CDD_TOKEN_IDENTIFIER,
-                                         pooled_mname, mname.len);
-            if (rc != CDD_C_SUCCESS) {
-              goto cleanup;
-            }
-            wrappers[wi].called_in_tu = 1;
-            used_wrapper_call = 1;
-            if (fn_uses_tu_arr) {
-              used_tu_array_save = 1;
-            }
-            break;
-          }
+      for (pk = i + 1u; pk <= end_incl && pk < ntoks; pk++) {
+        if (toks[pk].kind == CDD_TOKEN_PREPROC_IFDEF ||
+            toks[pk].kind == CDD_TOKEN_PREPROC_IFNDEF) {
+          if (top_pp_d == 0)
+            outer_pp_tok = pk;
+          top_pp_d++;
+        } else if (toks[pk].kind == CDD_TOKEN_PREPROC_ENDIF) {
+          top_pp_d -= (top_pp_d > 0);
         }
       }
+      i = end_incl + 1u;
     }
-    i = end_incl + 1u;
   }
 
   /* Second pass for `_exit` in case `_exit` appeared in an earlier function

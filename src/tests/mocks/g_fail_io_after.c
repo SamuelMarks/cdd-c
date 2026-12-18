@@ -746,8 +746,8 @@ C_CDD_EXPORT cdd_c_error_t c_cdd_crt_clearerr(FILE *fp) {
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((format(printf, 2, 0)))
 #endif
-C_CDD_EXPORT cdd_c_error_t c_cdd_crt_vfprintf(FILE *fp, const char *fmt,
-                                              va_list args, int *out_rc) {
+C_CDD_EXPORT cdd_c_error_t
+c_cdd_crt_vfprintf(FILE *fp, const char *fmt, va_list args, int *out_rc) {
   int rc;
   if (!fp || !fmt) {
     if (out_rc)
@@ -773,8 +773,9 @@ C_CDD_EXPORT cdd_c_error_t c_cdd_crt_vfprintf(FILE *fp, const char *fmt,
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((format(printf, 2, 0)))
 #endif
-C_CDD_EXPORT cdd_c_error_t c_cdd_crt_vasprintf(char **out_str, const char *fmt,
-                                               va_list args, int *out_rc) {
+C_CDD_EXPORT cdd_c_error_t
+c_cdd_crt_vasprintf(char **out_str, const char *fmt, va_list args,
+                    int *out_rc) {
   int rc;
   if (!out_str || !fmt) {
     if (out_rc)

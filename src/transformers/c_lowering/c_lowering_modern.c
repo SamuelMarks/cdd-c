@@ -1061,6 +1061,198 @@ c_lower_watcom_static_str_offsets(struct c_lowering_ctx_t *ctx) {
   return CDD_C_SUCCESS;
 }
 
+/**
+ * @brief Silences `-Wunused-variable` and `C4189` on block-local variables
+ * whose only references in their enclosing `{ ... }` scope occur inside deeper
+ * `#if` / `#ifdef` / `#ifndef` conditional blocks (such as `int optval = 1;`
+ * referenced solely inside `#ifdef IP_BIND_ADDRESS_NO_PORT` in
+ * `memcached/vendor/mcmc/mcmc.c`) by prepending `(void)<var>;` onto the first
+ * enclosing preprocessor conditional directive.
+ *
+ * @param[in,out] ctx Lowering context.
+ * @return CDD_C_SUCCESS or error code.
+ */
+static cdd_c_error_t
+c_lower_cond_only_unused_locals(struct c_lowering_ctx_t *ctx) {
+  cdd_cst_tree_t *tree = ctx->tree;
+  int blk_pp[64];
+  size_t i;
+  int brace_d = 0;
+  int paren_d = 0;
+  int pp_d = 0;
+  size_t st_s = 0;
+  cdd_c_error_t rc;
+
+  memset(blk_pp, 0, sizeof(blk_pp));
+  for (i = 0; i < tree->base_tokens->size; i++) {
+    cdd_token_t *toks = tree->base_tokens->tokens;
+    size_t n = tree->base_tokens->size;
+    const cdd_token_t *t = &toks[i];
+    int is_pp = 0;
+    if (t->length == 0)
+      continue;
+    rc = c_low_is_pp_tok(t, &is_pp);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    if (is_pp) {
+      if (t->kind == CDD_TOKEN_PREPROC_IFDEF ||
+          t->kind == CDD_TOKEN_PREPROC_IFNDEF) {
+        pp_d++;
+      } else if (t->kind == CDD_TOKEN_PREPROC_ENDIF) {
+        pp_d -= (pp_d > 0);
+      }
+      st_s = i + 1;
+      continue;
+    }
+    if (t->kind == CDD_TOKEN_LBRACE) {
+      blk_pp[(size_t)brace_d & 63U] = pp_d;
+      brace_d++;
+      paren_d = 0;
+      st_s = i + 1;
+      continue;
+    }
+    if (t->kind == CDD_TOKEN_RBRACE) {
+      brace_d -= (brace_d > 0);
+      paren_d = 0;
+      st_s = i + 1;
+      continue;
+    }
+    if (C_LOW_TOK_NEST_DELTA(t->kind) > 0) {
+      paren_d++;
+      continue;
+    }
+    if (C_LOW_TOK_NEST_DELTA(t->kind) < 0) {
+      paren_d -= (paren_d > 0);
+      continue;
+    }
+    if (t->kind != CDD_TOKEN_SEMICOLON || paren_d != 0)
+      continue;
+
+    if (brace_d > 0 && pp_d == blk_pp[(size_t)(brace_d - 1) & 63U]) {
+      size_t hs = st_s;
+      int has_ty = 0;
+      rc = c_low_next_nz(toks, st_s, i, &hs);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      if (hs < i) {
+        int is_bi = 0;
+        rc = c_low_is_builtin_type_or_qual(&toks[hs], &is_bi);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        if (is_bi) {
+          has_ty = 1;
+        } else if (toks[hs].kind == CDD_TOKEN_IDENTIFIER &&
+                   toks[hs].length < 64) {
+          char tnm[64];
+          cdd_cst_symbol_t *tsym = NULL;
+          memcpy(tnm, toks[hs].start, toks[hs].length);
+          tnm[toks[hs].length] = '\0';
+          rc = c_low_opt_scope_lookup(ctx->sem_env->global_scope, tnm,
+                                      CDD_CST_SYMBOL_TYPEDEF, &tsym);
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          if (tsym != NULL)
+            has_ty = 1;
+        }
+      }
+      if (has_ty) {
+        size_t dk = hs + 1;
+        size_t id_i = 0;
+        while (dk < i) {
+          int is_q = 0;
+          if (toks[dk].length == 0 || toks[dk].kind == CDD_TOKEN_STAR) {
+            dk++;
+            continue;
+          }
+          rc = c_low_is_builtin_type_or_qual(&toks[dk], &is_q);
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          if (is_q || (toks[dk].kind == CDD_TOKEN_IDENTIFIER &&
+                       (toks[dk + 1].kind == CDD_TOKEN_STAR ||
+                        toks[dk + 1].kind == CDD_TOKEN_IDENTIFIER))) {
+            dk++;
+            continue;
+          }
+          if (toks[dk].kind == CDD_TOKEN_IDENTIFIER && toks[dk].length < 64 &&
+              (toks[dk + 1].kind == CDD_TOKEN_ASSIGN ||
+               toks[dk + 1].kind == CDD_TOKEN_SEMICOLON)) {
+            id_i = dk;
+          }
+          break;
+        }
+        if (id_i != 0) {
+          const cdd_token_t *vt = &toks[id_i];
+          int rel_bd = 1;
+          int rel_pp = 0;
+          size_t cur_pp_open = 0;
+          size_t first_pp_tok = 0;
+          int has_uncond = 0;
+          size_t uk;
+          for (uk = i + 1; uk < n; uk++) {
+            const cdd_token_t *ut = &toks[uk];
+            if (ut->length == 0)
+              continue;
+            if (ut->kind == CDD_TOKEN_LBRACE) {
+              rel_bd++;
+              continue;
+            }
+            if (ut->kind == CDD_TOKEN_RBRACE) {
+              rel_bd--;
+              if (rel_bd == 0)
+                break;
+              continue;
+            }
+            if (ut->kind == CDD_TOKEN_PREPROC_IFDEF ||
+                ut->kind == CDD_TOKEN_PREPROC_IFNDEF) {
+              if (rel_pp == 0)
+                cur_pp_open = uk;
+              rel_pp++;
+              continue;
+            }
+            if (ut->kind == CDD_TOKEN_PREPROC_ELSE ||
+                ut->kind == CDD_TOKEN_PREPROC_ELIF) {
+              if (rel_pp == 0) {
+                has_uncond = 1;
+                break;
+              }
+              continue;
+            }
+            if (ut->kind == CDD_TOKEN_PREPROC_ENDIF) {
+              if (rel_pp == 0) {
+                has_uncond = 1;
+                break;
+              }
+              rel_pp--;
+              continue;
+            }
+            if (ut->kind == CDD_TOKEN_IDENTIFIER && ut->length == vt->length &&
+                memcmp(ut->start, vt->start, vt->length) == 0 &&
+                toks[uk - 1].kind != CDD_TOKEN_DOT &&
+                toks[uk - 1].kind != CDD_TOKEN_ARROW) {
+              if (rel_pp == 0) {
+                has_uncond = 1;
+                break;
+              }
+              if (first_pp_tok == 0)
+                first_pp_tok = cur_pp_open;
+            }
+          }
+          if (!has_uncond && first_pp_tok != 0) {
+            char sil_buf[80];
+            CDD_SNPRINTF(sil_buf, sizeof(sil_buf), "(void)%.*s;\n",
+                         (int)vt->length, (const char *)vt->start);
+            rc = c_low_prepend_tok(tree, &toks[first_pp_tok], sil_buf);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+          }
+        }
+      }
+    }
+    st_s = i + 1;
+  }
+  return CDD_C_SUCCESS;
+}
+
 /*
  * @brief Executes Phase 3.1 C99/C11/C23 lowering passes required on both Legacy
  * and Modern MSVC.
@@ -1077,6 +1269,9 @@ cdd_c_error_t c_lower_modern_passes(struct c_lowering_ctx_t *ctx) {
   if (rc != CDD_C_SUCCESS)
     return rc;
   rc = c_lower_keywords_and_c23(ctx);
+  if (rc != CDD_C_SUCCESS)
+    return rc;
+  rc = c_lower_cond_only_unused_locals(ctx);
   if (rc != CDD_C_SUCCESS)
     return rc;
   rc = c_lower_fam_member_decls(ctx);

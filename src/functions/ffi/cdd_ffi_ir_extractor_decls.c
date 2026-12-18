@@ -42,7 +42,7 @@ NO_DISCARD cdd_c_error_t cdd_ffi_ir_int64_to_str(int64_t val, char *buf,
   }
   if (val < 0) {
     neg = 1;
-    uval = (uint64_t)-(val + 1) + 1;
+    uval = (uint64_t) - (val + 1) + 1;
   } else {
     uval = (uint64_t)val;
   }

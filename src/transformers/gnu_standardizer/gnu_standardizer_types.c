@@ -93,6 +93,11 @@ static NO_DISCARD cdd_c_error_t gnu_standardize_bsd_and_escapes(
         pw = (size_t)CDD_SNPRINTF(pbuf, sizeof(pbuf),
                                   "\n#ifdef __GNUC__\n#pragma %s\n#endif\n",
                                   body);
+      } else if (strcmp(body, "pack 1") == 0) {
+        pw = (size_t)CDD_SNPRINTF(pbuf, sizeof(pbuf),
+                                  "\n#pragma pack(push, 1)\n");
+      } else if (strcmp(body, "pack 0") == 0) {
+        pw = (size_t)CDD_SNPRINTF(pbuf, sizeof(pbuf), "\n#pragma pack(pop)\n");
       } else {
         pw = (size_t)CDD_SNPRINTF(pbuf, sizeof(pbuf), "\n#pragma %s\n", body);
       }
@@ -121,7 +126,11 @@ static NO_DISCARD cdd_c_error_t gnu_standardize_bsd_and_escapes(
     /* 3. BSD/BusyBox shorthand attributes (`__packed`, `PACKED`, `__aligned`,
           `__dead2`, `__unused`, `__pure2`) */
     if (t->kind == CDD_TOKEN_IDENTIFIER) {
-      if (i > 0 && tree->base_tokens->tokens[i - 1].kind == CDD_TOKEN_RBRACE &&
+      if (((i > 0 &&
+            tree->base_tokens->tokens[i - 1].kind == CDD_TOKEN_RBRACE) ||
+           (i > 1 &&
+            tree->base_tokens->tokens[i - 1].kind == CDD_TOKEN_IDENTIFIER &&
+            tree->base_tokens->tokens[i - 2].kind == CDD_TOKEN_RBRACE)) &&
           ((t->length == 8 && memcmp(t->start, "__packed", 8) == 0) ||
            (t->length == 6 && memcmp(t->start, "PACKED", 6) == 0))) {
         size_t decl_idx = i;
@@ -213,7 +222,10 @@ static NO_DISCARD cdd_c_error_t gnu_standardize_bsd_and_escapes(
           }
           i = rp;
         }
-      } else if (t->length == 7 && memcmp(t->start, "__dead2", 7) == 0) {
+      } else if ((t->length == 7 && memcmp(t->start, "__dead2", 7) == 0) ||
+                 (is_msvc && i > 0 &&
+                  tree->base_tokens->tokens[i - 1].kind == CDD_TOKEN_RPAREN &&
+                  t->length == 8 && memcmp(t->start, "NORETURN", 8) == 0)) {
         if (is_msvc) {
           size_t decl_idx = i;
           struct gnu_decl_attr_info_t dinfo;
@@ -236,6 +248,45 @@ static NO_DISCARD cdd_c_error_t gnu_standardize_bsd_and_escapes(
         rc = replace_token_with_text(tree, t, t->kind, "", 0);
         if (rc != CDD_C_SUCCESS)
           return rc;
+      } else if (is_msvc && i > 0 &&
+                 (tree->base_tokens->tokens[i - 1].kind == CDD_TOKEN_RBRACKET ||
+                  tree->base_tokens->tokens[i - 1].kind ==
+                      CDD_TOKEN_IDENTIFIER) &&
+                 t->length >= 6 && memcmp(t->start, "ALIGN", 5) == 0) {
+        static const struct {
+          const char *nm;
+          unsigned long al;
+        } k_bb_als[] = {{"ALIGN1", 1},   {"ALIGN2", 2},       {"ALIGN4", 4},
+                        {"ALIGN8", 8},   {"ALIGN_SUFFIX", 4}, {"ALIGN_INT", 4},
+                        {"ALIGN_PTR", 0}};
+        unsigned long b_al = 0;
+        int is_bb_al = 0;
+        size_t ai;
+        for (ai = 0; ai < sizeof(k_bb_als) / sizeof(k_bb_als[0]); ai++) {
+          if (strlen(k_bb_als[ai].nm) == t->length &&
+              memcmp(t->start, k_bb_als[ai].nm, t->length) == 0) {
+            b_al = k_bb_als[ai].al;
+            is_bb_al = 1;
+            break;
+          }
+        }
+        if (is_bb_al) {
+          if (b_al > 0) {
+            size_t decl_idx = i;
+            char dspec[64];
+            rc = gnu_find_decl_start(tree->base_tokens->tokens, i, &decl_idx);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+            CDD_SNPRINTF(dspec, sizeof(dspec), "__declspec(align(%lu)) ", b_al);
+            rc = gnu_prepend_tok(tree, &tree->base_tokens->tokens[decl_idx],
+                                 dspec);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+          }
+          rc = replace_token_with_text(tree, t, t->kind, "", 0);
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+        }
       } else if ((t->length == 8 && memcmp(t->start, "__unused", 8) == 0) ||
                  (t->length == 7 && memcmp(t->start, "__pure2", 7) == 0)) {
         rc = replace_token_with_text(tree, t, t->kind, "", 0);
@@ -599,18 +650,33 @@ static NO_DISCARD cdd_c_error_t gnu_lower_restrict_and_self_init(
         int has_decl_spec = 0;
         int saw_agg = 0;
         int saw_star = 0;
+        int saw_comma = 0;
+        int paren_d = 0;
         int in_expr_stmt = 0;
-        for (;;) {
+        while (bk > 0) {
           bk--;
           if (toks[bk].length == 0)
             continue;
-          if (toks[bk].kind == CDD_TOKEN_SEMICOLON ||
-              toks[bk].kind == CDD_TOKEN_LBRACE ||
-              toks[bk].kind == CDD_TOKEN_RBRACE ||
-              toks[bk].kind == CDD_TOKEN_COLON) {
-            break;
+          if (toks[bk].kind == CDD_TOKEN_RPAREN) {
+            paren_d++;
+            continue;
           }
           if (toks[bk].kind == CDD_TOKEN_LPAREN) {
+            if (paren_d > 0) {
+              paren_d--;
+              if (paren_d == 0 &&
+                  (toks[bk - 1].kind == CDD_TOKEN_KEYWORD_IF ||
+                   (toks[bk - 1].length == 5 &&
+                    memcmp(toks[bk - 1].start, "while", 5) == 0) ||
+                   (toks[bk - 1].length == 3 &&
+                    memcmp(toks[bk - 1].start, "for", 3) == 0) ||
+                   (toks[bk - 1].length == 6 &&
+                    memcmp(toks[bk - 1].start, "switch", 6) == 0))) {
+                in_expr_stmt = 1;
+                break;
+              }
+              continue;
+            }
             if (toks[bk - 1].length == 3 &&
                 memcmp(toks[bk - 1].start, "for", 3) == 0) {
               break;
@@ -618,31 +684,62 @@ static NO_DISCARD cdd_c_error_t gnu_lower_restrict_and_self_init(
             in_expr_stmt = 1;
             break;
           }
+          if (paren_d > 0)
+            continue;
+          if (toks[bk].kind == CDD_TOKEN_SEMICOLON ||
+              toks[bk].kind == CDD_TOKEN_LBRACE ||
+              toks[bk].kind == CDD_TOKEN_RBRACE ||
+              toks[bk].kind == CDD_TOKEN_COLON) {
+            break;
+          }
+          if (toks[bk].kind == CDD_TOKEN_KEYWORD_ELSE ||
+              toks[bk].kind == CDD_TOKEN_KEYWORD_RETURN ||
+              (toks[bk].length == 2 && memcmp(toks[bk].start, "do", 2) == 0)) {
+            in_expr_stmt = 1;
+            break;
+          }
+          if (toks[bk].kind == CDD_TOKEN_COMMA) {
+            saw_comma = 1;
+            continue;
+          }
+          if (!saw_comma && (((int)(toks[bk].kind == CDD_TOKEN_DOT) |
+                              (int)(toks[bk].kind == CDD_TOKEN_ARROW) |
+                              (int)(toks[bk].kind == CDD_TOKEN_ASSIGN)) != 0)) {
+            in_expr_stmt = 1;
+            break;
+          }
           if (toks[bk].kind == CDD_TOKEN_STAR) {
-            saw_star = 1;
-            has_decl_spec = 1;
+            if (!saw_comma)
+              saw_star = 1;
           } else if (toks[bk].kind == CDD_TOKEN_KEYWORD_STRUCT ||
                      (toks[bk].length == 5 &&
                       memcmp(toks[bk].start, "union", 5) == 0)) {
             saw_agg = 1;
             has_decl_spec = 1;
-          } else if (toks[bk].kind == CDD_TOKEN_KEYWORD_INT ||
-                     toks[bk].kind == CDD_TOKEN_IDENTIFIER) {
+          } else if (toks[bk].kind == CDD_TOKEN_KEYWORD_INT) {
             has_decl_spec = 1;
-            if (!saw_agg && ctx_p->sem_env && toks[bk].length < 96) {
-              char tnm[96];
-              cdd_cst_symbol_t *tsym = NULL;
-              memcpy(tnm, toks[bk].start, toks[bk].length);
-              tnm[toks[bk].length] = '\0';
-              rc = gnu_opt_scope_lookup(ctx_p->sem_env->global_scope, tnm,
-                                        CDD_CST_SYMBOL_TYPEDEF, &tsym);
-              if (rc != CDD_C_SUCCESS)
-                return rc;
-              if (tsym && strchr(tsym->type_str, '*') == NULL &&
-                  (strncmp(tsym->type_str, "struct ", 7) == 0 ||
-                   strncmp(tsym->type_str, "union ", 6) == 0 ||
-                   strchr(tsym->type_str, '[') != NULL)) {
-                saw_agg = 1;
+          } else if (toks[bk].kind == CDD_TOKEN_IDENTIFIER) {
+            size_t nx = bk + 1;
+            while (nx < i && toks[nx].length == 0)
+              nx++;
+            if (toks[nx].kind == CDD_TOKEN_IDENTIFIER ||
+                toks[nx].kind == CDD_TOKEN_STAR) {
+              has_decl_spec = 1;
+              if (!saw_agg && ctx_p->sem_env && toks[bk].length < 96) {
+                char tnm[96];
+                cdd_cst_symbol_t *tsym = NULL;
+                memcpy(tnm, toks[bk].start, toks[bk].length);
+                tnm[toks[bk].length] = '\0';
+                rc = gnu_opt_scope_lookup(ctx_p->sem_env->global_scope, tnm,
+                                          CDD_CST_SYMBOL_TYPEDEF, &tsym);
+                if (rc != CDD_C_SUCCESS)
+                  return rc;
+                if (tsym && strchr(tsym->type_str, '*') == NULL &&
+                    (strncmp(tsym->type_str, "struct ", 7) == 0 ||
+                     strncmp(tsym->type_str, "union ", 6) == 0 ||
+                     strchr(tsym->type_str, '[') != NULL)) {
+                  saw_agg = 1;
+                }
               }
             }
           }

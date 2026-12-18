@@ -87,8 +87,8 @@ struct cdd_cst_scope_env_t {
   cdd_cst_scope_t *global_scope;  /**< The global file scope */
   cdd_cst_scope_t *current_scope; /**< The active scope during tracking */
   cdd_cst_tree_t *bound_tree;     /**< Optional CST tree bound to this env */
-  char **qual_macros;     /**< Indexed object-like qualifier macro names */
-  int *qual_macro_empty;  /**< 1 if corresponding macro had empty body */
+  char **qual_macros;     /**< Indexed object-like qualifier/prefix macros */
+  int *qual_macro_empty;  /**< 0=qualifier, 1=empty, 2=stmt/brace prefix */
   size_t num_qual_macros; /**< Number of indexed qualifier macros */
   size_t cap_qual_macros; /**< Allocated capacity of qual_macros */
 };

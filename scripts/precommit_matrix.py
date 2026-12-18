@@ -101,7 +101,7 @@ def resolve_c_ci_script(script_name):
     )
     for cand in candidates:
         if os.path.isfile(cand):
-            return cand
+            return os.path.realpath(cand)
     return None
 
 

@@ -94,7 +94,7 @@ static NO_DISCARD cdd_c_error_t gnu_push_inner_var(struct gnu_nested_vars_t *nv,
       memcpy(raw, nv->inner_vars, nv->num_inner * sizeof(*nv->inner_vars));
     }
     C_CDD_FREE(nv->inner_vars);
-    nv->inner_vars = (char (*)[96])raw;
+    nv->inner_vars = (char(*)[96])raw;
     nv->cap_inner = new_cap;
   }
   CDD_SNPRINTF(nv->inner_vars[nv->num_inner], 96, "%.95s", name);

@@ -16,14 +16,112 @@
 #define C_LOW_FILE_SALT 0x3A000
 #endif
 
+/**
+ * @brief Checks whether `toks[id_idx]` is an un-semicoloned object-like
+ * statement/pragma prefix macro (such as Bison's
+ * `YY_IGNORE_MAYBE_UNINITIALIZED_END`) defined earlier in `toks[0..id_idx)`
+ * with an empty, `_Pragma`/`__pragma`, or `__attribute__` body rather than a
+ * type alias.
+ *
+ * @param[in] toks Base token array of the translation unit.
+ * @param[in] sem_env Active semantic scope environment.
+ * @param[in] cur_sc Active lexical scope for typedef lookup.
+ * @param[in] id_idx Candidate identifier token index.
+ * @param[out] out_is_pfx Set to 1 if `toks[id_idx]` is a prefix macro.
+ * @return CDD_C_SUCCESS or error code.
+ */
+static NO_DISCARD cdd_c_error_t msvc_is_stmt_prefix_obj_macro(
+    const cdd_token_t *toks, const cdd_cst_scope_env_t *sem_env,
+    const cdd_cst_scope_t *cur_sc, size_t id_idx, int *out_is_pfx) {
+  const cdd_token_t *id_tok = &toks[id_idx];
+  size_t nl = id_tok->length;
+  char tnm[96];
+  cdd_cst_symbol_t *tsym = NULL;
+  int saw_pfx = 0;
+  int saw_other = 0;
+  size_t i;
+  cdd_c_error_t rc;
+  *out_is_pfx = 0;
+  if (nl >= 96 || !C_LOW_IS_ID_START(id_tok->start[0]))
+    return CDD_C_SUCCESS;
+  memcpy(tnm, id_tok->start, nl);
+  tnm[nl] = '\0';
+  rc = msvc_lookup_exact_sym(cur_sc, tnm, CDD_CST_SYMBOL_TYPEDEF, &tsym);
+  if (rc != CDD_C_SUCCESS || tsym != NULL)
+    return rc;
+  for (i = 0; i < id_idx; i++) {
+    const char *s;
+    size_t len, ls = 0;
+    if (toks[i].kind != CDD_TOKEN_PREPROC_DEFINE)
+      continue;
+    s = (const char *)toks[i].start;
+    len = toks[i].length;
+    while (ls < len) {
+      size_t le = ls, p = 0, mn_s = 0, bp;
+      while (le < len) {
+        if (s[le] == '\n' && !(le > ls && s[le - 1] == '\\') &&
+            !(le > ls + 1 && s[le - 1] == '\r' && s[le - 2] == '\\')) {
+          break;
+        }
+        le++;
+      }
+      rc = c_low_skip_hspace(s, ls, le, &p);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      if (p < le && s[p] == '#') {
+        rc = c_low_skip_hspace(s, p + 1, le, &p);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        if (p + 6 < le && memcmp(s + p, "define", 6) == 0 &&
+            (s[p + 6] == ' ' || s[p + 6] == '\t')) {
+          rc = c_low_skip_hspace(s, p + 6, le, &mn_s);
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          if (mn_s + nl <= le && memcmp(s + mn_s, id_tok->start, nl) == 0 &&
+              !(mn_s + nl < le &&
+                (C_LOW_IS_ID_CHAR(s[mn_s + nl]) || s[mn_s + nl] == '('))) {
+            bp = mn_s + nl;
+            while (bp < le && (s[bp] == ' ' || s[bp] == '\t' || s[bp] == '\\' ||
+                               s[bp] == '\r' || s[bp] == '\n')) {
+              bp++;
+            }
+            if (bp >= le || s[bp] == '{' || s[bp] == ';' ||
+                (le - bp >= 7 && memcmp(s + bp, "_Pragma", 7) == 0) ||
+                (le - bp >= 8 && memcmp(s + bp, "__pragma", 8) == 0) ||
+                (le - bp >= 11 && memcmp(s + bp, "__attribute", 11) == 0)) {
+              saw_pfx = 1;
+            } else {
+              saw_other = 1;
+            }
+          }
+        }
+      }
+      ls = (le < len) ? (le + 1) : le;
+    }
+  }
+  if (saw_pfx && !saw_other) {
+    *out_is_pfx = 1;
+  } else if (!saw_other) {
+    for (i = 0; i < sem_env->num_qual_macros; i++) {
+      if (sem_env->qual_macro_empty[i] >= 1 &&
+          strcmp(sem_env->qual_macros[i], tnm) == 0) {
+        *out_is_pfx = 1;
+        break;
+      }
+    }
+  }
+  return CDD_C_SUCCESS;
+}
+
 /*
  * @brief Parses candidate C statement `toks[st_s..st_semi]` (`toks[st_semi]` is
  * `;`) to determine if it is a declaration statement and extracts any declared
  * variable identifiers and scalar initializers.
  */
 NO_DISCARD cdd_c_error_t msvc_parse_stmt_var_decls(
-    const cdd_token_t *toks, const cdd_cst_scope_t *cur_sc, size_t st_s,
-    size_t st_semi, int *out_is_decl, int *out_is_ext_or_td, char *out_base_ty,
+    const cdd_token_t *toks, const cdd_cst_scope_env_t *sem_env,
+    const cdd_cst_scope_t *cur_sc, size_t st_s, size_t st_semi,
+    int *out_is_decl, int *out_is_ext_or_td, char *out_base_ty,
     size_t base_ty_cap, struct msvc_local_var_decl_t *out_decls,
     size_t max_decls, size_t *out_num_decls) {
   static const char *const k_storage_quals[] = {
@@ -68,50 +166,83 @@ NO_DISCARD cdd_c_error_t msvc_parse_stmt_var_decls(
   rc = c_low_next_nz(toks, st_s, st_semi + 1, &s0);
   if (rc != CDD_C_SUCCESS)
     return rc;
-  if (toks[s0].kind > CDD_TOKEN_IDENTIFIER) {
-    return CDD_C_SUCCESS;
-  }
-  rc = c_low_tok_eq(&toks[s0], "typedef", &is_td);
-  if (rc != CDD_C_SUCCESS)
-    return rc;
-  if (is_td) {
-    *out_is_decl = 1;
-    *out_is_ext_or_td = 1;
-    return CDD_C_SUCCESS;
-  }
-  rc = msvc_is_non_decl_stmt_kw(&toks[s0], &is_ctrl);
-  if (rc != CDD_C_SUCCESS)
-    return rc;
-  rc = msvc_tok_in_words(&toks[s0], k_asm_kws, 3, &is_asm);
-  if (rc != CDD_C_SUCCESS)
-    return rc;
-  if (is_ctrl || is_asm)
-    return CDD_C_SUCCESS;
-
-  rc = c_low_next_nz(toks, s0 + 1, st_semi + 1, &s1);
-  if (rc != CDD_C_SUCCESS)
-    return rc;
-  if (s1 < st_semi && toks[s1].kind == CDD_TOKEN_COLON)
-    return CDD_C_SUCCESS;
-
-  rc = msvc_is_decl_starter_kw(&toks[s0], &is_ds);
-  if (rc != CDD_C_SUCCESS)
-    return rc;
-  if (!is_ds) {
-    rc = msvc_tok_in_words(&toks[s0], k_storage_quals,
-                           sizeof(k_storage_quals) / sizeof(k_storage_quals[0]),
-                           &is_sq);
+  for (;;) {
+    int is_pfx = 0;
+    is_td = 0;
+    is_ctrl = 0;
+    is_asm = 0;
+    is_ds = 0;
+    is_sq = 0;
+    is_dspec = 0;
+    if (toks[s0].kind > CDD_TOKEN_IDENTIFIER) {
+      return CDD_C_SUCCESS;
+    }
+    rc = c_low_tok_eq(&toks[s0], "typedef", &is_td);
     if (rc != CDD_C_SUCCESS)
       return rc;
+    if (is_td) {
+      *out_is_decl = 1;
+      *out_is_ext_or_td = 1;
+      return CDD_C_SUCCESS;
+    }
+    rc = msvc_is_non_decl_stmt_kw(&toks[s0], &is_ctrl);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    rc = msvc_tok_in_words(&toks[s0], k_asm_kws, 3, &is_asm);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    if (is_ctrl || is_asm)
+      return CDD_C_SUCCESS;
+
+    rc = c_low_next_nz(toks, s0 + 1, st_semi + 1, &s1);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    if (s1 < st_semi && toks[s1].kind == CDD_TOKEN_COLON)
+      return CDD_C_SUCCESS;
+
+    rc = msvc_is_decl_starter_kw(&toks[s0], &is_ds);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    if (!is_ds) {
+      rc = msvc_tok_in_words(
+          &toks[s0], k_storage_quals,
+          sizeof(k_storage_quals) / sizeof(k_storage_quals[0]), &is_sq);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+    }
+    rc = c_low_tok_eq(&toks[s0], "__declspec", &is_dspec);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    if (!(is_ds || is_sq || is_dspec) && s1 < st_semi &&
+        (toks[s1].kind <= CDD_TOKEN_IDENTIFIER ||
+         toks[s1].kind == CDD_TOKEN_STAR)) {
+      rc = msvc_is_stmt_prefix_obj_macro(toks, sem_env, cur_sc, s0, &is_pfx);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      if (is_pfx) {
+        s0 = s1;
+        continue;
+      }
+    }
+    break;
   }
-  rc = c_low_tok_eq(&toks[s0], "__declspec", &is_dspec);
-  if (rc != CDD_C_SUCCESS)
-    return rc;
   if (is_ds || is_sq || is_dspec) {
     looks_decl = 1;
   } else if (s1 < st_semi) {
     if (toks[s1].kind == CDD_TOKEN_IDENTIFIER) {
-      looks_decl = 1;
+      size_t s2 = 0;
+      rc = c_low_next_nz(toks, s1 + 1, st_semi + 1, &s2);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      if (toks[s2].kind == CDD_TOKEN_SEMICOLON ||
+          toks[s2].kind == CDD_TOKEN_ASSIGN ||
+          toks[s2].kind == CDD_TOKEN_COMMA ||
+          toks[s2].kind == CDD_TOKEN_LBRACKET ||
+          toks[s2].kind == CDD_TOKEN_STAR ||
+          (toks[s2].kind >= CDD_TOKEN_KEYWORD_INT &&
+           toks[s2].kind <= CDD_TOKEN_IDENTIFIER)) {
+        looks_decl = 1;
+      }
     } else if (toks[s1].kind == CDD_TOKEN_STAR) {
       size_t after_star = s1 + 1;
       for (;;) {
@@ -197,21 +328,43 @@ NO_DISCARD cdd_c_error_t msvc_parse_stmt_var_decls(
     rc = c_low_tok_eq(tk, "_Atomic", &is_at);
     if (rc != CDD_C_SUCCESS)
       return rc;
-    if (is_dsp || is_at) {
+    if (is_dsp || is_at ||
+        (tk->length > 3 && memcmp(tk->start, "IF_", 3) == 0)) {
       size_t nx = 0;
+      int is_if_m = !is_dsp && !is_at;
       rc = c_low_next_nz(toks, spec_end + 1, st_semi + 1, &nx);
       if (rc != CDD_C_SUCCESS)
         return rc;
       if (toks[nx].kind == CDD_TOKEN_LPAREN) {
         size_t drp = nx;
+        size_t ik;
         rc = c_low_find_matching_delim(toks, nx, st_semi, &drp);
         if (rc != CDD_C_SUCCESS)
           return rc;
+        if (is_if_m) {
+          for (ik = nx + 1; ik < drp; ik++) {
+            int in_bi = 0;
+            rc = msvc_tok_in_words(
+                &toks[ik], k_builtin_specs,
+                sizeof(k_builtin_specs) / sizeof(k_builtin_specs[0]), &in_bi);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+            if (in_bi) {
+              rc = msvc_append_word_buf(out_base_ty, base_ty_cap, &bpos,
+                                        toks[ik].start, toks[ik].length);
+              if (rc != CDD_C_SUCCESS)
+                return rc;
+              saw_builtin_ty = 1;
+            }
+          }
+        }
         spec_end = drp + 1;
         continue;
       }
-      spec_end = nx;
-      continue;
+      if (!is_if_m) {
+        spec_end = nx;
+        continue;
+      }
     }
     rc = msvc_tok_in_words(tk, k_storage_quals,
                            sizeof(k_storage_quals) / sizeof(k_storage_quals[0]),
@@ -1013,6 +1166,14 @@ static NO_DISCARD cdd_c_error_t msvc_rewrite_cond_assign_clauses(
                 disqualify = 1;
                 break;
               }
+              if (cs == us && ck >= us + 2 &&
+                  toks[ck - 1].kind == CDD_TOKEN_IDENTIFIER &&
+                  toks[us].kind != CDD_TOKEN_STAR &&
+                  toks[ck - 2].kind != CDD_TOKEN_DOT &&
+                  toks[ck - 2].kind != CDD_TOKEN_ARROW) {
+                disqualify = 1;
+                break;
+              }
               if (eq_i == 0)
                 eq_i = ck;
             }
@@ -1215,6 +1376,56 @@ static NO_DISCARD cdd_c_error_t msvc_silence_unused_params(
     size_t pi;
 
     toks = tree->base_tokens->tokens;
+    {
+      size_t hrp = 0;
+      int has_fn_macro = 0;
+      rc = c_low_prev_nz(toks, fn->body_lb_tok, &hrp);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      if (hrp > fn->start_tok + 1 && toks[hrp - 1].kind == CDD_TOKEN_RPAREN) {
+        size_t hlp = hrp - 1;
+        int hpd = 1;
+        size_t fn_id_nx = 0;
+        while (hpd > 0 && hlp > fn->start_tok) {
+          rc = c_low_prev_nz(toks, hlp, &hlp);
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          hlp--;
+          if (toks[hlp].kind == CDD_TOKEN_RPAREN)
+            hpd++;
+          else if (toks[hlp].kind == CDD_TOKEN_LPAREN)
+            hpd--;
+        }
+        rc = c_low_prev_nz(toks, hlp, &fn_id_nx);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        if (toks[fn_id_nx - 1].kind == CDD_TOKEN_IDENTIFIER) {
+          const cdd_token_t *ft = &toks[fn_id_nx - 1];
+          size_t di;
+          for (di = 0; di < fn->start_tok; di++) {
+            if (toks[di].kind == CDD_TOKEN_PREPROC_DEFINE) {
+              const char *ds = (const char *)toks[di].start;
+              size_t dlen = toks[di].length;
+              size_t dp = 0;
+              rc = c_low_skip_hspace(ds, 1, dlen, &dp);
+              if (rc != CDD_C_SUCCESS)
+                return rc;
+              rc = c_low_skip_hspace(ds, dp + 6, dlen, &dp);
+              if (rc != CDD_C_SUCCESS)
+                return rc;
+              if (dp + ft->length < dlen &&
+                  memcmp(ds + dp, ft->start, ft->length) == 0 &&
+                  ds[dp + ft->length] == '(') {
+                has_fn_macro = 1;
+                break;
+              }
+            }
+          }
+        }
+      }
+      if (has_fn_macro)
+        continue;
+    }
     rc =
         msvc_extract_fn_param_decls(toks, sem_env, fn, params, 32, &num_params);
     if (rc != CDD_C_SUCCESS)
@@ -1360,8 +1571,9 @@ static NO_DISCARD cdd_c_error_t msvc_silence_unused_params(
         if (rc != CDD_C_SUCCESS) {
           return cdd_c_keep_err(rc, c_low_sb_free(&sb));
         }
-        rc = msvc_parse_stmt_var_decls(toks, csc, s0, semi, &is_decl, &is_ext,
-                                       bty, sizeof(bty), dmy_d, 1, &dmy_n);
+        rc = msvc_parse_stmt_var_decls(toks, sem_env, csc, s0, semi, &is_decl,
+                                       &is_ext, bty, sizeof(bty), dmy_d, 1,
+                                       &dmy_n);
         if (rc != CDD_C_SUCCESS) {
           return cdd_c_keep_err(rc, c_low_sb_free(&sb));
         }
@@ -1417,9 +1629,27 @@ static NO_DISCARD cdd_c_error_t msvc_silence_unused_params(
     if ((toks[t0].kind == CDD_TOKEN_PREPROC_IFNDEF ||
          toks[t0].kind == CDD_TOKEN_PREPROC_IFDEF) &&
         toks[t1].kind == CDD_TOKEN_PREPROC_DEFINE) {
-      char hbuf[640];
-      CDD_SNPRINTF(hbuf, sizeof(hbuf), "\n%s", k_unused_helper);
-      return c_low_append_tok(tree, &toks[t1], hbuf);
+      int gd = 1;
+      int wraps_tu = 0;
+      size_t gk;
+      for (gk = t1 + 1; gk < total; gk++) {
+        if (gd == 0) {
+          wraps_tu = 0;
+          break;
+        } else if (toks[gk].kind == CDD_TOKEN_PREPROC_IFNDEF ||
+                   toks[gk].kind == CDD_TOKEN_PREPROC_IFDEF) {
+          gd++;
+        } else if (toks[gk].kind == CDD_TOKEN_PREPROC_ENDIF) {
+          gd--;
+          if (gd == 0)
+            wraps_tu = 1;
+        }
+      }
+      if (wraps_tu) {
+        char hbuf[640];
+        CDD_SNPRINTF(hbuf, sizeof(hbuf), "\n%s", k_unused_helper);
+        return c_low_append_tok(tree, &toks[t1], hbuf);
+      }
     }
     return c_low_prepend_tok(tree, &toks[t0], k_unused_helper);
   }

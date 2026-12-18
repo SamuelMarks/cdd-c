@@ -1358,6 +1358,88 @@ TEST test_cdd_cst_eval_tokens_type_full_branches(void) {
     ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(ntree));
   }
 
+  /* Shadowed typedef (`iter *iter;`) + C11 anonymous union/struct members */
+  {
+    cdd_cst_tree_t *atree = NULL;
+    cdd_cst_scope_env_t *aenv = NULL;
+    cdd_token_list_t *atl = NULL;
+    cdd_cst_symbol_t *isym = NULL;
+    cdd_cst_scope_t *fn_sc = NULL;
+    char abuf[64];
+    int ais_t = 0;
+#ifdef CDD_BUILD_TESTS
+    int fk;
+#endif
+    static const char k_anon_src[] =
+        "typedef int other_td_t;\n"
+        "typedef struct iter {\n"
+        "  int direct_f;\n"
+        "  union { unsigned long long fingerprint; };\n"
+        "  struct { short nested_s; };\n"
+        "} iter;\n"
+        "void use_iter(void) {\n"
+        "  iter *iter;\n"
+        "}\n";
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(k_anon_src), &atree));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_build_semantic_info(atree, &aenv));
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_scope_lookup_symbol(aenv, "iter",
+                                          CDD_CST_SYMBOL_STRUCT_TAG, &isym));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_symbol_add_field(isym, "", "int", 0, 1));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_symbol_add_field(
+                                 isym, "", "struct __no_such_anon", 0, 0));
+    ASSERT(aenv->global_scope->num_children > 0);
+    fn_sc = aenv->global_scope->children[0];
+    if (fn_sc->num_children > 0)
+      fn_sc = fn_sc->children[0];
+
+    ASSERT_EQ(
+        CDD_C_SUCCESS,
+        cdd_lexer_tokenize(az_span_create_from_str("iter->fingerprint"), &atl));
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_eval_tokens_type(aenv, fn_sc, atl->tokens, atl->size,
+                                       CDD_CST_TYPE_MODE_RVALUE, abuf,
+                                       sizeof(abuf), &ais_t));
+    ASSERT_STR_EQ("unsigned long long", abuf);
+#ifdef CDD_BUILD_TESTS
+    for (fk = 1; fk <= 50; fk++) {
+      cdd_c_error_t trc;
+      g_cdd_te_fail_step = fk;
+      trc = cdd_cst_eval_tokens_type(aenv, fn_sc, atl->tokens, atl->size,
+                                     CDD_CST_TYPE_MODE_RVALUE, abuf,
+                                     sizeof(abuf), &ais_t);
+      g_cdd_te_fail_step = 0;
+      if (trc == CDD_C_SUCCESS)
+        break;
+    }
+#endif
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_lexer_free_token_list(atl));
+
+    ASSERT_EQ(
+        CDD_C_SUCCESS,
+        cdd_lexer_tokenize(az_span_create_from_str("iter->nested_s"), &atl));
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_eval_tokens_type(aenv, fn_sc, atl->tokens, atl->size,
+                                       CDD_CST_TYPE_MODE_RVALUE, abuf,
+                                       sizeof(abuf), &ais_t));
+    ASSERT_STR_EQ("short", abuf);
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_lexer_free_token_list(atl));
+
+    ASSERT_EQ(
+        CDD_C_SUCCESS,
+        cdd_lexer_tokenize(az_span_create_from_str("iter->absent_f"), &atl));
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_eval_tokens_type(aenv, fn_sc, atl->tokens, atl->size,
+                                       CDD_CST_TYPE_MODE_RVALUE, abuf,
+                                       sizeof(abuf), &ais_t));
+    ASSERT_STR_EQ("int", abuf);
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_lexer_free_token_list(atl));
+
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_scope_env_free(aenv));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(atree));
+  }
+
   PASS();
 }
 

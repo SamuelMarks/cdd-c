@@ -509,6 +509,43 @@ TEST test_gnu_standardizer_attributes(void) {
 
   free(out);
   g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
+  tree = NULL;
+
+  /* Trailing `__attribute__((aligned(...)))` after declarators (`wg`) must
+     prepend `_Alignas(...)` at declaration start for valid ISO C11 */
+  {
+    static const char k_post_al[] =
+        "unsigned char b1[10] __attribute__((aligned(32))) = { 0 };\n"
+        "unsigned char b2[32] __attribute__((aligned(sizeof(void *))));\n"
+        "int s1 __attribute__((aligned(16)));\n"
+        "int s2 __attribute__((aligned(16))) = 1;\n"
+        "int s3 __attribute__((aligned(16))), s4;\n";
+    static const char k_eof_al[] = "int s_eof __attribute__((aligned(8 + 8)))";
+    cdd_transform_config_t c11_cfg;
+    char *al_out = NULL;
+    memset(&c11_cfg, 0, sizeof(c11_cfg));
+    c11_cfg.target_profile = CDD_TARGET_PROFILE_ISO_C11;
+    ASSERT_EQ(0, cdd_cst_parse(az_span_create_from_str(k_post_al), &tree));
+    ASSERT_EQ(0, cdd_transform_gnu(tree, &c11_cfg));
+    ASSERT_EQ(0, cdd_cst_emit(tree, &al_out));
+    ASSERT(strstr(al_out, "_Alignas(32) unsigned char b1[10]") != NULL);
+    ASSERT(strstr(al_out, "] _Alignas") == NULL);
+    ASSERT(strstr(al_out, "_Alignas(16) int s1") != NULL);
+    ASSERT(strstr(al_out, "_Alignas(16) int s2") != NULL);
+    ASSERT(strstr(al_out, "_Alignas(16) int s3") != NULL);
+    free(al_out);
+    al_out = NULL;
+    g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
+    tree = NULL;
+
+    ASSERT_EQ(0, cdd_cst_parse(az_span_create_from_str(k_eof_al), &tree));
+    ASSERT_EQ(0, cdd_transform_gnu(tree, &c11_cfg));
+    ASSERT_EQ(0, cdd_cst_emit(tree, &al_out));
+    ASSERT(strstr(al_out, "_Alignas(16)") != NULL);
+    free(al_out);
+    g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
+    tree = NULL;
+  }
   g_fail_io_after = -1;
   PASS();
 }
@@ -1498,6 +1535,7 @@ TEST test_gnu_ws3_noreturn_weak_ext_attrs_vptr_and_sizeof_anon(void) {
       "#define DEF_RESTR(p) char *__restrict__ p /* keep */ \"__restrict__\"\n"
       "#define DEF_STR(x) #x ## __restrict__\n"
       "#define SHELL_ALIGN sizeof(union { int i; char *cp; double d; })\n"
+      "#define ALIGN1 __attribute__((aligned(1)))\n"
       "void _serverPanic(const char *m) __attribute__((noreturn));\n"
       "void exraise_p(int c) _Noreturn;\n";
   static const char k_p3[] =
@@ -1509,6 +1547,8 @@ TEST test_gnu_ws3_noreturn_weak_ext_attrs_vptr_and_sizeof_anon(void) {
       "  else hdr_abort();\n"
       "}\n"
       "void *caller_vp(void) { hdr_lzma_die(2); }\n"
+      "#if 1\n# define BC_STATUS int\n#else\n# define BC_STATUS void\n#endif\n"
+      "static BC_STATUS zxc_prog_ws3(int x) { if (x) _serverPanic(\"p\"); }\n"
       "__attribute__((noinline, weak)) void _serverAssert(const char *e) {}\n"
       "__attribute__((weak)) int main(int argc, char **argv) { return argc; "
       "}\n";
@@ -1624,6 +1664,7 @@ TEST test_gnu_ws3_noreturn_weak_ext_attrs_vptr_and_sizeof_anon(void) {
       /* `5.3`: void noreturn gets `__declspec(noreturn)`, non-void omits it,
          and non-void callers get `__assume(0);` */
       ASSERT(strstr(out, "__declspec(noreturn) void _serverPanic") != NULL);
+      ASSERT(strstr(out, "align(1)") == NULL);
       ASSERT(strstr(out, "__declspec(noreturn) void exraise_p") != NULL);
       ASSERT(strstr(out, "__declspec(noreturn) static int sh_open_fail") ==
              NULL);
@@ -1654,6 +1695,7 @@ TEST test_gnu_ws3_noreturn_weak_ext_attrs_vptr_and_sizeof_anon(void) {
     } else if (k_profs[pi] == CDD_TARGET_PROFILE_ISO_C89 ||
                k_profs[pi] == CDD_TARGET_PROFILE_WATCOM) {
       ASSERT(strstr(out, "return (int)0;") != NULL);
+      ASSERT(strstr(out, "return (BC_STATUS)0;") == NULL);
       ASSERT(strstr(out, "return (void*)0;") != NULL ||
              strstr(out, "return (void *)0;") != NULL);
     }

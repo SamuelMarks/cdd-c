@@ -650,8 +650,12 @@ cdd_c_error_t cdd_sem_extract_decl_specs(cdd_cst_scope_env_t *env,
         }
         if (rp < n) {
           /* If another type noun follows `)`, `MACRO(...)` is an attribute like
-             `ALIGNED(16)` — skip it. Otherwise unwrap `MACRO(type)`! */
-          if (!is_at_lp && rp + 1 < n) {
+             `ALIGNED(16)` — skip it (except conditional `IF_*(type)` prefixes
+             like `IF_DESKTOP(long long) int`). Otherwise unwrap `MACRO(type)`!
+           */
+          if (!is_at_lp &&
+              !(t->length > 3 && memcmp(t->start, "IF_", 3) == 0) &&
+              rp + 1 < n) {
             int sub_td = 0;
             char sub_ty[128];
             size_t sub_ds = 0;

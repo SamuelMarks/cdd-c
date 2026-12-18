@@ -114,7 +114,8 @@ static char *test_strdup(const char *s) {
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((format(printf, 2, 3)))
 #endif
-static int test_jasprintf(char **unto, const char *fmt, ...) {
+static int
+test_jasprintf(char **unto, const char *fmt, ...) {
   char *new_part = NULL;
   int rc = -1;
 

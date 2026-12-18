@@ -256,6 +256,7 @@ static FILE *mock_tmpfile_fuzzer(void) {
 #include "transformers/msvc_port/test_msvc_port_sdk_p2.h"
 #include "transformers/msvc_port/test_multicall.h"
 #include "transformers/msvc_port/test_vfork_lowering.h"
+#include "transformers/msvc_port/test_msvc_port_downstream_ci.h"
 #include "transformers/gnulib_template/test_gnulib_template.h"
 #include "transformers/testable/test_testable.h"
 #include "transformers/c_lowering/test_c_lowering.h"
@@ -533,8 +534,8 @@ TEST test_cdd_helpers(void) {
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((format(printf, 3, 4)))
 #endif
-static cdd_c_error_t call_crt_vfprintf(FILE *fp, int *out_rc, const char *fmt,
-                                       ...) {
+static cdd_c_error_t
+call_crt_vfprintf(FILE *fp, int *out_rc, const char *fmt, ...) {
   va_list args;
   cdd_c_error_t rc;
   va_start(args, fmt);
@@ -557,8 +558,8 @@ static cdd_c_error_t call_crt_vfprintf(FILE *fp, int *out_rc, const char *fmt,
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((format(printf, 3, 4)))
 #endif
-static cdd_c_error_t call_crt_vasprintf(char **out_str, int *out_rc,
-                                        const char *fmt, ...) {
+static cdd_c_error_t
+call_crt_vasprintf(char **out_str, int *out_rc, const char *fmt, ...) {
   va_list args;
   cdd_c_error_t rc;
   va_start(args, fmt);
@@ -1493,6 +1494,7 @@ int main(int argc, char **argv) {
   RUN_SUITE_RESET(transformer_multicall_suite);
   RUN_SUITE_RESET(transformer_testable_suite);
   RUN_SUITE_RESET(transformer_vfork_lowering_suite);
+  RUN_SUITE_RESET(transformer_downstream_ci_suite);
   reset_mocks();
   cdd_test_tmpfile_cleanup();
 

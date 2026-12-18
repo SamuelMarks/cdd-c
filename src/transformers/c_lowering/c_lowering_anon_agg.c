@@ -24,6 +24,7 @@ struct c_low_anon_map_t {
   char owner_td[96];  /**< Enclosing typedef alias (if typedef'd) */
   char member[96];    /**< Direct or nested anonymous member identifier */
   char path[192];     /**< Replacement field chain (e.g. `__anon_0.score`) */
+  int from_hdr;       /**< 1 if imported read-only from an included header */
 };
 
 /**
@@ -37,12 +38,13 @@ struct c_low_anon_map_t {
  * @param[in] prefix_path Lowered `__anon_N` prefix path.
  * @param[in] mstart Field identifier bytes.
  * @param[in] mlen Field identifier length (`< 95`).
+ * @param[in] from_hdr 1 if imported read-only from an `#include` header.
  * @return CDD_C_SUCCESS or CDD_C_ERROR_MEMORY.
  */
 static NO_DISCARD cdd_c_error_t c_low_push_anon_map(
     struct c_low_anon_map_t **maps, size_t *num_maps, size_t *cap_maps,
     const char *owner_tag, const char *owner_td, const char *prefix_path,
-    const uint8_t *mstart, size_t mlen) {
+    const uint8_t *mstart, size_t mlen, int from_hdr) {
   struct c_low_anon_map_t *ent;
   if (*num_maps == *cap_maps) {
     size_t ncap = (*cap_maps == 0) ? 16 : (*cap_maps * 2);
@@ -62,6 +64,7 @@ static NO_DISCARD cdd_c_error_t c_low_push_anon_map(
   memcpy(ent->member, mstart, mlen);
   ent->member[mlen] = '\0';
   CDD_SNPRINTF(ent->path, sizeof(ent->path), "%s.%s", prefix_path, ent->member);
+  ent->from_hdr = from_hdr;
   return CDD_C_SUCCESS;
 }
 
@@ -77,6 +80,7 @@ static NO_DISCARD cdd_c_error_t c_low_push_anon_map(
  * @param[in] owner_td Enclosing outer typedef name (or empty).
  * @param[in] prefix_path Accumulated `__anon_K.` prefix for this body (empty at
  * top outer struct/union).
+ * @param[in] mutate_tree 1 to insert `__cdd_anon_N` into `tree`, 0 read-only.
  * @param[in,out] maps Dynamic array of anonymous field mappings.
  * @param[in,out] num_maps Number of entries in `*maps`.
  * @param[in,out] cap_maps Capacity of `*maps`.
@@ -86,8 +90,8 @@ static NO_DISCARD cdd_c_error_t c_low_push_anon_map(
 static NO_DISCARD cdd_c_error_t c_low_scan_anon_body(
     cdd_cst_tree_t *tree, struct c_lowering_ctx_t *ctx, size_t lb, size_t rb,
     const char *owner_tag, const char *owner_td, const char *prefix_path,
-    struct c_low_anon_map_t **maps, size_t *num_maps, size_t *cap_maps,
-    int *io_changed) {
+    int mutate_tree, struct c_low_anon_map_t **maps, size_t *num_maps,
+    size_t *cap_maps, int *io_changed) {
   cdd_token_t *toks = tree->base_tokens->tokens;
   size_t cur = lb + 1;
   cdd_c_error_t rc;
@@ -169,35 +173,44 @@ static NO_DISCARD cdd_c_error_t c_low_scan_anon_body(
         }
         dk++;
       }
-      if (!has_decl) {
+      if (!has_decl ||
+          (!mutate_tree && toks[dk].length > 11 && toks[dk].length < 32 &&
+           memcmp(toks[dk].start, "__cdd_anon_", 11) == 0)) {
         /* Anonymous `struct`/`union` member! Name it `__cdd_anon_N`. */
         char anon_nm[32];
         char ins_s[40];
         char next_pfx[192];
-        size_t tk_tag = 0;
-        rc = c_low_next_nz(toks, sub_kw + 1, sub_lb, &tk_tag);
-        if (rc != CDD_C_SUCCESS)
-          return rc;
-        CDD_SNPRINTF(anon_nm, sizeof(anon_nm), "__cdd_anon_%d",
-                     ctx->anon_fld_idx++);
-        CDD_SNPRINTF(ins_s, sizeof(ins_s), " %s", anon_nm);
-        /* Strip synthetic `_cdd_anon_K` tag if GNU pass inserted one */
-        if (tk_tag < sub_lb) {
-          int sw_an = 0;
-          rc = c_low_tok_starts_with(&toks[tk_tag], "_cdd_anon_", &sw_an);
-          if (rc != CDD_C_SUCCESS)
-            return rc;
-          if (sw_an) {
-            rc = replace_token_with_text(tree, &toks[tk_tag], CDD_TOKEN_OTHER,
-                                         "", 0);
+        if (!has_decl) {
+          CDD_SNPRINTF(anon_nm, sizeof(anon_nm), "__cdd_anon_%d",
+                       ctx->anon_fld_idx++);
+          if (mutate_tree) {
+            size_t tk_tag = 0;
+            rc = c_low_next_nz(toks, sub_kw + 1, sub_lb, &tk_tag);
             if (rc != CDD_C_SUCCESS)
               return rc;
+            CDD_SNPRINTF(ins_s, sizeof(ins_s), " %s", anon_nm);
+            /* Strip synthetic `_cdd_anon_K` tag if GNU pass inserted one */
+            if (tk_tag < sub_lb) {
+              int sw_an = 0;
+              rc = c_low_tok_starts_with(&toks[tk_tag], "_cdd_anon_", &sw_an);
+              if (rc != CDD_C_SUCCESS)
+                return rc;
+              if (sw_an) {
+                rc = replace_token_with_text(tree, &toks[tk_tag],
+                                             CDD_TOKEN_OTHER, "", 0);
+                if (rc != CDD_C_SUCCESS)
+                  return rc;
+              }
+            }
+            rc = c_low_append_tok(tree, &toks[sub_rb], ins_s);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+            *io_changed = 1;
           }
+        } else {
+          memcpy(anon_nm, toks[dk].start, toks[dk].length);
+          anon_nm[toks[dk].length] = '\0';
         }
-        rc = c_low_append_tok(tree, &toks[sub_rb], ins_s);
-        if (rc != CDD_C_SUCCESS)
-          return rc;
-        *io_changed = 1;
         if (prefix_path[0] != '\0') {
           CDD_SNPRINTF(next_pfx, sizeof(next_pfx), "%s.%s", prefix_path,
                        anon_nm);
@@ -205,8 +218,8 @@ static NO_DISCARD cdd_c_error_t c_low_scan_anon_body(
           CDD_SNPRINTF(next_pfx, sizeof(next_pfx), "%s", anon_nm);
         }
         rc = c_low_scan_anon_body(tree, ctx, sub_lb, sub_rb, owner_tag,
-                                  owner_td, next_pfx, maps, num_maps, cap_maps,
-                                  io_changed);
+                                  owner_td, next_pfx, mutate_tree, maps,
+                                  num_maps, cap_maps, io_changed);
         if (rc != CDD_C_SUCCESS)
           return rc;
       } else {
@@ -216,6 +229,7 @@ static NO_DISCARD cdd_c_error_t c_low_scan_anon_body(
         char sub_tag[96];
         size_t tk_tag = 0;
         int tag_id = 0;
+        int saved_anon_idx = ctx->anon_fld_idx;
         rc = c_low_next_nz(toks, sub_kw + 1, sub_lb, &tk_tag);
         if (rc != CDD_C_SUCCESS)
           return rc;
@@ -229,10 +243,15 @@ static NO_DISCARD cdd_c_error_t c_low_scan_anon_body(
           if (rc != CDD_C_SUCCESS)
             return rc;
         }
+        ctx->anon_fld_idx = 0;
         rc = c_low_scan_anon_body(tree, ctx, sub_lb, sub_rb, sub_tag, "", "",
-                                  maps, num_maps, cap_maps, io_changed);
-        if (rc != CDD_C_SUCCESS)
+                                  mutate_tree, maps, num_maps, cap_maps,
+                                  io_changed);
+        if (rc != CDD_C_SUCCESS) {
+          ctx->anon_fld_idx = saved_anon_idx;
           return rc;
+        }
+        ctx->anon_fld_idx = saved_anon_idx;
         if (prefix_path[0] != '\0') {
           size_t seg_s = sub_rb + 1;
           while (seg_s < st_e) {
@@ -260,7 +279,7 @@ static NO_DISCARD cdd_c_error_t c_low_scan_anon_body(
             if (found_id && toks[id_k].length < 95) {
               rc = c_low_push_anon_map(maps, num_maps, cap_maps, owner_tag,
                                        owner_td, prefix_path, toks[id_k].start,
-                                       toks[id_k].length);
+                                       toks[id_k].length, !mutate_tree);
               if (rc != CDD_C_SUCCESS)
                 return rc;
             }
@@ -319,7 +338,7 @@ static NO_DISCARD cdd_c_error_t c_low_scan_anon_body(
         if (found_id && toks[id_k].length < 95) {
           rc = c_low_push_anon_map(maps, num_maps, cap_maps, owner_tag,
                                    owner_td, prefix_path, toks[id_k].start,
-                                   toks[id_k].length);
+                                   toks[id_k].length, !mutate_tree);
           if (rc != CDD_C_SUCCESS)
             return rc;
         }
@@ -343,6 +362,155 @@ cdd_c_error_t c_low_refresh_anon_sem_env(struct c_lowering_ctx_t *ctx) {
                                            &ctx->sem_env));
 }
 
+/**
+ * @brief Scans all top-level `struct`/`union` definitions in `scan_tree` for
+ * anonymous aggregate members and appends their field paths to `*maps`.
+ *
+ * @param[in,out] scan_tree CST tree to scan (mutated only when `mutate_tree`).
+ * @param[in,out] ctx Lowering context.
+ * @param[in] mutate_tree 1 to insert `__cdd_anon_N` into `scan_tree`, 0
+ * read-only.
+ * @param[in,out] maps Dynamic array of anonymous field mappings.
+ * @param[in,out] num_maps Number of entries in `*maps`.
+ * @param[in,out] cap_maps Capacity of `*maps`.
+ * @param[in,out] io_changed Set to 1 if `scan_tree` was mutated.
+ * @return CDD_C_SUCCESS or error code.
+ */
+static NO_DISCARD cdd_c_error_t c_low_scan_tree_anon_aggs(
+    cdd_cst_tree_t *scan_tree, struct c_lowering_ctx_t *ctx, int mutate_tree,
+    struct c_low_anon_map_t **maps, size_t *num_maps, size_t *cap_maps,
+    int *io_changed) {
+  cdd_token_t *toks;
+  size_t n;
+  size_t i;
+  cdd_c_error_t rc = CDD_C_SUCCESS;
+
+  toks = scan_tree->base_tokens->tokens;
+  n = scan_tree->base_tokens->size;
+
+  for (i = 0; i < n; i++) {
+    int agg_k = 0;
+    int eq_en = 0;
+    size_t lk = 0, rb = 0, pk = 0;
+    char o_tag[96];
+    char o_td[96];
+    int has_td = 0;
+    if (toks[i].length == 0)
+      continue;
+    rc = c_low_tok_is_agg_kw(&toks[i], &agg_k);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    if (!agg_k)
+      continue;
+    rc = c_low_tok_eq(&toks[i], "enum", &eq_en);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    if (eq_en)
+      continue;
+    rc = c_low_prev_nz(toks, i, &pk);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    if (pk > 0) {
+      int eq_td = 0;
+      rc = c_low_tok_eq(&toks[pk - 1], "typedef", &eq_td);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      if (eq_td)
+        has_td = 1;
+    }
+    o_tag[0] = '\0';
+    o_td[0] = '\0';
+    rc = c_low_next_nz(toks, i + 1, n, &lk);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    if (lk < n) {
+      int lk_id = 0;
+      rc = c_low_is_ident_tok(&toks[lk], &lk_id);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      if (lk_id) {
+        rc = c_low_slice_text(toks, lk, lk + 1, o_tag, sizeof(o_tag));
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        rc = c_low_next_nz(toks, lk + 1, n, &lk);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+      }
+    }
+    if (lk >= n || toks[lk].kind != CDD_TOKEN_LBRACE)
+      continue;
+    rc = c_low_find_matching_rbrace(toks, lk, n, &rb);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    if (rb >= n)
+      continue;
+    if (has_td) {
+      size_t tk = 0;
+      rc = c_low_next_nz(toks, rb + 1, n, &tk);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      if (tk < n) {
+        int tk_id = 0;
+        rc = c_low_is_ident_tok(&toks[tk], &tk_id);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        if (tk_id) {
+          rc = c_low_slice_text(toks, tk, tk + 1, o_td, sizeof(o_td));
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+        }
+      }
+    }
+    ctx->anon_fld_idx = 0;
+    rc =
+        c_low_scan_anon_body(scan_tree, ctx, lk, rb, o_tag, o_td, "",
+                             mutate_tree, maps, num_maps, cap_maps, io_changed);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    i = rb;
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Reads, parses, and scans an included header file for anonymous
+ * struct/union member rewrite paths without mutating the header.
+ *
+ * @param[in] fp Open readable file handle (closed before return).
+ * @param[in,out] ctx Lowering context.
+ * @param[in,out] maps Accumulated member-to-path rewrite entries.
+ * @param[in,out] num_maps Active entry count in `*maps`.
+ * @param[in,out] cap_maps Allocated entry capacity of `*maps`.
+ * @return CDD_C_SUCCESS on success, or error code on IO/parse/allocation error.
+ */
+static NO_DISCARD cdd_c_error_t c_low_scan_included_header_file(
+    FILE *fp, struct c_lowering_ctx_t *ctx, struct c_low_anon_map_t **maps,
+    size_t *num_maps, size_t *cap_maps) {
+  char *hbuf = NULL;
+  size_t hlen = 0;
+  cdd_cst_tree_t *htree = NULL;
+  int hdr_chg = 0;
+  cdd_c_error_t rc = read_from_fh(fp, &hbuf, &hlen);
+  if (rc != CDD_C_SUCCESS) {
+    fclose(fp);
+    return rc;
+  }
+  fclose(fp);
+  rc = cdd_cst_parse(az_span_create_from_str(hbuf), &htree);
+  if (rc != CDD_C_SUCCESS) {
+    C_CDD_FREE(hbuf);
+    return rc;
+  }
+  rc = c_low_scan_tree_anon_aggs(htree, ctx, 0, maps, num_maps, cap_maps,
+                                 &hdr_chg);
+  if (rc != CDD_C_SUCCESS) {
+    C_CDD_FREE(hbuf);
+    return cdd_c_keep_err(rc, cdd_cst_tree_free(htree));
+  }
+  C_CDD_FREE(hbuf);
+  return cdd_cst_tree_free(htree);
+}
+
 /* See c_lowering_legacy_internal.h for `c_lower_anon_aggregates` documentation.
  */
 NO_DISCARD cdd_c_error_t c_lower_anon_aggregates(struct c_lowering_ctx_t *ctx) {
@@ -356,93 +524,80 @@ NO_DISCARD cdd_c_error_t c_lower_anon_aggregates(struct c_lowering_ctx_t *ctx) {
   int is_pure_c89;
   cdd_c_error_t rc = CDD_C_SUCCESS;
 
-  is_pure_c89 = ((ctx->is_iso_c89 &&
-                  ctx->config->target_profile != CDD_TARGET_PROFILE_WATCOM) ||
-                 ctx->config->target_profile == CDD_TARGET_PROFILE_MSVC_LEGACY);
+  is_pure_c89 =
+      ((ctx->is_iso_c89 &&
+        ctx->config->target_profile != CDD_TARGET_PROFILE_WATCOM) ||
+       ctx->config->target_profile == CDD_TARGET_PROFILE_MSVC_LEGACY ||
+       (ctx->is_msvc && (ctx->config->target_c89 || ctx->config->target_c99)));
   if (!is_pure_c89)
     return CDD_C_SUCCESS;
 
   toks = tree->base_tokens->tokens;
   n = tree->base_tokens->size;
 
-  for (i = 0; i < n; i++) {
-    int agg_k = 0;
-    int eq_en = 0;
-    size_t lk = 0, rb = 0, pk = 0;
-    char o_tag[96];
-    char o_td[96];
-    int has_td = 0;
-    if (toks[i].length == 0)
-      continue;
-    rc = c_low_tok_is_agg_kw(&toks[i], &agg_k);
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
-    if (!agg_k)
-      continue;
-    rc = c_low_tok_eq(&toks[i], "enum", &eq_en);
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
-    if (eq_en)
-      continue;
-    rc = c_low_prev_nz(toks, i, &pk);
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
-    if (pk > 0) {
-      int eq_td = 0;
-      rc = c_low_tok_eq(&toks[pk - 1], "typedef", &eq_td);
-      if (rc != CDD_C_SUCCESS)
-        goto cleanup;
-      if (eq_td)
-        has_td = 1;
-    }
-    o_tag[0] = '\0';
-    o_td[0] = '\0';
-    rc = c_low_next_nz(toks, i + 1, n, &lk);
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
-    if (lk < n) {
-      int lk_id = 0;
-      rc = c_low_is_ident_tok(&toks[lk], &lk_id);
-      if (rc != CDD_C_SUCCESS)
-        goto cleanup;
-      if (lk_id) {
-        rc = c_low_slice_text(toks, lk, lk + 1, o_tag, sizeof(o_tag));
-        if (rc != CDD_C_SUCCESS)
-          goto cleanup;
-        rc = c_low_next_nz(toks, lk + 1, n, &lk);
-        if (rc != CDD_C_SUCCESS)
-          goto cleanup;
-      }
-    }
-    if (lk >= n || toks[lk].kind != CDD_TOKEN_LBRACE)
-      continue;
-    rc = c_low_find_matching_rbrace(toks, lk, n, &rb);
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
-    if (rb >= n)
-      continue;
-    if (has_td) {
-      size_t tk = 0;
-      rc = c_low_next_nz(toks, rb + 1, n, &tk);
-      if (rc != CDD_C_SUCCESS)
-        goto cleanup;
-      if (tk < n) {
-        int tk_id = 0;
-        rc = c_low_is_ident_tok(&toks[tk], &tk_id);
-        if (rc != CDD_C_SUCCESS)
-          goto cleanup;
-        if (tk_id) {
-          rc = c_low_slice_text(toks, tk, tk + 1, o_td, sizeof(o_td));
-          if (rc != CDD_C_SUCCESS)
-            goto cleanup;
+  rc = c_low_scan_tree_anon_aggs(tree, ctx, 1, &maps, &num_maps, &cap_maps,
+                                 &changed);
+  if (rc != CDD_C_SUCCESS)
+    goto cleanup;
+
+  if (tree->source_dir != NULL || (ctx->config->include_dirs != NULL &&
+                                   ctx->config->num_include_dirs > 0)) {
+    size_t use_cur = (tree->source_dir != NULL && tree->source_dir[0] != '\0');
+    size_t n_inc =
+        (ctx->config->include_dirs != NULL) ? ctx->config->num_include_dirs : 0;
+    for (i = 0; i < n; i++) {
+      const cdd_token_t *it = &toks[i];
+      if (it->kind == CDD_TOKEN_PREPROC_INCLUDE) {
+        const char *is = (const char *)it->start;
+        const char *q1 = (const char *)memchr(is, '"', it->length);
+        if (q1 != NULL) {
+          size_t rem = it->length - (size_t)(q1 + 1 - is);
+          const char *q2 = (const char *)memchr(q1 + 1, '"', rem);
+          if (q2 != NULL && q2 > q1 + 1) {
+            size_t di;
+            for (di = 0; di < use_cur + n_inc; di++) {
+              const char *dir = (use_cur && di == 0)
+                                    ? tree->source_dir
+                                    : ctx->config->include_dirs[di - use_cur];
+              if (dir != NULL && dir[0] != '\0') {
+                struct c_low_strbuf_t pb;
+                FILE *fp = NULL;
+                memset(&pb, 0, sizeof(pb));
+                rc = c_low_sb_append_n(&pb, 2, dir, "/");
+                if (rc != CDD_C_SUCCESS) {
+                  C_CDD_FREE(pb.data);
+                  goto cleanup;
+                }
+                rc = c_low_sb_append_len(&pb, q1 + 1, (size_t)(q2 - (q1 + 1)));
+                if (rc != CDD_C_SUCCESS) {
+                  C_CDD_FREE(pb.data);
+                  goto cleanup;
+                }
+#if defined(_MSC_VER)
+                if (fopen_s(&fp, pb.data, "rb") != 0)
+                  fp = NULL;
+#else
+                fp = fopen(pb.data, "rb");
+#endif
+                rc = c_low_sb_free(&pb);
+                if (rc != CDD_C_SUCCESS) {
+                  if (fp)
+                    fclose(fp);
+                  goto cleanup;
+                }
+                if (fp != NULL) {
+                  rc = c_low_scan_included_header_file(fp, ctx, &maps,
+                                                       &num_maps, &cap_maps);
+                  if (rc != CDD_C_SUCCESS)
+                    goto cleanup;
+                  break;
+                }
+              }
+            }
+          }
         }
       }
     }
-    rc = c_low_scan_anon_body(tree, ctx, lk, rb, o_tag, o_td, "", &maps,
-                              &num_maps, &cap_maps, &changed);
-    if (rc != CDD_C_SUCCESS)
-      goto cleanup;
-    i = rb;
   }
 
   if (num_maps == 0)
@@ -528,8 +683,8 @@ NO_DISCARD cdd_c_error_t c_lower_anon_aggregates(struct c_lowering_ctx_t *ctx) {
             best = &maps[mi];
             break;
           }
-          /* Base expression resolved to a different struct/union type */
-          if (strstr(bty, "struct ") != NULL || strstr(bty, "union ") != NULL) {
+          if ((maps[mi].owner_tag[0] != '\0') |
+              (maps[mi].owner_td[0] != '\0')) {
             continue;
           }
         }
@@ -547,9 +702,13 @@ NO_DISCARD cdd_c_error_t c_lower_anon_aggregates(struct c_lowering_ctx_t *ctx) {
                                    pre_pooled_p, strlen(pre_pooled_p));
       if (rc != CDD_C_SUCCESS)
         goto cleanup;
+      changed = 1;
       i = fld_idx;
     }
   }
+
+  if (!changed)
+    goto cleanup;
 
   /* Refresh CST & semantic environment so downstream passes see `__anon_N` */
   rc = cdd_cst_reparse_in_place(tree);
@@ -578,6 +737,8 @@ c_lower_anon_aggregates_standalone(cdd_cst_tree_t *tree,
   need_flat = (config != NULL &&
                (config->target_profile == CDD_TARGET_PROFILE_ISO_C89 ||
                 config->target_profile == CDD_TARGET_PROFILE_MSVC_LEGACY ||
+                (config->target_profile == CDD_TARGET_PROFILE_MSVC_MODERN &&
+                 (config->target_c89 || config->target_c99)) ||
                 (config->target_profile == CDD_TARGET_PROFILE_DEFAULT &&
                  config->target_c89)));
   if (!need_flat)
@@ -586,9 +747,13 @@ c_lower_anon_aggregates_standalone(cdd_cst_tree_t *tree,
   memset(&ctx, 0, sizeof(ctx));
   ctx.tree = tree;
   ctx.config = config;
-  ctx.is_legacy_c89 = 1;
-  ctx.is_iso_c89 = (config->target_profile != CDD_TARGET_PROFILE_MSVC_LEGACY);
-  ctx.is_msvc = (config->target_profile == CDD_TARGET_PROFILE_MSVC_LEGACY);
+  ctx.is_legacy_c89 =
+      (config->target_profile != CDD_TARGET_PROFILE_MSVC_MODERN ||
+       config->target_c89 != 0);
+  ctx.is_iso_c89 = (config->target_profile != CDD_TARGET_PROFILE_MSVC_LEGACY &&
+                    config->target_profile != CDD_TARGET_PROFILE_MSVC_MODERN);
+  ctx.is_msvc = (config->target_profile == CDD_TARGET_PROFILE_MSVC_LEGACY ||
+                 config->target_profile == CDD_TARGET_PROFILE_MSVC_MODERN);
 
   caller_owns_sem = (*io_sem_env != NULL);
   if (caller_owns_sem) {
@@ -857,10 +1022,8 @@ cdd_c_error_t c_low_lookup_agg_sym(const struct c_lowering_ctx_t *ctx,
                         tk->kind == CDD_TOKEN_COMMA) &&
                        last_id != (size_t)-1) {
               char fnm[128];
-              size_t fl =
-                  stoks[last_id].length < 127 ? stoks[last_id].length : 127;
-              memcpy(fnm, stoks[last_id].start, fl);
-              fnm[fl] = '\0';
+              CDD_SNPRINTF(fnm, sizeof(fnm), "%.*s", (int)stoks[last_id].length,
+                           (const char *)stoks[last_id].start);
               rc = cdd_cst_symbol_add_field(sym, fnm, "int", 0, 0);
               if (rc != CDD_C_SUCCESS)
                 return rc;

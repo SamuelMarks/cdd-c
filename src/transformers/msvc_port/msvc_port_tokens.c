@@ -286,6 +286,7 @@ NO_DISCARD cdd_c_error_t msvc_is_c_type_kw(const cdd_token_t *tok,
 NO_DISCARD cdd_c_error_t msvc_slice_tokens(const cdd_token_t *toks, size_t s,
                                            size_t e_excl, char *buf,
                                            size_t cap) {
+  const uint8_t *prev_end = NULL;
   size_t k;
   size_t w = 0;
 #ifdef CDD_BUILD_TESTS
@@ -293,12 +294,22 @@ NO_DISCARD cdd_c_error_t msvc_slice_tokens(const cdd_token_t *toks, size_t s,
     return CDD_C_ERROR_UNKNOWN;
 #endif
   for (k = s; k < e_excl; k++) {
+    int add_sp = 0;
     size_t need;
     if (toks[k].length == 0)
       continue;
-    need = toks[k].length + (w > 0 ? 1u : 0u);
+    if (w > 0) {
+      char pc = buf[w - 1];
+      char cc = (char)toks[k].start[0];
+      int is_comp_op = (toks[k].start == prev_end && toks[k].length == 1 &&
+                        ((cc == pc && strchr("<>+-&|", cc) != NULL) ||
+                         (cc == '=' && strchr("<>+-*/%&|^!=", pc) != NULL)));
+      add_sp = !is_comp_op;
+    }
+    prev_end = toks[k].start + toks[k].length;
+    need = toks[k].length + (add_sp ? 1u : 0u);
     if (w + need < cap) {
-      if (w > 0)
+      if (add_sp)
         buf[w++] = ' ';
       memcpy(buf + w, toks[k].start, toks[k].length);
       w += toks[k].length;
@@ -844,15 +855,18 @@ NO_DISCARD cdd_c_error_t msvc_extract_fn_param_decls(
     const cdd_token_t *toks, const cdd_cst_scope_env_t *sem_env,
     const struct msvc_fn_range_t *fn, struct msvc_fn_param_decl_t *out_params,
     size_t max_params, size_t *out_num) {
-  static const char *const k_non_names[] = {
-      "void",         "char",     "short",    "int",       "long",
-      "float",        "double",   "signed",   "unsigned",  "_Bool",
-      "bool",         "const",    "volatile", "restrict",  "__restrict",
-      "__restrict__", "register", "struct",   "union",     "enum",
-      "size_t",       "ssize_t",  "SSIZE_T",  "ptrdiff_t", "intptr_t",
-      "uintptr_t",    "int8_t",   "uint8_t",  "int16_t",   "uint16_t",
-      "int32_t",      "uint32_t", "int64_t",  "uint64_t",  "wchar_t",
-      "wint_t",       "char16_t", "char32_t", "__int64"};
+  static const char *const k_quals_and_attrs[] = {
+      "const",        "volatile",     "restrict",      "__restrict",
+      "__restrict__", "register",     "UNUSED_PARAM",  "ATTRIBUTE_UNUSED",
+      "ARG_UNUSED",   "MAYBE_UNUSED", "__unused",      "_U_",
+      "FAST_FUNC",    "NORETURN",     "ALWAYS_INLINE", "NOINLINE"};
+  static const char *const k_type_specs[] = {
+      "void",     "char",      "short",    "int",      "long",    "float",
+      "double",   "signed",    "unsigned", "_Bool",    "bool",    "struct",
+      "union",    "enum",      "size_t",   "ssize_t",  "SSIZE_T", "ptrdiff_t",
+      "intptr_t", "uintptr_t", "int8_t",   "uint8_t",  "int16_t", "uint16_t",
+      "int32_t",  "uint32_t",  "int64_t",  "uint64_t", "wchar_t", "wint_t",
+      "char16_t", "char32_t",  "__int64"};
   static const char *const k_agg_kws[] = {"struct", "union", "enum"};
   size_t rp = 0;
   size_t lp = 0;
@@ -934,6 +948,7 @@ NO_DISCARD cdd_c_error_t msvc_extract_fn_param_decls(
       size_t pe = 0;
       int is_reg = 0;
       int is_decayed_fn = 0;
+      int has_type_pfx = 0;
       size_t fptr_name = 0;
       size_t plain_name = 0;
       size_t nz_cnt = 0;
@@ -994,22 +1009,117 @@ NO_DISCARD cdd_c_error_t msvc_extract_fn_param_decls(
           spd++;
         } else if (C_LOW_TOK_NEST_DELTA(toks[sk].kind) < 0) {
           spd -= (spd > 0);
+        } else if (spd == 0 && (toks[sk].kind == CDD_TOKEN_STAR ||
+                                toks[sk].kind == CDD_TOKEN_KEYWORD_INT ||
+                                toks[sk].kind == CDD_TOKEN_KEYWORD_STRUCT)) {
+          has_type_pfx = 1;
+          plain_name = 0;
         } else if (spd == 0 && !is_decayed_fn &&
                    toks[sk].kind == CDD_TOKEN_IDENTIFIER) {
-          int is_kw = 0;
+          size_t nx_p = 0;
+          int is_qa = 0;
+          int is_ts = 0;
           int prev_agg = 0;
-          rc = msvc_tok_in_words(&toks[sk], k_non_names,
-                                 sizeof(k_non_names) / sizeof(k_non_names[0]),
-                                 &is_kw);
+          rc = c_low_next_nz(toks, sk + 1, pe, &nx_p);
           if (rc != CDD_C_SUCCESS)
             return rc;
-          if (!is_kw && sk > ps) {
+          if (nx_p < pe && toks[nx_p].kind == CDD_TOKEN_LPAREN) {
+            size_t mrp = nx_p;
+            size_t in_s = 0;
+            rc = c_low_find_matching_delim(toks, nx_p, pe, &mrp);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+            rc = c_low_next_nz(toks, nx_p + 1, mrp, &in_s);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+            if (in_s >= mrp || toks[in_s].kind != CDD_TOKEN_STAR) {
+              if (sk == ps || (has_type_pfx && plain_name != 0) ||
+                  (toks[sk].length > 3 &&
+                   memcmp(toks[sk].start, "IF_", 3) == 0)) {
+                sk = mrp;
+                continue;
+              }
+              {
+                size_t in_e = 0;
+                rc = c_low_prev_nz(toks, mrp, &in_e);
+                if (rc != CDD_C_SUCCESS)
+                  return rc;
+                if (in_s + 1 == in_e &&
+                    toks[in_s].kind == CDD_TOKEN_IDENTIFIER) {
+                  int in_ts = 0;
+                  cdd_cst_symbol_t *in_td = NULL;
+                  char inm[96];
+                  rc = msvc_tok_in_words(
+                      &toks[in_s], k_type_specs,
+                      sizeof(k_type_specs) / sizeof(k_type_specs[0]), &in_ts);
+                  if (rc != CDD_C_SUCCESS)
+                    return rc;
+                  CDD_SNPRINTF(inm, sizeof(inm), "%.*s", (int)toks[in_s].length,
+                               (const char *)toks[in_s].start);
+                  rc = msvc_lookup_exact_sym(sem_env->global_scope, inm,
+                                             CDD_CST_SYMBOL_TYPEDEF, &in_td);
+                  if (rc != CDD_C_SUCCESS)
+                    return rc;
+                  if (!in_ts && in_td == NULL) {
+                    has_type_pfx = 1;
+                    plain_name = in_s;
+                    sk = mrp;
+                    continue;
+                  }
+                }
+              }
+            }
+          }
+          rc = msvc_tok_in_words(
+              &toks[sk], k_quals_and_attrs,
+              sizeof(k_quals_and_attrs) / sizeof(k_quals_and_attrs[0]), &is_qa);
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          if (!is_qa) {
+            size_t qi;
+            for (qi = 0; qi < sem_env->num_qual_macros; qi++) {
+              if (sem_env->qual_macro_empty[qi] <= 1 &&
+                  toks[sk].length == strlen(sem_env->qual_macros[qi]) &&
+                  memcmp(toks[sk].start, sem_env->qual_macros[qi],
+                         toks[sk].length) == 0) {
+                is_qa = 1;
+                break;
+              }
+            }
+          }
+          if (!is_qa) {
+            rc = msvc_tok_in_words(
+                &toks[sk], k_type_specs,
+                sizeof(k_type_specs) / sizeof(k_type_specs[0]), &is_ts);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+          }
+          if (is_ts) {
+            has_type_pfx = 1;
+            plain_name = 0;
+          } else if (!is_qa && sk > ps) {
             rc = msvc_tok_in_words(&toks[sk - 1], k_agg_kws, 3, &prev_agg);
             if (rc != CDD_C_SUCCESS)
               return rc;
           }
-          if (!is_kw && !prev_agg)
-            plain_name = sk;
+          if (!is_qa && !is_ts && !prev_agg) {
+            int has_lc = 0;
+            int is_dunder = (toks[sk].length >= 2 && toks[sk].start[0] == '_' &&
+                             toks[sk].start[1] == '_');
+            size_t ci;
+            for (ci = 0; ci < toks[sk].length; ci++) {
+              if (islower((unsigned char)toks[sk].start[ci])) {
+                has_lc = 1;
+                break;
+              }
+            }
+            if (plain_name == 0) {
+              plain_name = sk;
+            } else if (!has_type_pfx || (has_lc && !is_dunder)) {
+              has_type_pfx = 1;
+              plain_name = sk;
+            }
+          }
         }
       }
 
@@ -1021,14 +1131,8 @@ NO_DISCARD cdd_c_error_t msvc_extract_fn_param_decls(
         out_params[*out_num].is_decayed_fn = 0;
         (*out_num)++;
       } else if (plain_name != 0 && nz_cnt >= 2) {
-        size_t nk = 0;
         int is_td_only = 0;
-        rc = c_low_next_nz(toks, plain_name + 1, pe, &nk);
-        if (rc != CDD_C_SUCCESS)
-          return rc;
-        if (nk < pe && toks[nk].kind == CDD_TOKEN_STAR) {
-          is_td_only = 1;
-        } else if (toks[plain_name].length < 96) {
+        if (toks[plain_name].length < 96) {
           char tnm[96];
           cdd_cst_symbol_t *tsym = NULL;
           memcpy(tnm, toks[plain_name].start, toks[plain_name].length);

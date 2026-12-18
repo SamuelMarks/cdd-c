@@ -58,7 +58,10 @@ macro_check_is_extension_body(struct cdd_ext_macro_def_t *def,
                                                 "(void *)(unsigned long)",
                                                 "(void *)(long)"};
     size_t ni;
-    for (ni = 0; ni < sizeof(k_ext_needles) / sizeof(k_ext_needles[0]); ni++) {
+    size_t n_needles = def->is_arch_conditional
+                           ? 10u
+                           : (sizeof(k_ext_needles) / sizeof(k_ext_needles[0]));
+    for (ni = 0; ni < n_needles; ni++) {
       if (strstr(b, k_ext_needles[ni]) != NULL) {
         *out_is_ext = 1;
         return CDD_C_SUCCESS;

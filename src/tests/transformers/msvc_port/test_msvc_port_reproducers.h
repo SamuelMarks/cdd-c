@@ -1186,11 +1186,33 @@ TEST test_msvc_port_wave02_linux_error_guards_and_taint(void) {
       "struct NewS { int name; };\n"
       "struct SelfS { int a; };\n"
       "union SelfU { int b; };\n";
-  static const char k_ms_w02_c[] =
-      "void f_w02(struct NewS *new) {\n"
+  static const char k_ms_w02_c1[] =
+      "void f_w02(struct NewS *new, void **slot, int name) {\n"
       "  int a = a, b = b;\n"
+      "  char *p0 = 0, *nm = nm;\n"
       "  struct SelfS ss = ss;\n"
+      "  struct SelfS *ps0 = 0, ss2 = ss2;\n"
       "  union SelfU su = su;\n"
+      "  __attribute__((unused)) int au = au;\n"
+      "  for (int fi = fi; fi < 0; fi++) {}\n"
+      "  new->name = name;\n"
+      "  ss.a = a;\n"
+      "  a = b = b;\n"
+      "  if (slot) *slot = slot;\n"
+      "  else *slot = slot;\n";
+  static const char k_ms_w02_c2[] = "  if ((1)) *slot = slot;\n"
+                                    "  while (0) *slot = slot;\n"
+                                    "  for (;0;) *slot = slot;\n"
+                                    "  switch (0) *slot = slot;\n"
+                                    "  do *slot = slot; while (0);\n"
+                                    "  (void)0, *slot = slot;\n"
+                                    "  fn5ab(), *slot = slot;\n"
+                                    "  fn6abc(), *slot = slot;\n"
+                                    "  fn5ab(a * b, a = a);\n"
+                                    "  a = 1, *slot = slot;\n"
+                                    "  if (0) return a = a;\n";
+  static const char k_ms_w02_c3[] =
+      "  char *restrict rps = rps;\n"
       "  long othr_k = 0;\n"
       "  long *po = &othr_k;\n"
       "  long addr_k = 0;\n"
@@ -1198,13 +1220,13 @@ TEST test_msvc_port_wave02_linux_error_guards_and_taint(void) {
       "  void *vk = (void *)addr_k;\n"
       "  long np = (long)new->name;\n"
       "  printf(\"%%%% %ld\", TT.gi);\n"
-      "  (void)a; (void)b; (void)ss; (void)su; (void)po; (void)pk; (void)vk; "
-      "(void)np;\n"
+      "  (void)a; (void)b; (void)p0; (void)nm; (void)ss; (void)ps0; (void)ss2; "
+      "(void)su; (void)au; (void)rps; (void)po; (void)pk; (void)vk; (void)np;\n"
       "}\n";
-  char k_ms_w02[1200];
+  char k_ms_w02[2000];
 
-  CDD_SNPRINTF(k_ms_w02, sizeof(k_ms_w02), "%s%s%s", k_ms_w02_a, k_ms_w02_b,
-               k_ms_w02_c);
+  CDD_SNPRINTF(k_ms_w02, sizeof(k_ms_w02), "%s%s%s%s%s", k_ms_w02_a, k_ms_w02_b,
+               k_ms_w02_c1, k_ms_w02_c2, k_ms_w02_c3);
   memset(&cfg, 0, sizeof(cfg));
   cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
   cfg.with_auto_win_msvc =
@@ -1218,8 +1240,15 @@ TEST test_msvc_port_wave02_linux_error_guards_and_taint(void) {
   ASSERT(strstr(out, "#elif defined(__GNUC__) || defined(_WIN32)") != NULL);
   ASSERT(strstr(out, "(void *)(intptr_t)") != NULL);
   ASSERT(strstr(out, "int a = 0, b = 0;") != NULL);
+  ASSERT(strstr(out, "*nm = 0;") != NULL);
   ASSERT(strstr(out, "struct SelfS ss = {0};") != NULL);
+  ASSERT(strstr(out, "ss2 = {0};") != NULL);
   ASSERT(strstr(out, "union SelfU su = {0};") != NULL);
+  ASSERT(strstr(out, "new->name = name;") != NULL);
+  ASSERT(strstr(out, "ss.a = a;") != NULL);
+  ASSERT(strstr(out, "if (slot) *slot = slot;") != NULL);
+  ASSERT(strstr(out, "else *slot = slot;") != NULL);
+  ASSERT(strstr(out, "do *slot = slot; while (0);") != NULL);
   free(out);
   out = NULL;
   ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
@@ -1362,6 +1391,60 @@ TEST test_msvc_port_wave02_linux_error_guards_and_taint(void) {
     tree->base_tokens->size += 2;
     ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
     tree = NULL;
+
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str("{ tx = tx; }"), &tree));
+    tree->base_tokens->tokens[0].length = 0;
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, &cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+
+    {
+      static const char k_hoist_pp[] = "int fn_hoist_linux(void) {\n"
+                                       "#if 0\n"
+                                       "#elif 0\n"
+                                       "#elif defined(__OTHER__)\n"
+                                       "#elif defined(__NOTLNX__)\n"
+                                       "#elif defined(__linux__) \t\r\n"
+                                       "#ifdef NEST_A\n"
+                                       "#else\n"
+                                       "#endif\n"
+                                       "#ifndef NEST_B\n"
+                                       "#endif\n"
+                                       "  int s;\n"
+                                       "#endif\n"
+                                       "#if 0\n"
+                                       "#elif defined(__linux__)\n"
+                                       "  int fb = 1;\n"
+                                       "#else\n"
+                                       "  int fb = 2;\n"
+                                       "#endif\n"
+                                       "#ifdef __linux__\n"
+                                       "#ifdef __linux__\n"
+                                       "#if 0\n"
+                                       "#elif defined(__linux__)\n"
+                                       "  s = fb;\n"
+                                       "  return s;\n"
+                                       "#else\n"
+                                       "#error\n"
+                                       "#endif\n"
+                                       "#else\n"
+                                       "#error\n"
+                                       "#endif\n"
+                                       "#endif\n"
+                                       "}\n";
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_hoist_pp), &tree));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, &cfg));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+      ASSERT(out != NULL);
+      ASSERT(strstr(out, "#elif defined(__linux__) || defined(_WIN32)") !=
+             NULL);
+      free(out);
+      out = NULL;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+    }
   }
   PASS();
 }

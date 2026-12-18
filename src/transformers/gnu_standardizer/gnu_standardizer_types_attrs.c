@@ -605,6 +605,7 @@ NO_DISCARD cdd_c_error_t gnu_types_handle_attribute_tok(
       int inside_declspec = 0;
       int emit_in_place_before_pp = 0;
       int prev_is_agg_kw = 0;
+      int after_declarator = 0;
       size_t decl_idx = i;
       size_t item_s = i + 3;
       int has_cleanup_only = 0;
@@ -634,6 +635,16 @@ NO_DISCARD cdd_c_error_t gnu_types_handle_attribute_tok(
           if (ptk->kind == CDD_TOKEN_KEYWORD_STRUCT ||
               (ptk->length == 5 && memcmp(ptk->start, "union", 5) == 0)) {
             prev_is_agg_kw = 1;
+          } else if (ptk->kind == CDD_TOKEN_RBRACKET ||
+                     (ptk->kind == CDD_TOKEN_IDENTIFIER &&
+                      attr_end + 1 < tree->base_tokens->size &&
+                      (tree->base_tokens->tokens[attr_end + 1].kind ==
+                           CDD_TOKEN_SEMICOLON ||
+                       tree->base_tokens->tokens[attr_end + 1].kind ==
+                           CDD_TOKEN_ASSIGN ||
+                       tree->base_tokens->tokens[attr_end + 1].kind ==
+                           CDD_TOKEN_COMMA))) {
+            after_declarator = 1;
           } else if (ptk->kind == CDD_TOKEN_LPAREN) {
             size_t pv2 = pv - 1;
             if (pv2 > 0 && tree->base_tokens->tokens[pv2 - 1].length == 10 &&
@@ -686,7 +697,8 @@ NO_DISCARD cdd_c_error_t gnu_types_handle_attribute_tok(
          tag-only struct/union declarations (`7c`). */
       if (!is_msvc && !is_iso_c89 && !is_iso_c99 && !inside_declspec &&
           !emit_in_place_before_pp && !dinfo.is_typedef && !dinfo.is_fn_decl &&
-          !dinfo.is_tag_only_agg && !prev_is_agg_kw && attr_end == i + 8 &&
+          !dinfo.is_tag_only_agg && !prev_is_agg_kw && !after_declarator &&
+          attr_end == i + 8 &&
           tree->base_tokens->tokens[i + 4].kind == CDD_TOKEN_LPAREN &&
           tree->base_tokens->tokens[i + 6].kind == CDD_TOKEN_RPAREN) {
         char anm_al[64];
@@ -932,7 +944,7 @@ NO_DISCARD cdd_c_error_t gnu_types_handle_attribute_tok(
                 CDD_SNPRINTF(inline_dyn, sizeof(inline_dyn),
                              "/* aligned(%s) */", al_val);
                 inline_repl = inline_dyn;
-              } else if (prev_is_agg_kw) {
+              } else if (prev_is_agg_kw || after_declarator) {
                 char aspec[192];
                 CDD_SNPRINTF(aspec, sizeof(aspec), "_Alignas(%s) ", al_val);
                 rc = gnu_prepend_tok(tree, &tree->base_tokens->tokens[decl_idx],

@@ -1125,6 +1125,11 @@ cdd_c_error_t cdd_transform_c_lowering(cdd_cst_tree_t *tree,
   } else if (ctx.is_msvc) {
     int unused_mut = 0;
     int unused_split = 0;
+    if (ctx.config->target_c99) {
+      rc = c_lower_anon_aggregates(&ctx);
+      if (rc != CDD_C_SUCCESS)
+        goto cleanup;
+    }
     rc = c_lower_designated_inits(&ctx, &unused_mut, &unused_split);
     if (rc != CDD_C_SUCCESS)
       goto cleanup;

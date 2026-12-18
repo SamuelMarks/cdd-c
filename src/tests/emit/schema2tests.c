@@ -49,7 +49,8 @@ extern C_CDD_EXPORT int g_fail_io_after;
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((format(printf, 2, 3)))
 #endif
-static NO_DISCARD cdd_c_error_t s2t_fprintf(FILE *fp, const char *fmt, ...) {
+static NO_DISCARD cdd_c_error_t
+s2t_fprintf(FILE *fp, const char *fmt, ...) {
   int ret = -1;
 #ifdef CDD_BUILD_TESTS
   if (g_fail_io_after < 0 || ++g_io_calls <= g_fail_io_after)
@@ -74,8 +75,8 @@ static NO_DISCARD cdd_c_error_t s2t_fprintf(FILE *fp, const char *fmt, ...) {
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((format(printf, 2, 3)))
 #endif
-static NO_DISCARD cdd_c_error_t s2t_asprintf(char **strp, const char *fmt,
-                                             ...) {
+static NO_DISCARD cdd_c_error_t
+s2t_asprintf(char **strp, const char *fmt, ...) {
   int ret = -1;
   *strp = NULL;
 #ifdef CDD_BUILD_TESTS

@@ -590,6 +590,55 @@ TEST test_cli_cst_multihop_shadow_and_midfn_headers(void) {
   ASSERT_EQ(CDD_C_SUCCESS, cli_cst_transform_pipeline_main(8, args));
   args[5] = cdd_test_mut_str("--root-dir=test_mh_root");
 
+  /* External `-I test_mh_gen` ahead of `-I test_mh_root` and `-I
+     test_mh_root/include` must preserve caller `-I` priority (`gawk`
+     `gawk_generated/config.h` ahead of `pc/config.h`). */
+  {
+    char *pargs[13];
+    ASSERT_EQ(CDD_C_SUCCESS, makedirs("test_mh_gen"));
+    ASSERT_EQ(CDD_C_SUCCESS,
+              write_to_file("test_mh_gen/config.h", "#define HAVE_MEMSET 1\n"));
+    ASSERT_EQ(CDD_C_SUCCESS,
+              write_to_file("test_mh_out/include/config.h", "\n"));
+    ASSERT_EQ(CDD_C_SUCCESS,
+              write_to_file("test_mh_root/strftime_chk.c",
+                            "#if !defined HAVE_MEMSET\n"
+                            "#define BAD_ZERO(p) ({ (p) = zeroes; })\n"
+                            "#else\n"
+                            "#define BAD_ZERO(p) ({ (p) = 77; })\n"
+                            "#endif\n"
+                            "int chk_sf(int p) { BAD_ZERO(p); return p; }\n"));
+    pargs[0] = cdd_test_mut_str("--target-msvc=modern");
+    pargs[1] = cdd_test_mut_str("--with-auto-win-msvc");
+    pargs[2] = cdd_test_mut_str("-I");
+    pargs[3] = cdd_test_mut_str("test_mh_gen");
+    pargs[4] = cdd_test_mut_str("-I");
+    pargs[5] = cdd_test_mut_str("test_mh_root");
+    pargs[6] = cdd_test_mut_str("-I");
+    pargs[7] = cdd_test_mut_str("test_mh_root");
+    pargs[8] = cdd_test_mut_str("-I");
+    pargs[9] = cdd_test_mut_str("test_mh_root/include");
+    pargs[10] = cdd_test_mut_str("--root-dir=test_mh_root");
+    pargs[11] = cdd_test_mut_str("--out-dir=test_mh_out");
+    pargs[12] = cdd_test_mut_str("test_mh_root/strftime_chk.c");
+    ASSERT_EQ(CDD_C_SUCCESS, cli_cst_transform_pipeline_main(13, pargs));
+    ASSERT_EQ(CDD_C_SUCCESS,
+              read_to_file("test_mh_out/strftime_chk.c", "rb", &emitted, &sz));
+    ASSERT(strstr(emitted, "= 77") != NULL);
+    ASSERT(strstr(strstr(emitted, "chk_sf"), "zeroes") == NULL);
+    C_CDD_FREE(emitted);
+    emitted = NULL;
+    remove("test_mh_gen/config.h");
+    remove("test_mh_out/include/config.h");
+    remove("test_mh_out/strftime_chk.c");
+    remove("test_mh_root/strftime_chk.c");
+#ifdef _WIN32
+    _rmdir("test_mh_gen");
+#else
+    rmdir("test_mh_gen");
+#endif
+  }
+
 #ifdef CDD_BUILD_TESTS
   {
     int fk;

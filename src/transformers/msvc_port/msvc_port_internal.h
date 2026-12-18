@@ -512,6 +512,7 @@ NO_DISCARD cdd_c_error_t msvc_extract_fn_param_decls(
     size_t max_params, size_t *out_num);
 /** @brief Parses candidate C statement `toks[st_s..st_semi]`.
  * @param[in] toks Base token array.
+ * @param[in] sem_env Active semantic scope environment.
  * @param[in] cur_sc Enclosing lexical scope for typedef vs variable.
  * @param[in] st_s Inclusive start token index of statement.
  * @param[in] st_semi Index of terminating `;` token.
@@ -524,8 +525,9 @@ NO_DISCARD cdd_c_error_t msvc_extract_fn_param_decls(
  * @param[out] out_num_decls Number of variable declarators written.
  * @return CDD_C_SUCCESS or error code. */
 NO_DISCARD cdd_c_error_t msvc_parse_stmt_var_decls(
-    const cdd_token_t *toks, const cdd_cst_scope_t *cur_sc, size_t st_s,
-    size_t st_semi, int *out_is_decl, int *out_is_ext_or_td, char *out_base_ty,
+    const cdd_token_t *toks, const cdd_cst_scope_env_t *sem_env,
+    const cdd_cst_scope_t *cur_sc, size_t st_s, size_t st_semi,
+    int *out_is_decl, int *out_is_ext_or_td, char *out_base_ty,
     size_t base_ty_cap, struct msvc_local_var_decl_t *out_decls,
     size_t max_decls, size_t *out_num_decls);
 /** @brief Alpha-renames inner local variables and parameters shadowing.

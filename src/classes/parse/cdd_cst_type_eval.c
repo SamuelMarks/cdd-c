@@ -861,6 +861,89 @@ static cdd_c_error_t te_arith_rank(const char *t, int *out_rank) {
 }
 
 /**
+ * @brief Looks up a symbol matching an exact `cdd_cst_symbol_kind_t` walking
+ * outward from `scope`, bypassing same-named symbols of other kinds (such as a
+ * local variable shadowing a global `typedef`).
+ *
+ * @param[in] scope Starting lexical scope (may be NULL).
+ * @param[in] name Exact symbol identifier.
+ * @param[in] kind Exact symbol kind to match.
+ * @param[out] out_sym Receives matching symbol pointer, or NULL if absent.
+ * @return CDD_C_SUCCESS on success, or error code on fault injection.
+ */
+static cdd_c_error_t te_lookup_exact_kind_scope(const cdd_cst_scope_t *scope,
+                                                const char *name,
+                                                enum cdd_cst_symbol_kind_t kind,
+                                                cdd_cst_symbol_t **out_sym) {
+  const cdd_cst_scope_t *curr = scope;
+#ifdef CDD_BUILD_TESTS
+  if (g_cdd_te_fail_step > 0 && --g_cdd_te_fail_step == 0)
+    return CDD_C_ERROR_UNKNOWN;
+#endif
+  *out_sym = NULL;
+  while (curr) {
+    cdd_cst_symbol_t *sym = curr->symbols;
+    while (sym) {
+      if (sym->kind == kind && strcmp(sym->name, name) == 0) {
+        *out_sym = sym;
+        return CDD_C_SUCCESS;
+      }
+      sym = sym->next;
+    }
+    curr = curr->parent;
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Searches `tsym->fields` for `fname`, recursing into unnamed C11
+ * anonymous `struct`/`union` member aggregates (`fi->name[0] == '\0'`).
+ *
+ * @param[in] scope Active lexical scope for resolving anonymous aggregate tags.
+ * @param[in] tsym Aggregate tag symbol (`struct` or `union`).
+ * @param[in] fname Target member field identifier.
+ * @param[out] out_type Destination buffer receiving member C type on match.
+ * @param[in] cap Destination buffer capacity.
+ * @param[out] out_found Set to 1 if member was found, 0 otherwise.
+ * @return CDD_C_SUCCESS on success, or error code on fault injection.
+ */
+static cdd_c_error_t te_find_field_in_tag(const cdd_cst_scope_t *scope,
+                                          const cdd_cst_symbol_t *tsym,
+                                          const char *fname, char *out_type,
+                                          size_t cap, int *out_found) {
+  const cdd_cst_field_info_t *fi;
+  cdd_c_error_t rc;
+
+  *out_found = 0;
+  for (fi = tsym->fields; fi != NULL; fi = fi->next) {
+    if (fi->name[0] != '\0' && strcmp(fi->name, fname) == 0) {
+      *out_found = 1;
+      return te_copy_str(out_type, cap, fi->type_str);
+    }
+  }
+  for (fi = tsym->fields; fi != NULL; fi = fi->next) {
+    if (fi->name[0] == '\0' && (strncmp(fi->type_str, "struct ", 7) == 0 ||
+                                strncmp(fi->type_str, "union ", 6) == 0)) {
+      int sub_un = (strncmp(fi->type_str, "union ", 6) == 0);
+      const char *sub_tag = fi->type_str + (sub_un ? 6 : 7);
+      enum cdd_cst_symbol_kind_t sub_tk =
+          sub_un ? CDD_CST_SYMBOL_UNION_TAG : CDD_CST_SYMBOL_STRUCT_TAG;
+      cdd_cst_symbol_t *sub_sym = NULL;
+      rc = te_lookup_exact_kind_scope(scope, sub_tag, sub_tk, &sub_sym);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      if (sub_sym != NULL) {
+        rc = te_find_field_in_tag(scope, sub_sym, fname, out_type, cap,
+                                  out_found);
+        if (rc != CDD_C_SUCCESS || *out_found)
+          return rc;
+      }
+    }
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
  * @brief Resolves member access (`cur_type.field` or `cur_type->field`) using
  * struct/union layouts in `env` / `scope`.
  *
@@ -910,13 +993,10 @@ static cdd_c_error_t te_resolve_member(const cdd_cst_scope_env_t *env,
       if (rc != CDD_C_SUCCESS)
         return rc;
       if (tsym) {
-        cdd_cst_field_info_t *fi = tsym->fields;
-        while (fi) {
-          if (strcmp(fi->name, fname) == 0) {
-            return te_copy_str(cur_type, cap, fi->type_str);
-          }
-          fi = fi->next;
-        }
+        int found = 0;
+        rc = te_find_field_in_tag(scope, tsym, fname, cur_type, cap, &found);
+        if (rc != CDD_C_SUCCESS || found)
+          return rc;
       }
       break;
     } else {
@@ -924,7 +1004,13 @@ static cdd_c_error_t te_resolve_member(const cdd_cst_scope_env_t *env,
       rc = te_try_lookup_scope(scope, work, CDD_CST_SYMBOL_TYPEDEF, &td);
       if (rc != CDD_C_SUCCESS)
         return rc;
-      if (td && td->kind == CDD_CST_SYMBOL_TYPEDEF && td->type_str) {
+      if (!td || td->kind != CDD_CST_SYMBOL_TYPEDEF) {
+        rc = te_lookup_exact_kind_scope(scope, work, CDD_CST_SYMBOL_TYPEDEF,
+                                        &td);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+      }
+      if (td && td->type_str) {
         rc = te_copy_str(work, sizeof(work), td->type_str);
         if (rc != CDD_C_SUCCESS)
           return rc;

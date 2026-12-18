@@ -37,7 +37,7 @@ static NO_DISCARD cdd_c_error_t fortran_emit_callback_abstract_iface(
     const char *iface_name, const cdd_ffi_type_t *fp_type) {
   fortran_scope_t arg_scope;
   char iface_reg[FORTRAN_MAX_IDENT_LEN + 1];
-  char (*arg_names)[FORTRAN_MAX_IDENT_LEN + 1] = NULL;
+  char(*arg_names)[FORTRAN_MAX_IDENT_LEN + 1] = NULL;
   char imports[1024];
   char header_line[2048];
   char ret_spec[256];
@@ -57,7 +57,7 @@ static NO_DISCARD cdd_c_error_t fortran_emit_callback_abstract_iface(
     goto cleanup;
 
   if (fp_type->fn_params_count > 0) {
-    arg_names = (char (*)[FORTRAN_MAX_IDENT_LEN + 1])
+    arg_names = (char(*)[FORTRAN_MAX_IDENT_LEN + 1])
         C_CDD_CALLOC(fp_type->fn_params_count, sizeof(*arg_names));
     if (!arg_names) {
       rc = CDD_C_ERROR_MEMORY;
@@ -714,7 +714,7 @@ NO_DISCARD cdd_c_error_t cdd_ffi_emit_fortran(
     cdd_ffi_ir_node_t *node = &ir->nodes[i];
     fortran_scope_t arg_scope;
     char fn_reg[FORTRAN_MAX_IDENT_LEN + 1];
-    char (*arg_names)[FORTRAN_MAX_IDENT_LEN + 1] = NULL;
+    char(*arg_names)[FORTRAN_MAX_IDENT_LEN + 1] = NULL;
     char imports[1024];
     char sig_line[2048];
     char next_sig[2048];
@@ -759,7 +759,7 @@ NO_DISCARD cdd_c_error_t cdd_ffi_emit_fortran(
       goto cleanup_fn_arg;
 
     if (node->fields_count > 0) {
-      arg_names = (char (*)[FORTRAN_MAX_IDENT_LEN + 1])
+      arg_names = (char(*)[FORTRAN_MAX_IDENT_LEN + 1])
           C_CDD_CALLOC(node->fields_count, sizeof(*arg_names));
       if (!arg_names) {
         rc = CDD_C_ERROR_MEMORY;
@@ -1089,7 +1089,7 @@ NO_DISCARD cdd_c_error_t cdd_ffi_emit_fortran(
       char wrap_name[FORTRAN_MAX_IDENT_LEN + 1];
       char wrap_reg[FORTRAN_MAX_IDENT_LEN + 1];
       fortran_scope_t arg_scope;
-      char (*arg_names)[FORTRAN_MAX_IDENT_LEN + 1] = NULL;
+      char(*arg_names)[FORTRAN_MAX_IDENT_LEN + 1] = NULL;
       char hdr[2048];
       char next_hdr[2048];
       char call_args[2048];
@@ -1134,7 +1134,7 @@ NO_DISCARD cdd_c_error_t cdd_ffi_emit_fortran(
         goto cleanup_wrap_arg;
 
       if (node->fields_count > 0) {
-        arg_names = (char (*)[FORTRAN_MAX_IDENT_LEN + 1])
+        arg_names = (char(*)[FORTRAN_MAX_IDENT_LEN + 1])
             C_CDD_CALLOC(node->fields_count, sizeof(*arg_names));
         if (!arg_names) {
           rc = CDD_C_ERROR_MEMORY;

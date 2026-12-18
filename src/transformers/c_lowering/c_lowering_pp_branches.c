@@ -256,11 +256,12 @@ fail: {
 }
 
 /**
- * @brief Removes a macro entry matching `#undef NAME` from `tab`.
+ * @brief Removes a macro entry matching `#undef NAME` or conditional
+ * `#define NAME ...` from `tab`.
  *
  * @param[in,out] tab Target macro table.
- * @param[in] tok Preprocessor `#undef` token.
- * @return CDD_C_SUCCESS.
+ * @param[in] tok Preprocessor `#undef` or `#define` token.
+ * @return CDD_C_SUCCESS or error code on fault injection.
  */
 static NO_DISCARD cdd_c_error_t
 c_low_remove_undef_tok(struct c_low_macro_tab_t *tab, const cdd_token_t *tok) {
@@ -275,7 +276,9 @@ c_low_remove_undef_tok(struct c_low_macro_tab_t *tab, const cdd_token_t *tok) {
   rc = c_low_skip_hspace(s, 1, len, &p);
   if (rc != CDD_C_SUCCESS)
     return rc;
-  rc = c_low_skip_hspace(s, p + 5, len, &p);
+  while (p < len && C_LOW_IS_ID_CHAR(s[p]))
+    p++;
+  rc = c_low_skip_hspace(s, p, len, &p);
   if (rc != CDD_C_SUCCESS)
     return rc;
   ns = p;
@@ -342,6 +345,57 @@ static NO_DISCARD cdd_c_error_t c_low_parse_include_tok(const cdd_token_t *tok,
     memcpy(out_hdr, s + hs, p - hs);
     out_hdr[p - hs] = '\0';
     *out_ok = 1;
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Detects whether `toks[0..limit)` is wrapped in a single top-level
+ * `#ifndef`/`#ifdef` + `#define` header include guard.
+ *
+ * @param[in] toks Token array to inspect.
+ * @param[in] limit Exclusive end index in `toks`.
+ * @param[out] out_guard_base Set to 1 if wrapped in a full-file include guard,
+ * otherwise 0.
+ * @return CDD_C_SUCCESS or error code on fault injection.
+ */
+static NO_DISCARD cdd_c_error_t c_low_detect_wrap_guard(const cdd_token_t *toks,
+                                                        size_t limit,
+                                                        int *out_guard_base) {
+#ifdef CDD_BUILD_TESTS
+  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+    return CDD_C_ERROR_UNKNOWN;
+#endif
+  *out_guard_base = 0;
+  if (limit >= 3 &&
+      (toks[0].kind == CDD_TOKEN_PREPROC_IFNDEF ||
+       toks[0].kind == CDD_TOKEN_PREPROC_IFDEF) &&
+      toks[1].kind == CDD_TOKEN_PREPROC_DEFINE) {
+    int gd = 1;
+    int wraps_hdr = 0;
+    size_t gk;
+    for (gk = 2; gk < limit; gk++) {
+      enum cdd_token_kind_t gkind = toks[gk].kind;
+      if (gd == 0) {
+        wraps_hdr = 0;
+        break;
+      }
+      if (gkind == CDD_TOKEN_PREPROC_IFDEF ||
+          gkind == CDD_TOKEN_PREPROC_IFNDEF) {
+        gd++;
+      } else if ((gkind == CDD_TOKEN_PREPROC_ELSE ||
+                  gkind == CDD_TOKEN_PREPROC_ELIF) &&
+                 gd == 1) {
+        wraps_hdr = 0;
+        break;
+      } else if (gkind == CDD_TOKEN_PREPROC_ENDIF) {
+        gd--;
+        if (gd == 0)
+          wraps_hdr = 1;
+      }
+    }
+    if (wraps_hdr)
+      *out_guard_base = 1;
   }
   return CDD_C_SUCCESS;
 }
@@ -440,35 +494,52 @@ static NO_DISCARD cdd_c_error_t c_low_collect_hdr_macros_rec(
           return cdd_c_keep_err(rc, cdd_lexer_free_token_list(hlist));
         }
       }
-      for (hi = 0; hi < hlist->size; hi++) {
-        const cdd_token_t *ht = &hlist->tokens[hi];
-        if (ht->kind == CDD_TOKEN_PREPROC_INCLUDE && hop < 6) {
-          char sub_h[128];
-          int sub_q = 0;
-          int sub_ok = 0;
-          rc = c_low_parse_include_tok(ht, sub_h, sizeof(sub_h), &sub_q,
-                                       &sub_ok);
-          if (rc != CDD_C_SUCCESS) {
-            C_CDD_FREE(sub_dir);
-            C_CDD_FREE(hsrc);
-            return cdd_c_keep_err(rc, cdd_lexer_free_token_list(hlist));
-          }
-          if (sub_ok) {
-            rc = c_low_collect_hdr_macros_rec(sub_h, sub_q, sub_dir, cfg,
-                                              hop + 1, visited, num_visited,
-                                              cap_visited, tab);
+      {
+        int guard_base = 0;
+        int pp_d = 0;
+        rc = c_low_detect_wrap_guard(hlist->tokens, hlist->size, &guard_base);
+        if (rc != CDD_C_SUCCESS) {
+          C_CDD_FREE(sub_dir);
+          C_CDD_FREE(hsrc);
+          return cdd_c_keep_err(rc, cdd_lexer_free_token_list(hlist));
+        }
+        for (hi = 0; hi < hlist->size; hi++) {
+          const cdd_token_t *ht = &hlist->tokens[hi];
+          if (ht->kind == CDD_TOKEN_PREPROC_IFDEF ||
+              ht->kind == CDD_TOKEN_PREPROC_IFNDEF) {
+            pp_d++;
+          } else if (ht->kind == CDD_TOKEN_PREPROC_ENDIF) {
+            pp_d -= (pp_d > 0);
+          } else if (ht->kind == CDD_TOKEN_PREPROC_INCLUDE && hop < 6) {
+            char sub_h[128];
+            int sub_q = 0;
+            int sub_ok = 0;
+            rc = c_low_parse_include_tok(ht, sub_h, sizeof(sub_h), &sub_q,
+                                         &sub_ok);
             if (rc != CDD_C_SUCCESS) {
               C_CDD_FREE(sub_dir);
               C_CDD_FREE(hsrc);
               return cdd_c_keep_err(rc, cdd_lexer_free_token_list(hlist));
             }
-          }
-        } else if (ht->kind == CDD_TOKEN_PREPROC_DEFINE) {
-          rc = c_low_add_define_tok(tab, ht, (size_t)-1);
-          if (rc != CDD_C_SUCCESS) {
-            C_CDD_FREE(sub_dir);
-            C_CDD_FREE(hsrc);
-            return cdd_c_keep_err(rc, cdd_lexer_free_token_list(hlist));
+            if (sub_ok) {
+              rc = c_low_collect_hdr_macros_rec(sub_h, sub_q, sub_dir, cfg,
+                                                hop + 1, visited, num_visited,
+                                                cap_visited, tab);
+              if (rc != CDD_C_SUCCESS) {
+                C_CDD_FREE(sub_dir);
+                C_CDD_FREE(hsrc);
+                return cdd_c_keep_err(rc, cdd_lexer_free_token_list(hlist));
+              }
+            }
+          } else if (ht->kind == CDD_TOKEN_PREPROC_DEFINE) {
+            rc = (pp_d <= guard_base)
+                     ? c_low_add_define_tok(tab, ht, (size_t)-1)
+                     : c_low_remove_undef_tok(tab, ht);
+            if (rc != CDD_C_SUCCESS) {
+              C_CDD_FREE(sub_dir);
+              C_CDD_FREE(hsrc);
+              return cdd_c_keep_err(rc, cdd_lexer_free_token_list(hlist));
+            }
           }
         }
       }
@@ -507,6 +578,12 @@ cdd_c_error_t c_low_collect_tu_macros_ctx(const struct c_lowering_ctx_t *ctx,
 
   memset(tab, 0, sizeof(*tab));
   if (can_scan_hdrs) {
+    if (cfg->include_dirs != NULL && cfg->num_include_dirs > 0) {
+      rc = c_low_collect_hdr_macros_rec("autoconf.h", 0, NULL, cfg, 0, &visited,
+                                        &num_visited, &cap_visited, tab);
+      if (rc != CDD_C_SUCCESS)
+        goto cleanup;
+    }
     for (i = 0; i < limit; i++) {
       if (toks[i].length > 0 && toks[i].kind == CDD_TOKEN_PREPROC_INCLUDE) {
         char rel_h[128];
@@ -525,11 +602,26 @@ cdd_c_error_t c_low_collect_tu_macros_ctx(const struct c_lowering_ctx_t *ctx,
       }
     }
   }
-  for (i = 0; i < limit; i++) {
-    if (toks[i].length > 0 && toks[i].kind == CDD_TOKEN_PREPROC_DEFINE) {
-      rc = c_low_add_define_tok(tab, &toks[i], i);
-      if (rc != CDD_C_SUCCESS)
-        goto cleanup;
+  {
+    int tu_guard_base = 0;
+    int tu_pp_d = 0;
+    rc = c_low_detect_wrap_guard(toks, limit, &tu_guard_base);
+    if (rc != CDD_C_SUCCESS)
+      goto cleanup;
+    for (i = 0; i < limit; i++) {
+      if (toks[i].length == 0)
+        continue;
+      if (toks[i].kind == CDD_TOKEN_PREPROC_IFDEF ||
+          toks[i].kind == CDD_TOKEN_PREPROC_IFNDEF) {
+        tu_pp_d++;
+      } else if (toks[i].kind == CDD_TOKEN_PREPROC_ENDIF) {
+        tu_pp_d -= (tu_pp_d > 0);
+      } else if (toks[i].kind == CDD_TOKEN_PREPROC_DEFINE) {
+        rc = (tu_pp_d <= tu_guard_base) ? c_low_add_define_tok(tab, &toks[i], i)
+                                        : c_low_remove_undef_tok(tab, &toks[i]);
+        if (rc != CDD_C_SUCCESS)
+          goto cleanup;
+      }
     }
   }
 
@@ -926,13 +1018,17 @@ NO_DISCARD cdd_c_error_t c_low_insert_hoisted_group(
 static NO_DISCARD cdd_c_error_t c_low_extract_pp_line(const cdd_token_t *tok,
                                                       char *buf, size_t cap) {
   size_t len = tok->length;
+  size_t off = 0;
 #ifdef CDD_BUILD_TESTS
   if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
     return CDD_C_ERROR_UNKNOWN;
 #endif
+  while (off < len && tok->start[off] != '#')
+    off++;
+  len -= off;
   if (len >= cap)
     len = cap - 1;
-  memcpy(buf, tok->start, len);
+  memcpy(buf, tok->start + off, len);
   buf[len] = '\0';
   return CDD_C_SUCCESS;
 }

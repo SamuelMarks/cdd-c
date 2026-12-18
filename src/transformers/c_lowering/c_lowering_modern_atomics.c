@@ -84,7 +84,7 @@ static NO_DISCARD cdd_c_error_t c_low_record_atomic_var(
     return CDD_C_SUCCESS;
   if (ctx->num_atomic_vars >= ctx->cap_atomic_vars) {
     size_t ncap = (ctx->cap_atomic_vars == 0) ? 8 : (ctx->cap_atomic_vars * 2);
-    char (*narr)[96] = NULL;
+    char(*narr)[96] = NULL;
     cdd_c_error_t rc = gnu_malloc(ncap * sizeof(*narr), (void **)&narr);
     if (rc != CDD_C_SUCCESS)
       return rc;

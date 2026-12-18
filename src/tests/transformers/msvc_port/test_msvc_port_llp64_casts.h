@@ -539,6 +539,7 @@ TEST test_msvc_port_ws5_7_2_llp64_casts_masks_fmt_shifts(void) {
   static const char k_f4[] = "  void *p_hex = (void *)0xdeadbeef;\n"
                              "  void *p_neg = (void *)-1;\n"
                              "  char *p_pos = (char *)(+7);\n"
+                             "  size_t sz_vp = sizeof(void *)+1;\n"
                              "  void *p_nul = (void *)0;\n"
                              "  void *p_big = (void *)0x100000000;\n"
                              "  void *p_ull = (void *)1ULL;\n";
@@ -633,6 +634,7 @@ TEST test_msvc_port_ws5_7_2_llp64_casts_masks_fmt_shifts(void) {
   ASSERT(strstr(out, "(void *)(uintptr_t)0xdeadbeef;") != NULL);
   ASSERT(strstr(out, "(void *)(intptr_t)-1;") != NULL);
   ASSERT(strstr(out, "(char *)(uintptr_t)(+7);") != NULL);
+  ASSERT(strstr(out, "size_t sz_vp = sizeof(void *)+1;") != NULL);
   ASSERT(strstr(out, "void *p_nul = (void *)0;") != NULL);
   ASSERT(strstr(out, "void *p_big = (void *)0x100000000;") != NULL);
   ASSERT(strstr(out, "void *p_ull = (void *)1ULL;") != NULL);
@@ -952,7 +954,8 @@ TEST test_msvc_port_ws5_7_2_llp64_casts_masks_fmt_shifts(void) {
         ("long f(int k, void *p){long *lp = 0;"
          "if (((long)\"s\")) {} switch (((long)\"s\")) { default: break; }"
          "if (1 + ((long)\"s\")) {} lp = (long)\"s\";"
-         "if ((void *)lp && k && p) {} return (((long)\"s\")); }")};
+         "if ((void *)lp && k && p) {} return (((long)\"s\")); }"),
+        "(void *)1;\n"};
     static const char *const k_72_trim[] = {
         ("static void sf(long *p){if(p)*p=0;}"
          "struct S { long fld; };"

@@ -738,6 +738,13 @@ static NO_DISCARD cdd_c_error_t c_low_expr_is_already_boolean(
   rc = c_low_next_nz(toks, s, e_excl, &s);
   if (rc != CDD_C_SUCCESS)
     return rc;
+  while (s < e_excl &&
+         ((int)(toks[s].kind == CDD_TOKEN_OTHER) & (int)(toks[s].length == 1) &
+          (int)(toks[s].start[0] == '\\'))) {
+    rc = c_low_next_nz(toks, s + 1, e_excl, &s);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+  }
   rc = c_low_prev_nz(toks, e_excl, &e_excl);
   if (rc != CDD_C_SUCCESS)
     return rc;
@@ -790,7 +797,9 @@ static NO_DISCARD cdd_c_error_t c_low_expr_is_already_boolean(
       pd += dlt;
       continue;
     }
-    if ((int)(pd > 0) | (int)(tk->length == 0))
+    if ((int)(pd > 0) | (int)(tk->length == 0) |
+        (int)((kind == CDD_TOKEN_OTHER) & (tk->length == 1) &
+              (tk->start[0] == '\\')))
       continue;
     ch = (char)tk->start[0];
     adj = (k + 1 < e_excl && tk->offset + tk->length == toks[k + 1].offset);
@@ -1221,6 +1230,7 @@ c_lower_bool_conversions_once(struct c_lowering_ctx_t *ctx, int *out_mutated) {
   size_t n = tree->base_tokens->size;
   size_t i;
   int brace_d = 0;
+  int ext_c_d = 0;
   int init_stack[32];
   int saw_eq_top = 0;
   int cur_fn_bool = 0;
@@ -1258,6 +1268,17 @@ c_lower_bool_conversions_once(struct c_lowering_ctx_t *ctx, int *out_mutated) {
       rc = c_low_prev_nz(toks, i, &pk);
       if (rc != CDD_C_SUCCESS)
         return rc;
+      if (brace_d == 0 && pk > 0 && toks[pk - 1].kind == CDD_TOKEN_STRING) {
+        size_t epk = 0;
+        rc = c_low_prev_nz(toks, pk - 1, &epk);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        if (epk > 0 && toks[epk - 1].length == 6 &&
+            memcmp(toks[epk - 1].start, "extern", 6) == 0) {
+          ext_c_d++;
+          continue;
+        }
+      }
       if ((int)(!is_init) & (int)(pk > 0)) {
         enum cdd_token_kind_t pkk = toks[pk - 1].kind;
         rc = c_low_scope_at_tok(ctx, sc, i, &sc);
@@ -1355,6 +1376,10 @@ c_lower_bool_conversions_once(struct c_lowering_ctx_t *ctx, int *out_mutated) {
     }
 
     if (t->kind == CDD_TOKEN_RBRACE) {
+      if (brace_d == 0 && ext_c_d > 0) {
+        ext_c_d--;
+        continue;
+      }
       brace_d -= (brace_d > 0);
       if (brace_d == 0) {
         cur_fn_bool = 0;
@@ -1557,9 +1582,31 @@ c_lower_bool_conversions_once(struct c_lowering_ctx_t *ctx, int *out_mutated) {
             if (rc != CDD_C_SUCCESS)
               return rc;
             if (p_bool) {
-              rc = c_low_normalize_bool_span(ctx, sc, ak, ae, out_mutated);
+              size_t ak_nz = 0, ae_nz = 0;
+              int is_pdecl = 0;
+              rc = c_low_next_nz(toks, ak, ae, &ak_nz);
               if (rc != CDD_C_SUCCESS)
                 return rc;
+              rc = c_low_prev_nz(toks, ae, &ae_nz);
+              if (rc != CDD_C_SUCCESS)
+                return rc;
+              if (ak_nz < ae_nz && toks[ak_nz].kind != CDD_TOKEN_LPAREN) {
+                char pty[128];
+                size_t p_len = (ae_nz > ak_nz + 1 &&
+                                toks[ae_nz - 1].kind == CDD_TOKEN_IDENTIFIER)
+                                   ? ((ae_nz - 1) - ak_nz)
+                                   : (ae_nz - ak_nz);
+                rc = cdd_cst_eval_tokens_type(ctx->sem_env, sc, &toks[ak_nz],
+                                              p_len, CDD_CST_TYPE_MODE_EXACT,
+                                              pty, sizeof(pty), &is_pdecl);
+                if (rc != CDD_C_SUCCESS)
+                  return rc;
+              }
+              if (!is_pdecl) {
+                rc = c_low_normalize_bool_span(ctx, sc, ak, ae, out_mutated);
+                if (rc != CDD_C_SUCCESS)
+                  return rc;
+              }
             }
             ak = (ae < crp) ? (ae + 1) : ae;
             pfi = pfi->next;

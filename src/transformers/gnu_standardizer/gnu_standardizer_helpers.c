@@ -834,6 +834,7 @@ cdd_c_error_t gnu_tokens_to_str(const cdd_token_t *toks, size_t count,
   size_t pos = 0;
   size_t k;
   const cdd_token_t *prev = NULL;
+  int prev_is_pp = 0;
 #ifdef CDD_BUILD_TESTS
   if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
     return CDD_C_ERROR_UNKNOWN;
@@ -845,32 +846,41 @@ cdd_c_error_t gnu_tokens_to_str(const cdd_token_t *toks, size_t count,
     return CDD_C_SUCCESS;
   for (k = 0; k < count; k++) {
     const cdd_token_t *cur = &toks[k];
-    int need_sp = 0;
-    if (cur->length == 0)
+    int cur_is_pp;
+    char sep = '\0';
+    if (cur->length == 0 || (cur->length == 1 && cur->start[0] == '\\'))
       continue;
-    if (prev != NULL) {
+    cur_is_pp = (cur->kind >= CDD_TOKEN_PREPROC_INCLUDE &&
+                 cur->kind <= CDD_TOKEN_PREPROC_PRAGMA);
+    if (cur_is_pp || prev_is_pp) {
+      sep = '\n';
+    } else if (prev != NULL) {
       unsigned char c1 = prev->start[prev->length - 1];
       unsigned char c2 = cur->start[0];
       if (prev->trailing_trivia != NULL || cur->leading_trivia != NULL) {
-        need_sp = 1;
+        sep = ' ';
       } else if ((isalnum(c1) || c1 == '_') &&
                  (isalnum(c2) || c2 == '_' || c2 == '"' || c2 == '\'')) {
-        need_sp = 1;
+        sep = ' ';
       } else if (((c1 == '+' && c2 == '+') || (c1 == '-' && c2 == '-') ||
                   ((c1 == 'e' || c1 == 'E' || c1 == 'p' || c1 == 'P') &&
                    (c2 == '+' || c2 == '-'))) &&
                  cur->offset != prev->offset + 1) {
-        need_sp = 1;
+        sep = ' ';
       }
     }
-    if (need_sp && pos + 1 < cap) {
-      out_buf[pos++] = ' ';
+    if (sep != '\0' && pos + 1 < cap) {
+      out_buf[pos++] = sep;
     }
     if (pos + cur->length < cap) {
       memcpy(out_buf + pos, cur->start, cur->length);
       pos += cur->length;
     }
     prev = cur;
+    prev_is_pp = cur_is_pp;
+  }
+  if (prev_is_pp && pos + 1 < cap) {
+    out_buf[pos++] = '\n';
   }
   out_buf[pos] = '\0';
   return CDD_C_SUCCESS;

@@ -528,8 +528,8 @@ CDD_CRT_BRIDGE_INLINE int test_crt_putenv(const char *envstr) {
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((format(printf, 2, 0)))
 #endif
-CDD_CRT_BRIDGE_INLINE int test_crt_vfprintf(FILE *fp, const char *fmt,
-                                            va_list args) {
+CDD_CRT_BRIDGE_INLINE int
+test_crt_vfprintf(FILE *fp, const char *fmt, va_list args) {
   int out_rc = -1;
   cdd_c_error_t rc =
       c_cdd_crt_vfprintf(test_crt_resolve_stream(fp), fmt, args, &out_rc);
@@ -547,7 +547,8 @@ CDD_CRT_BRIDGE_INLINE int test_crt_vfprintf(FILE *fp, const char *fmt,
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((format(printf, 2, 3)))
 #endif
-CDD_CRT_BRIDGE_INLINE int test_crt_fprintf(FILE *fp, const char *fmt, ...) {
+CDD_CRT_BRIDGE_INLINE int
+test_crt_fprintf(FILE *fp, const char *fmt, ...) {
   va_list args;
   int out_rc = -1;
   va_start(args, fmt);
@@ -566,8 +567,8 @@ CDD_CRT_BRIDGE_INLINE int test_crt_fprintf(FILE *fp, const char *fmt, ...) {
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((format(printf, 2, 0)))
 #endif
-CDD_CRT_BRIDGE_INLINE int test_crt_vasprintf(char **out_str, const char *fmt,
-                                             va_list args) {
+CDD_CRT_BRIDGE_INLINE int
+test_crt_vasprintf(char **out_str, const char *fmt, va_list args) {
   int out_rc = -1;
   cdd_c_error_t rc = c_cdd_crt_vasprintf(out_str, fmt, args, &out_rc);
   if (rc != CDD_C_SUCCESS)
@@ -584,8 +585,8 @@ CDD_CRT_BRIDGE_INLINE int test_crt_vasprintf(char **out_str, const char *fmt,
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((format(printf, 2, 3)))
 #endif
-CDD_CRT_BRIDGE_INLINE int test_crt_asprintf(char **out_str, const char *fmt,
-                                            ...) {
+CDD_CRT_BRIDGE_INLINE int
+test_crt_asprintf(char **out_str, const char *fmt, ...) {
   va_list args;
   int out_rc = -1;
   cdd_c_error_t rc;
@@ -606,8 +607,8 @@ CDD_CRT_BRIDGE_INLINE int test_crt_asprintf(char **out_str, const char *fmt,
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((format(printf, 2, 3)))
 #endif
-CDD_CRT_BRIDGE_INLINE int test_crt_jasprintf(char **unto, const char *fmt,
-                                             ...) {
+CDD_CRT_BRIDGE_INLINE int
+test_crt_jasprintf(char **unto, const char *fmt, ...) {
   va_list args;
   char *new_part = NULL;
   int out_rc = -1;

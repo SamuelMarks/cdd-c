@@ -1186,7 +1186,10 @@ c_lower_hygiene_and_preproc(struct c_lowering_ctx_t *ctx) {
       rc = c_low_prev_nz(tree->base_tokens->tokens, i, &pk);
       if (rc != CDD_C_SUCCESS)
         return rc;
-      if (!is_init && pk > 0) {
+      if (pk > 0 &&
+          tree->base_tokens->tokens[pk - 1].kind == CDD_TOKEN_LPAREN) {
+        is_init = 0;
+      } else if (!is_init && pk > 0) {
         enum cdd_token_kind_t pkk = tree->base_tokens->tokens[pk - 1].kind;
         if (pkk == CDD_TOKEN_ASSIGN) {
           is_init = 1;
@@ -1195,37 +1198,35 @@ c_lower_hygiene_and_preproc(struct c_lowering_ctx_t *ctx) {
           int pd_c = 1;
           size_t b_lp = 0;
           int is_ctrl_p = 0;
+          int btk_id = 0;
           const cdd_token_t *btk;
-          while (pd_c > 0) {
+          while (pd_c > 0 && lp_k > 0) {
             lp_k--;
             if (tree->base_tokens->tokens[lp_k].kind == CDD_TOKEN_RPAREN)
               pd_c++;
             else if (tree->base_tokens->tokens[lp_k].kind == CDD_TOKEN_LPAREN)
               pd_c--;
           }
-          rc = c_low_prev_nz(tree->base_tokens->tokens, lp_k, &b_lp);
-          if (rc != CDD_C_SUCCESS)
-            return rc;
-          btk = &tree->base_tokens->tokens[b_lp - 1];
-          if (btk->kind == CDD_TOKEN_KEYWORD_IF) {
-            is_ctrl_p = 1;
-          } else {
-            rc = c_low_tok_eq(btk, "while", &is_ctrl_p);
+          if (pd_c == 0 && lp_k + 1 < pk - 1) {
+            rc = c_low_prev_nz(tree->base_tokens->tokens, lp_k, &b_lp);
             if (rc != CDD_C_SUCCESS)
               return rc;
-            if (!is_ctrl_p) {
-              rc = c_low_tok_eq(btk, "for", &is_ctrl_p);
+            btk = &tree->base_tokens->tokens[b_lp - 1];
+            rc = c_low_is_ident_tok(btk, &btk_id);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+            if (btk->kind == CDD_TOKEN_KEYWORD_IF) {
+              is_ctrl_p = 1;
+            } else if (btk_id) {
+              int is_sz = 0;
+              rc = c_low_tok_eq(btk, "sizeof", &is_sz);
               if (rc != CDD_C_SUCCESS)
                 return rc;
+              is_ctrl_p = !is_sz;
             }
-            if (!is_ctrl_p) {
-              rc = c_low_tok_eq(btk, "switch", &is_ctrl_p);
-              if (rc != CDD_C_SUCCESS)
-                return rc;
-            }
+            if (!is_ctrl_p)
+              is_init = 1;
           }
-          if (!is_ctrl_p)
-            is_init = 1;
         }
       }
       init_stack[brace_d & 31] = is_init;

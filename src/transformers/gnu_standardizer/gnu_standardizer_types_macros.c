@@ -932,7 +932,7 @@ NO_DISCARD cdd_c_error_t gnu_expand_c89_macros(cdd_cst_tree_t *tree,
           }
 
           {
-            char (*args)[4096] = NULL;
+            char(*args)[4096] = NULL;
             char *vargs = NULL;
             char *exp_str = NULL;
             const char *pooled_exp = NULL;
@@ -1138,9 +1138,19 @@ static NO_DISCARD cdd_c_error_t gnu_lower_attr_in_define_body(
         add_s = "__declspec(deprecated)";
       }
     } else if (strcmp(aname, "aligned") == 0 && has_arg && arg_e > arg_s) {
-      CDD_SNPRINTF(dyn_s, sizeof(dyn_s), "__declspec(align(%.*s))",
-                   (int)(arg_e - arg_s), body + arg_s);
-      add_s = dyn_s;
+      size_t ak;
+      int all_dig = 1;
+      for (ak = arg_s; ak < arg_e; ak++) {
+        if (!isdigit((unsigned char)body[ak]) && body[ak] != ' ') {
+          all_dig = 0;
+          break;
+        }
+      }
+      if (all_dig && strtoul(body + arg_s, NULL, 10) > 1UL) {
+        CDD_SNPRINTF(dyn_s, sizeof(dyn_s), "__declspec(align(%.*s))",
+                     (int)(arg_e - arg_s), body + arg_s);
+        add_s = dyn_s;
+      }
     } else if (!is_legacy_msvc && (strcmp(aname, "no_sanitize_address") == 0 ||
                                    (strcmp(aname, "no_sanitize") == 0 &&
                                     has_arg && arg_e > arg_s))) {

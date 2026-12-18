@@ -233,6 +233,61 @@ msvc_classify_type_str(const cdd_cst_scope_t *scope, const char *raw_ty,
   return CDD_C_SUCCESS;
 }
 
+/**
+ * @brief Checks whether `field_tok` matches a declared `struct`/`union` member
+ * in `cur_sc` or its enclosing scopes (and, when `require_int` is non-zero,
+ * classifies as a 32-bit signed `int`), distinguishing genuine `int` members
+ * from unresolved field-alias macros (`#define ahcode hs.code`) that fall back
+ * to `"int"` in `cdd_cst_eval_token_ptrs_type`.
+ *
+ * @param[in] cur_sc Active lexical scope.
+ * @param[in] field_tok Member identifier token after `.` or `->`.
+ * @param[in] require_int 1 if the matched field must classify to signed `int`.
+ * @param[out] out_found Set to 1 if a matching `struct`/`union` member exists.
+ * @return CDD_C_SUCCESS or error code.
+ */
+static NO_DISCARD cdd_c_error_t msvc_has_known_member_field(
+    const cdd_cst_scope_t *cur_sc, const cdd_token_t *field_tok,
+    int require_int, int *out_found) {
+  const cdd_cst_scope_t *sc;
+  cdd_c_error_t rc;
+#ifdef CDD_BUILD_TESTS
+  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+    return CDD_C_ERROR_UNKNOWN;
+#endif
+  *out_found = 0;
+  for (sc = cur_sc; sc != NULL; sc = sc->parent) {
+    const cdd_cst_symbol_t *sym;
+    for (sym = sc->symbols; sym != NULL; sym = sym->next) {
+      if (sym->kind == CDD_CST_SYMBOL_STRUCT_TAG ||
+          sym->kind == CDD_CST_SYMBOL_UNION_TAG) {
+        const cdd_cst_field_info_t *fi;
+        for (fi = sym->fields; fi != NULL; fi = fi->next) {
+          if (strlen(fi->name) == field_tok->length &&
+              memcmp(fi->name, field_tok->start, field_tok->length) == 0) {
+            if (!require_int) {
+              *out_found = 1;
+              return CDD_C_SUCCESS;
+            }
+            {
+              struct msvc_scalar_type_t f_ty;
+              rc = msvc_classify_type_str(cur_sc, fi->type_str, &f_ty);
+              if (rc != CDD_C_SUCCESS)
+                return rc;
+              if (((int)(f_ty.kind == 1) & (int)(!f_ty.is_unsigned) &
+                   (int)(f_ty.rank == 40)) != 0) {
+                *out_found = 1;
+                return CDD_C_SUCCESS;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  return CDD_C_SUCCESS;
+}
+
 /*
  * @brief Evaluates the scalar/pointer classification of expression span
  * `toks[es..ee)` with standard-library return-type enrichment (`strlen` ->
@@ -271,7 +326,9 @@ NO_DISCARD cdd_c_error_t msvc_eval_span_scalar_type(
                     {"atoll", "long long"},
                     {"strtoull", "unsigned long long"},
                     {"getline", "ssize_t"},
-                    {"getdelim", "ssize_t"}};
+                    {"getdelim", "ssize_t"},
+                    {"UINT64_C", "uint64_t"},
+                    {"INT64_C", "int64_t"}};
   size_t us = es;
   size_t ue = ee;
   const cdd_token_t *stack_ptrs[64];
@@ -562,8 +619,45 @@ NO_DISCARD cdd_c_error_t msvc_eval_span_scalar_type(
     return rc;
   }
 
-  if (n_ptrs == 1 && ptrs[0]->kind == CDD_TOKEN_IDENTIFIER &&
-      ptrs[0]->length < 96) {
+  if (ptrs[0]->kind == CDD_TOKEN_STAR && strcmp(ety, "int") == 0) {
+    struct msvc_scalar_type_t sub_ty;
+    int sub_nn = 0;
+    int sub_neg = 0;
+    rc = msvc_eval_span_scalar_type(toks, fn_ranges, num_fns, sem_env,
+                                    (size_t)(ptrs[0] - toks) + 1u, ue, &sub_ty,
+                                    &sub_nn, &sub_neg);
+    if (rc != CDD_C_SUCCESS) {
+      C_CDD_FREE(heap_ptrs);
+      return rc;
+    }
+    if (sub_ty.kind != 3)
+      ety[0] = '\0';
+  } else if (ptrs[0]->kind == CDD_TOKEN_IDENTIFIER && ptrs[0]->length < 96 &&
+             n_ptrs > 1 && ptrs[1]->kind == CDD_TOKEN_LPAREN &&
+             strcmp(ety, "int") == 0) {
+    char fnm[96];
+    cdd_cst_symbol_t *fsym = NULL;
+    cdd_cst_symbol_t *fvsym = NULL;
+    memcpy(fnm, ptrs[0]->start, ptrs[0]->length);
+    fnm[ptrs[0]->length] = '\0';
+    rc = msvc_lookup_exact_sym(cur_sc, fnm, CDD_CST_SYMBOL_FUNCTION, &fsym);
+    if (rc != CDD_C_SUCCESS) {
+      C_CDD_FREE(heap_ptrs);
+      return rc;
+    }
+    rc = msvc_lookup_exact_sym(cur_sc, fnm, CDD_CST_SYMBOL_VARIABLE, &fvsym);
+    if (rc != CDD_C_SUCCESS) {
+      C_CDD_FREE(heap_ptrs);
+      return rc;
+    }
+    if (fsym == NULL && fvsym == NULL)
+      ety[0] = '\0';
+  }
+
+  if (ptrs[0]->kind == CDD_TOKEN_IDENTIFIER && ptrs[0]->length < 96 &&
+      (n_ptrs == 1 || ptrs[1]->kind == CDD_TOKEN_DOT ||
+       ptrs[1]->kind == CDD_TOKEN_ARROW ||
+       ptrs[1]->kind == CDD_TOKEN_LBRACKET)) {
     static const char *const k_long_tys[] = {
         "long", "long int", "unsigned long", "unsigned long int"};
     char vnm[96];
@@ -579,26 +673,65 @@ NO_DISCARD cdd_c_error_t msvc_eval_span_scalar_type(
       return rc;
     }
     has_vsym = (vsym != NULL);
-    for (li = 0; li < 4; li++) {
-      if (strcmp(ety, k_long_tys[li]) == 0)
-        is_lty = 1;
-    }
-    if (!has_vsym || is_lty) {
-      int wk = 0;
-      rc =
-          msvc_lookup_var_int_width(toks, fn_ranges, num_fns, us, ptrs[0], &wk);
-      if (rc != CDD_C_SUCCESS) {
-        C_CDD_FREE(heap_ptrs);
-        return rc;
+    if (n_ptrs > 1) {
+      if (!has_vsym) {
+        ety[0] = '\0';
+      } else if (strcmp(ety, "int") == 0) {
+        size_t pk;
+        for (pk = 1; pk + 1 < n_ptrs; pk++) {
+          if ((ptrs[pk]->kind == CDD_TOKEN_DOT ||
+               ptrs[pk]->kind == CDD_TOKEN_ARROW) &&
+              ptrs[pk + 1]->kind == CDD_TOKEN_IDENTIFIER) {
+            int has_mf = 0;
+            rc = msvc_has_known_member_field(cur_sc, ptrs[pk + 1],
+                                             (pk + 2 == n_ptrs), &has_mf);
+            if (rc != CDD_C_SUCCESS) {
+              C_CDD_FREE(heap_ptrs);
+              return rc;
+            }
+            if (!has_mf) {
+              ety[0] = '\0';
+              break;
+            }
+          }
+        }
       }
-      if (wk == 4) {
-        CDD_SNPRINTF(ety, sizeof(ety), "uintptr_t");
-      } else if (wk == 5) {
-        CDD_SNPRINTF(ety, sizeof(ety), "intptr_t");
-      } else if (!has_vsym && wk >= 3) {
-        static const char *const k_wk_tys[] = {
-            "size_t", "uintptr_t", "intptr_t", "uint64_t", "intptr_t"};
-        CDD_SNPRINTF(ety, sizeof(ety), "%s", k_wk_tys[wk - 3]);
+    } else if (strcmp(ety, "void *") != 0) {
+      for (li = 0; li < 4; li++) {
+        if (strcmp(ety, k_long_tys[li]) == 0)
+          is_lty = 1;
+      }
+      if (!has_vsym || is_lty) {
+        int wk = 0;
+        rc = msvc_lookup_var_int_width(toks, fn_ranges, num_fns, us, ptrs[0],
+                                       &wk);
+        if (rc != CDD_C_SUCCESS) {
+          C_CDD_FREE(heap_ptrs);
+          return rc;
+        }
+        if (wk == 4) {
+          CDD_SNPRINTF(ety, sizeof(ety), "uintptr_t");
+        } else if (wk == 5) {
+          CDD_SNPRINTF(ety, sizeof(ety), "intptr_t");
+        } else if (!has_vsym && wk >= 3) {
+          static const char *const k_wk_tys[] = {
+              "size_t", "uintptr_t", "intptr_t", "uint64_t", "intptr_t"};
+          CDD_SNPRINTF(ety, sizeof(ety), "%s", k_wk_tys[wk - 3]);
+        } else if (!has_vsym && wk == 2) {
+          CDD_SNPRINTF(ety, sizeof(ety), "unsigned int");
+        } else if (!has_vsym && wk == 0) {
+          cdd_cst_symbol_t *esym = NULL;
+          rc = msvc_lookup_exact_sym(cur_sc, vnm, CDD_CST_SYMBOL_ENUM_CONSTANT,
+                                     &esym);
+          if (rc != CDD_C_SUCCESS) {
+            C_CDD_FREE(heap_ptrs);
+            return rc;
+          }
+          if (esym == NULL && strcmp(vnm, "true") != 0 &&
+              strcmp(vnm, "false") != 0) {
+            ety[0] = '\0';
+          }
+        }
       }
     }
   }
@@ -1092,9 +1225,9 @@ NO_DISCARD cdd_c_error_t msvc_cast_narrowing_conversions(
                                          &fsc);
           if (rc != CDD_C_SUCCESS)
             return rc;
-          rc = msvc_parse_stmt_var_decls(toks, fsc, flp + 1, semi1, &fis_decl,
-                                         &fis_ext, fbty, sizeof(fbty), fdecls,
-                                         16, &nfdecls);
+          rc = msvc_parse_stmt_var_decls(toks, sem_env, fsc, flp + 1, semi1,
+                                         &fis_decl, &fis_ext, fbty,
+                                         sizeof(fbty), fdecls, 16, &nfdecls);
           if (rc != CDD_C_SUCCESS)
             return rc;
           if (nfdecls > 0) {
@@ -1209,8 +1342,9 @@ NO_DISCARD cdd_c_error_t msvc_cast_narrowing_conversions(
           continue;
         }
 
-        rc = msvc_parse_stmt_var_decls(toks, cur_sc, s0, i, &is_decl, &is_ext,
-                                       bty, sizeof(bty), decls, 16, &ndecls);
+        rc = msvc_parse_stmt_var_decls(toks, sem_env, cur_sc, s0, i, &is_decl,
+                                       &is_ext, bty, sizeof(bty), decls, 16,
+                                       &ndecls);
         if (rc != CDD_C_SUCCESS)
           return rc;
         if (is_decl) {
@@ -1267,6 +1401,11 @@ NO_DISCARD cdd_c_error_t msvc_cast_narrowing_conversions(
               if (rc != CDD_C_SUCCESS)
                 return rc;
               p = p_nx - 1;
+              if (toks[p].kind == CDD_TOKEN_SEMICOLON ||
+                  toks[p].kind == CDD_TOKEN_LBRACE ||
+                  toks[p].kind == CDD_TOKEN_RBRACE) {
+                break;
+              }
               delta = C_LOW_TOK_NEST_DELTA(toks[p].kind);
               if (delta < 0) {
                 apd++;
@@ -1293,6 +1432,11 @@ NO_DISCARD cdd_c_error_t msvc_cast_narrowing_conversions(
               if (toks[rhs_e].length == 0) {
                 rhs_e++;
                 continue;
+              }
+              if (toks[rhs_e].kind == CDD_TOKEN_SEMICOLON ||
+                  toks[rhs_e].kind == CDD_TOKEN_LBRACE ||
+                  toks[rhs_e].kind == CDD_TOKEN_RBRACE) {
+                break;
               }
               delta = C_LOW_TOK_NEST_DELTA(toks[rhs_e].kind);
               if (delta > 0) {
@@ -1581,9 +1725,9 @@ NO_DISCARD cdd_c_error_t msvc_cast_narrowing_conversions(
           int is_decl = 0;
           int is_ext = 0;
           char bty[128];
-          rc = msvc_parse_stmt_var_decls(toks, sem_env->global_scope, st_s, i,
-                                         &is_decl, &is_ext, bty, sizeof(bty),
-                                         decls, 16, &ndecls);
+          rc = msvc_parse_stmt_var_decls(toks, sem_env, sem_env->global_scope,
+                                         st_s, i, &is_decl, &is_ext, bty,
+                                         sizeof(bty), decls, 16, &ndecls);
           if (rc != CDD_C_SUCCESS)
             return rc;
           if (is_decl && !is_ext && ndecls > 0) {

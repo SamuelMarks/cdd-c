@@ -1303,6 +1303,105 @@ static NO_DISCARD cdd_c_error_t c_low_try_dce_ternary(
 }
 
 /**
+ * @brief Replaces a pruned dead-branch token span `[s_incl..e_incl]` with
+ * `repl` and removes any statement labels inside the enclosing function
+ * (`fn_lb`) whose sole `goto` references lived inside the pruned span
+ * (preventing MSVC `C4102` / `-Wunused-label` in `dash/src/input.c:277`).
+ *
+ * @param[in,out] ctx Lowering context.
+ * @param[in] fn_lb Opening `{` token index of the enclosing function.
+ * @param[in] s_incl Inclusive start token index of the dead span.
+ * @param[in] e_incl Inclusive end token index of the dead span.
+ * @param[in] repl Replacement C snippet (`""` or `"{}"`).
+ * @return CDD_C_SUCCESS or error code.
+ */
+static NO_DISCARD cdd_c_error_t c_low_dce_replace_and_clean_labels(
+    struct c_lowering_ctx_t *ctx, size_t fn_lb, size_t s_incl, size_t e_incl,
+    const char *repl) {
+  cdd_token_t *toks = ctx->tree->base_tokens->tokens;
+  size_t n = ctx->tree->base_tokens->size;
+  char lbls[8][96];
+  size_t num_lbls = 0;
+  size_t k;
+  cdd_c_error_t rc;
+
+  for (k = s_incl; k <= e_incl && num_lbls < 8; k++) {
+    if (toks[k].length == 4 && memcmp(toks[k].start, "goto", 4) == 0) {
+      size_t nk = 0;
+      rc = c_low_next_nz(toks, k + 1, e_incl + 1, &nk);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      if (toks[nk].kind == CDD_TOKEN_IDENTIFIER && toks[nk].length < 95) {
+        memcpy(lbls[num_lbls], toks[nk].start, toks[nk].length);
+        lbls[num_lbls][toks[nk].length] = '\0';
+        num_lbls++;
+      }
+    }
+  }
+
+  rc = c_low_replace_span(ctx->tree, s_incl, e_incl, repl);
+  if (rc != CDD_C_SUCCESS || num_lbls == 0)
+    return rc;
+
+  {
+    size_t fn_rb = n;
+    size_t li;
+    rc = c_low_find_matching_rbrace(toks, fn_lb, n, &fn_rb);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    for (li = 0; li < num_lbls; li++) {
+      size_t ll = strlen(lbls[li]);
+      int still_used = 0;
+      size_t def_id = (size_t)-1;
+      size_t def_col = (size_t)-1;
+      size_t m;
+      for (m = fn_lb + 1; m < fn_rb; m++) {
+        if (toks[m].length == 0)
+          continue;
+        if (toks[m].length == 4 && memcmp(toks[m].start, "goto", 4) == 0) {
+          size_t g_id = 0;
+          rc = c_low_next_nz(toks, m + 1, fn_rb, &g_id);
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          if (toks[g_id].length == ll &&
+              memcmp(toks[g_id].start, lbls[li], ll) == 0) {
+            still_used = 1;
+            break;
+          }
+        } else if (toks[m].kind == CDD_TOKEN_IDENTIFIER &&
+                   toks[m].length == ll &&
+                   memcmp(toks[m].start, lbls[li], ll) == 0) {
+          size_t pk = 0, nk = 0;
+          rc = c_low_prev_nz(toks, m, &pk);
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          rc = c_low_next_nz(toks, m + 1, fn_rb, &nk);
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          if (toks[pk - 1].start[0] == '&') {
+            still_used = 1;
+            break;
+          }
+          if (toks[nk].kind == CDD_TOKEN_COLON &&
+              (toks[pk - 1].kind == CDD_TOKEN_SEMICOLON ||
+               toks[pk - 1].kind == CDD_TOKEN_LBRACE ||
+               toks[pk - 1].kind == CDD_TOKEN_RBRACE)) {
+            def_id = m;
+            def_col = nk;
+          }
+        }
+      }
+      if (!still_used && def_id != (size_t)-1) {
+        rc = c_low_replace_span(ctx->tree, def_id, def_col, "");
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+      }
+    }
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
  * @brief Executes constant-zero dead-branch elimination across `<const> ? a :
  * b` (innermost-first right-to-left), standalone `while (0)`, and `if
  * (<const>)` without requiring full-TU reparsing.
@@ -1317,6 +1416,7 @@ static NO_DISCARD cdd_c_error_t c_lower_const_zero_dce_run(
   cdd_token_t *toks = tree->base_tokens->tokens;
   size_t n = tree->base_tokens->size;
   size_t i;
+  size_t fn_lb = 0;
   int brace_d = 0;
   int pp_save_d[16];
   int pp_d = 0;
@@ -1363,6 +1463,8 @@ static NO_DISCARD cdd_c_error_t c_lower_const_zero_dce_run(
       continue;
     }
     if (tk == CDD_TOKEN_LBRACE) {
+      if (brace_d == 0)
+        fn_lb = i;
       brace_d++;
       continue;
     }
@@ -1393,6 +1495,7 @@ static NO_DISCARD cdd_c_error_t c_lower_const_zero_dce_run(
       int is_dw = 0;
       for (di = 0; di < num_dw; di++) {
         if (do_whiles[di] == i) {
+          do_whiles[di] = do_whiles[--num_dw];
           is_dw = 1;
           break;
         }
@@ -1431,7 +1534,8 @@ static NO_DISCARD cdd_c_error_t c_lower_const_zero_dce_run(
               if (rc != CDD_C_SUCCESS)
                 return rc;
               if (!unsafe) {
-                rc = c_low_replace_span(tree, i, body_e - 1, "{}");
+                rc = c_low_dce_replace_and_clean_labels(ctx, fn_lb, i,
+                                                        body_e - 1, "{}");
                 if (rc != CDD_C_SUCCESS)
                   return rc;
               }
@@ -1496,7 +1600,8 @@ static NO_DISCARD cdd_c_error_t c_lower_const_zero_dce_run(
                     if (rc != CDD_C_SUCCESS)
                       return rc;
                     if (!(u1 | u2)) {
-                      rc = c_low_replace_span(tree, i, look, "");
+                      rc = c_low_dce_replace_and_clean_labels(ctx, fn_lb, i,
+                                                              look, "");
                       if (rc != CDD_C_SUCCESS)
                         return rc;
                     }
@@ -1507,7 +1612,8 @@ static NO_DISCARD cdd_c_error_t c_lower_const_zero_dce_run(
                   if (rc != CDD_C_SUCCESS)
                     return rc;
                   if (!u1) {
-                    rc = c_low_replace_span(tree, i, then_e - 1, "{}");
+                    rc = c_low_dce_replace_and_clean_labels(ctx, fn_lb, i,
+                                                            then_e - 1, "{}");
                     if (rc != CDD_C_SUCCESS)
                       return rc;
                   }
@@ -1533,8 +1639,8 @@ static NO_DISCARD cdd_c_error_t c_lower_const_zero_dce_run(
                     rc = c_low_replace_span(tree, i, rp, braced ? "" : "{");
                     if (rc != CDD_C_SUCCESS)
                       return rc;
-                    rc = c_low_replace_span(tree, then_e, else_e - 1,
-                                            braced ? "" : "}");
+                    rc = c_low_dce_replace_and_clean_labels(
+                        ctx, fn_lb, then_e, else_e - 1, braced ? "" : "}");
                     if (rc != CDD_C_SUCCESS)
                       return rc;
                     if (!braced) {

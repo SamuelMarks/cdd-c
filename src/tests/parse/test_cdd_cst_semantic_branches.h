@@ -952,6 +952,57 @@ TEST test_cdd_cst_parser_and_semantic_wave02_branches(void) {
     ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_scope_env_free(e2));
     ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(t2));
   }
+  {
+    static const char k_pp_fn_sem[] =
+        "#ifdef USE_PP_FN\n"
+        "int pp_fn_empty() { return 0; }\n"
+        "int pp_fn_par(long long *val) { return val != 0; }\n"
+        "#endif\n";
+    cdd_cst_tree_t *t3 = NULL;
+    cdd_cst_scope_env_t *e3 = NULL;
+#ifdef CDD_BUILD_TESTS
+    int fi;
+#endif
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(k_pp_fn_sem), &t3));
+    t3->parent_preproc_ctx = k_pp_fn_sem;
+    t3->parent_preproc_dir = ".";
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_build_semantic_info(t3, &e3));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_scope_env_free(e3));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(t3));
+#ifdef CDD_BUILD_TESTS
+    for (fi = 1; fi <= 50; fi++) {
+      cdd_c_error_t src;
+      t3 = NULL;
+      e3 = NULL;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_pp_fn_sem), &t3));
+      g_cdd_sem_fail_step = fi;
+      src = cdd_cst_build_semantic_info(t3, &e3);
+      g_cdd_sem_fail_step = 0;
+      if (e3)
+        g_cdd_last_alloc_err = cdd_cst_scope_env_free(e3);
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(t3));
+      if (src == CDD_C_SUCCESS)
+        break;
+    }
+    for (fi = 1; fi <= 50; fi++) {
+      cdd_c_error_t src;
+      t3 = NULL;
+      e3 = NULL;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_pp_fn_sem), &t3));
+      g_cdd_alloc_fail = fi;
+      src = cdd_cst_build_semantic_info(t3, &e3);
+      g_cdd_alloc_fail = 0;
+      if (e3)
+        g_cdd_last_alloc_err = cdd_cst_scope_env_free(e3);
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(t3));
+      if (src == CDD_C_SUCCESS)
+        break;
+    }
+#endif
+  }
   PASS();
 }
 

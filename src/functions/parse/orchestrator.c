@@ -570,7 +570,7 @@ cdd_c_error_t orchestrate_fix(const char *source_code, char **out_code) {
   if (!source_code || !out_code)
     return CDD_C_ERROR_INVALID_ARGUMENT;
 
-  /* 1. Parse */
+    /* 1. Parse */
 #ifdef CDD_BUILD_TESTS
   if (g_force_tokenize_fail)
     return CDD_C_ERROR_MEMORY;

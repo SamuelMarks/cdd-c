@@ -141,80 +141,43 @@ NO_DISCARD cdd_c_error_t replace_msvc_identifiers(
           }
         }
 
-        if (with_awm && t->length == 5 && memcmp(t->start, "_sptr", 5) == 0) {
-          cdd_token_t *sptr_tok = NULL;
-          rc = cdd_cst_create_token(tree, CDD_TOKEN_IDENTIFIER, "__awm_sptr",
-                                    &sptr_tok);
-          if (rc != CDD_C_SUCCESS)
-            return rc;
-          sptr_tok->leading_trivia = t->leading_trivia;
-          sptr_tok->trailing_trivia = t->trailing_trivia;
-          t->leading_trivia = NULL;
-          t->trailing_trivia = NULL;
-          rc = cdd_cst_replace_token_child(node, i, sptr_tok);
-          if (rc != CDD_C_SUCCESS)
-            return rc;
-          should_skip = 1;
-        } else if (with_awm && !is_member_or_macro && t->length == 8 &&
-                   memcmp(t->start, "flushall", 8) == 0) {
-          cdd_token_t *fl_tok = NULL;
-          rc = cdd_cst_create_token(tree, CDD_TOKEN_IDENTIFIER,
-                                    "awm_user_flushall", &fl_tok);
-          if (rc != CDD_C_SUCCESS)
-            return rc;
-          fl_tok->leading_trivia = t->leading_trivia;
-          fl_tok->trailing_trivia = t->trailing_trivia;
-          t->leading_trivia = NULL;
-          t->trailing_trivia = NULL;
-          rc = cdd_cst_replace_token_child(node, i, fl_tok);
-          if (rc != CDD_C_SUCCESS)
-            return rc;
-          should_skip = 1;
-        } else if (do_bsd_id && has_local_getmode && !is_member_or_macro &&
-                   t->length == 7 && memcmp(t->start, "getmode", 7) == 0) {
-          cdd_token_t *gm_tok = NULL;
-          rc = cdd_cst_create_token(tree, CDD_TOKEN_IDENTIFIER,
-                                    "__awm_tu_getmode", &gm_tok);
-          if (rc != CDD_C_SUCCESS)
-            return rc;
-          gm_tok->leading_trivia = t->leading_trivia;
-          gm_tok->trailing_trivia = t->trailing_trivia;
-          t->leading_trivia = NULL;
-          t->trailing_trivia = NULL;
-          rc = cdd_cst_replace_token_child(node, i, gm_tok);
-          if (rc != CDD_C_SUCCESS)
-            return rc;
-          should_skip = 1;
-        } else if (with_awm && has_var_hexdump && !is_member_or_macro &&
-                   t->length == 7 && memcmp(t->start, "hexdump", 7) == 0) {
-          cdd_token_t *hd_tok = NULL;
-          rc = cdd_cst_create_token(tree, CDD_TOKEN_IDENTIFIER,
-                                    "__awm_tu_hexdump", &hd_tok);
-          if (rc != CDD_C_SUCCESS)
-            return rc;
-          hd_tok->leading_trivia = t->leading_trivia;
-          hd_tok->trailing_trivia = t->trailing_trivia;
-          t->leading_trivia = NULL;
-          t->trailing_trivia = NULL;
-          rc = cdd_cst_replace_token_child(node, i, hd_tok);
-          if (rc != CDD_C_SUCCESS)
-            return rc;
-          should_skip = 1;
-        } else if (with_awm && has_var_s_addr && !is_member_or_macro &&
-                   t->length == 6 && memcmp(t->start, "s_addr", 6) == 0) {
-          cdd_token_t *sa_tok = NULL;
-          rc = cdd_cst_create_token(tree, CDD_TOKEN_IDENTIFIER,
-                                    "__awm_tu_s_addr", &sa_tok);
-          if (rc != CDD_C_SUCCESS)
-            return rc;
-          sa_tok->leading_trivia = t->leading_trivia;
-          sa_tok->trailing_trivia = t->trailing_trivia;
-          t->leading_trivia = NULL;
-          t->trailing_trivia = NULL;
-          rc = cdd_cst_replace_token_child(node, i, sa_tok);
-          if (rc != CDD_C_SUCCESS)
-            return rc;
-          should_skip = 1;
+        {
+          const char *awm_ren = NULL;
+          if (with_awm && t->length == 5 && memcmp(t->start, "_sptr", 5) == 0) {
+            awm_ren = "__awm_sptr";
+          } else if (with_awm && !is_member_or_macro && t->length == 8 &&
+                     memcmp(t->start, "flushall", 8) == 0) {
+            awm_ren = "awm_user_flushall";
+          } else if (do_bsd_id && has_local_getmode && !is_member_or_macro &&
+                     t->length == 7 && memcmp(t->start, "getmode", 7) == 0) {
+            awm_ren = "__awm_tu_getmode";
+          } else if (with_awm && has_var_hexdump && !is_member_or_macro &&
+                     t->length == 7 && memcmp(t->start, "hexdump", 7) == 0) {
+            awm_ren = "__awm_tu_hexdump";
+          } else if (with_awm && has_var_s_addr && !is_member_or_macro &&
+                     t->length == 6 && memcmp(t->start, "s_addr", 6) == 0) {
+            awm_ren = "__awm_tu_s_addr";
+          }
+          if (awm_ren != NULL) {
+            cdd_token_t *ren_tok = NULL;
+            rc = cdd_cst_create_token(tree, CDD_TOKEN_IDENTIFIER, awm_ren,
+                                      &ren_tok);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+            ren_tok->line = t->line;
+            ren_tok->column = t->column;
+            ren_tok->offset = t->offset;
+            ren_tok->leading_trivia = t->leading_trivia;
+            ren_tok->trailing_trivia = t->trailing_trivia;
+            t->leading_trivia = NULL;
+            t->trailing_trivia = NULL;
+            t->start = ren_tok->start;
+            t->length = ren_tok->length;
+            rc = cdd_cst_replace_token_child(node, i, ren_tok);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+            should_skip = 1;
+          }
         }
 
         /* 2-arg `open(path, flags_with_O_CREAT)` -> `open(path, flags, 0666)`
@@ -252,6 +215,9 @@ NO_DISCARD cdd_c_error_t replace_msvc_identifiers(
                                         &new_rp);
               if (rc != CDD_C_SUCCESS)
                 return rc;
+              new_rp->line = old_rp->line;
+              new_rp->column = old_rp->column;
+              new_rp->offset = old_rp->offset;
               new_rp->leading_trivia = old_rp->leading_trivia;
               new_rp->trailing_trivia = old_rp->trailing_trivia;
               old_rp->leading_trivia = NULL;
@@ -459,10 +425,15 @@ NO_DISCARD cdd_c_error_t replace_msvc_identifiers(
               return rc;
           }
           if (new_tok) {
+            new_tok->line = t->line;
+            new_tok->column = t->column;
+            new_tok->offset = t->offset;
             new_tok->leading_trivia = t->leading_trivia;
             new_tok->trailing_trivia = t->trailing_trivia;
             t->leading_trivia = NULL;
             t->trailing_trivia = NULL;
+            t->start = new_tok->start;
+            t->length = new_tok->length;
             rc = cdd_cst_replace_token_child(node, i, new_tok);
             if (rc != CDD_C_SUCCESS)
               return rc;
@@ -770,6 +741,13 @@ NO_DISCARD cdd_c_error_t msvc_rewrite_posix_stat_fn_ptrs(
                 {"fstat", 5, "posix_fstat", 11}};
   cdd_token_t *toks = tree->base_tokens->tokens;
   size_t n = tree->base_tokens->size;
+  int bd = 0;
+  int pd = 0;
+  int init_bd = 0;
+  int after_eq = 0;
+  size_t last_top_end = 0;
+  size_t fn_start = 0;
+  size_t fn_lb = 0;
   size_t i;
   cdd_c_error_t rc;
 
@@ -783,8 +761,54 @@ NO_DISCARD cdd_c_error_t msvc_rewrite_posix_stat_fn_ptrs(
     cdd_cst_scope_t *cur_sc = sem_env->global_scope;
     const cdd_cst_scope_t *sc_it;
 
-    if (t->kind != CDD_TOKEN_IDENTIFIER)
+    if (t->length == 0)
       continue;
+    if (t->kind == CDD_TOKEN_LBRACE) {
+      if (bd == 0 && !after_eq) {
+        fn_start = last_top_end;
+        fn_lb = i;
+      }
+      bd++;
+      if (after_eq || init_bd > 0)
+        init_bd++;
+      after_eq = 0;
+      continue;
+    }
+    if (t->kind == CDD_TOKEN_RBRACE) {
+      bd -= (bd > 0);
+      init_bd -= (init_bd > 0);
+      if (bd == 0) {
+        last_top_end = i + 1;
+        fn_lb = 0;
+      }
+      after_eq = 0;
+      continue;
+    }
+    if (t->kind == CDD_TOKEN_SEMICOLON) {
+      if (bd == 0 && pd == 0)
+        last_top_end = i + 1;
+      after_eq = 0;
+      continue;
+    }
+    if (t->kind == CDD_TOKEN_LPAREN || t->kind == CDD_TOKEN_LBRACKET) {
+      pd++;
+      after_eq = 0;
+      continue;
+    }
+    if (t->kind == CDD_TOKEN_RPAREN || t->kind == CDD_TOKEN_RBRACKET) {
+      pd -= (pd > 0);
+      after_eq = 0;
+      continue;
+    }
+    if (t->kind == CDD_TOKEN_ASSIGN) {
+      after_eq = 1;
+      continue;
+    }
+    if (t->kind != CDD_TOKEN_IDENTIFIER) {
+      after_eq = 0;
+      continue;
+    }
+    after_eq = 0;
     for (mi = 0; mi < 3; mi++) {
       if (t->length == k_map[mi].slen &&
           memcmp(t->start, k_map[mi].src, k_map[mi].slen) == 0) {
@@ -804,20 +828,28 @@ NO_DISCARD cdd_c_error_t msvc_rewrite_posix_stat_fn_ptrs(
     rc = c_low_prev_nz(toks, i, &pk);
     if (rc != CDD_C_SUCCESS)
       return rc;
-    if (pk > 0) {
+    if (pk == 0)
+      continue;
+    {
       const cdd_token_t *pt = &toks[pk - 1];
-      if (pt->kind == CDD_TOKEN_DOT || pt->kind == CDD_TOKEN_ARROW ||
-          pt->kind == CDD_TOKEN_KEYWORD_STRUCT ||
-          (pt->length == 5 && memcmp(pt->start, "union", 5) == 0) ||
-          (pt->length == 4 && memcmp(pt->start, "enum", 4) == 0) ||
-          (pt->length == 4 && memcmp(pt->start, "goto", 4) == 0)) {
-        continue;
+      int is_expr_pfx = 0;
+      if (pt->length == 6 && memcmp(pt->start, "return", 6) == 0) {
+        is_expr_pfx = 1;
+      } else if (pt->kind == CDD_TOKEN_ASSIGN || pt->kind == CDD_TOKEN_COLON ||
+                 pt->kind == CDD_TOKEN_RPAREN ||
+                 (pt->kind == CDD_TOKEN_LBRACE && init_bd > 0) ||
+                 (pt->kind == CDD_TOKEN_LPAREN && bd > 0) ||
+                 (pt->kind == CDD_TOKEN_COMMA && (pd > 0 || init_bd > 0)) ||
+                 (pt->length == 1 &&
+                  (pt->start[0] == '?' || pt->start[0] == '!'))) {
+        is_expr_pfx = 1;
+      } else if (pt->length == 1 && pt->start[0] == '&') {
+        rc = msvc_is_unary_amp(toks, pk - 1, sem_env, &is_expr_pfx);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
       }
-      if (nk < n && toks[nk].kind == CDD_TOKEN_COLON &&
-          (pt->kind == CDD_TOKEN_SEMICOLON || pt->kind == CDD_TOKEN_LBRACE ||
-           pt->kind == CDD_TOKEN_RBRACE)) {
+      if (!is_expr_pfx)
         continue;
-      }
     }
 
     rc = msvc_find_scope_for_token(sem_env->global_scope, t, &cur_sc);
@@ -830,6 +862,26 @@ NO_DISCARD cdd_c_error_t msvc_rewrite_posix_stat_fn_ptrs(
             (it->kind == CDD_CST_SYMBOL_VARIABLE ||
              it->kind == CDD_CST_SYMBOL_TYPEDEF ||
              it->kind == CDD_CST_SYMBOL_ENUM_CONSTANT)) {
+          is_shadowed = 1;
+          break;
+        }
+      }
+    }
+    if (!is_shadowed && fn_lb > 0) {
+      struct msvc_fn_range_t fn_r;
+      struct msvc_fn_param_decl_t pds[32];
+      size_t npds = 0;
+      size_t pi;
+      memset(&fn_r, 0, sizeof(fn_r));
+      fn_r.start_tok = fn_start;
+      fn_r.body_lb_tok = fn_lb;
+      rc = msvc_extract_fn_param_decls(toks, sem_env, &fn_r, pds, 32, &npds);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      for (pi = 0; pi < npds; pi++) {
+        const cdd_token_t *ptk = &toks[pds[pi].name_tok];
+        if (ptk->length == k_map[matched].slen &&
+            memcmp(ptk->start, k_map[matched].src, k_map[matched].slen) == 0) {
           is_shadowed = 1;
           break;
         }

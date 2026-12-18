@@ -129,7 +129,8 @@ cdd_c_error_t cdd_sem_check_qual_macro(const cdd_cst_scope_env_t *env,
     size_t mlen = strlen(env->qual_macros[i]);
     if (tok->length == mlen &&
         memcmp(tok->start, env->qual_macros[i], mlen) == 0 &&
-        (!env->qual_macro_empty[i] || allow_empty)) {
+        (env->qual_macro_empty[i] == 0 ||
+         (allow_empty && env->qual_macro_empty[i] == 1))) {
       *out_is_qm = 1;
       return CDD_C_SUCCESS;
     }
@@ -215,6 +216,11 @@ sem_index_define_token(cdd_cst_scope_env_t *env, const cdd_token_t *def_tok) {
     }
     if (p + 1 < len && raw[p] == '/' && raw[p + 1] == '/')
       break;
+    if (!saw_tok && (raw[p] == '{' || raw[p] == ';')) {
+      is_empty = 2;
+      saw_tok = 1;
+      break;
+    }
     if (isalpha((unsigned char)raw[p]) || raw[p] == '_') {
       size_t ws = p;
       size_t wl;
@@ -288,7 +294,8 @@ sem_index_define_token(cdd_cst_scope_env_t *env, const cdd_token_t *def_tok) {
 
   for (k = 0; k < env->num_qual_macros; k++) {
     if (strcmp(env->qual_macros[k], mname) == 0) {
-      env->qual_macro_empty[k] = env->qual_macro_empty[k] && is_empty;
+      if (env->qual_macro_empty[k] != is_empty)
+        env->qual_macro_empty[k] = 0;
       return CDD_C_SUCCESS;
     }
   }
@@ -968,6 +975,42 @@ sem_analyze_children_in_scope(cdd_cst_scope_env_t *env, cdd_cst_node_t *node,
 }
 
 /**
+ * @brief Enters a function scope, registers parameters `utoks(lp_i..rp_i)`,
+ * analyzes `blk_ch`, and leaves the function scope for a function definition
+ * nested inside a preprocessor conditional block.
+ *
+ * @param[in,out] env Scope environment to populate.
+ * @param[in] utoks Collected header tokens preceding `blk_ch`.
+ * @param[in] lp_i Index of opening `(` of parameter list in `utoks`.
+ * @param[in] rp_i Index of matching `)` of parameter list in `utoks`.
+ * @param[in] blk_ch Function body CST block node.
+ * @param[in,out] ctx Active semantic scan state.
+ * @param[in] bind_ast Non-zero to bind `scope->ast_node` pointers.
+ * @return CDD_C_SUCCESS on success, or an error code.
+ */
+static NO_DISCARD cdd_c_error_t sem_analyze_preproc_fn_body(
+    cdd_cst_scope_env_t *env, const cdd_token_t *const *utoks, size_t lp_i,
+    size_t rp_i, cdd_cst_node_t *blk_ch, struct cdd_semantic_scan_ctx_t *ctx,
+    int bind_ast) {
+  cdd_c_error_t rc = cdd_cst_scope_enter(env, CDD_CST_SCOPE_FUNCTION);
+  if (rc != CDD_C_SUCCESS)
+    return rc;
+  if (bind_ast)
+    env->current_scope->ast_node = blk_ch;
+  if (rp_i > lp_i + 1) {
+    rc = sem_parse_fn_params(env, &utoks[lp_i + 1], rp_i - lp_i - 1);
+    if (rc != CDD_C_SUCCESS) {
+      return cdd_c_keep_err(rc, cdd_cst_scope_leave(env));
+    }
+  }
+  rc = analyze_node_ctx(env, blk_ch, ctx, bind_ast);
+  if (rc != CDD_C_SUCCESS) {
+    return cdd_c_keep_err(rc, cdd_cst_scope_leave(env));
+  }
+  return cdd_cst_scope_leave(env);
+}
+
+/**
  * @brief Analyzes a CST node and its children to populate scopes, tags,
  * typedefs, functions, parameters, variables, and included headers.
  *
@@ -1247,7 +1290,9 @@ static cdd_c_error_t analyze_node_ctx(cdd_cst_scope_env_t *env,
                 if (rc != CDD_C_SUCCESS)
                   return rc;
                 ci++;
-                rc = analyze_node_ctx(env, blk_ch, ctx, bind_ast);
+                rc = is_fn ? sem_analyze_preproc_fn_body(env, utoks, lp_i, rp_i,
+                                                         blk_ch, ctx, bind_ast)
+                           : analyze_node_ctx(env, blk_ch, ctx, bind_ast);
                 if (rc != CDD_C_SUCCESS)
                   return rc;
                 handled_blk = 1;

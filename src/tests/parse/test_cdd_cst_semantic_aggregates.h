@@ -484,6 +484,7 @@ TEST test_cdd_cst_semantic_header_qual_macros_and_multihop(void) {
       "void (* my_local_cond_q g_fp_qual)(int);\n"
       "int (**g_fp_dbl)(int);\n"
       "char * my_empty_qual * g_pp_emp;\n"
+      "char * my_stmt_blk * g_pp_not_qm;\n"
       "char * my_attr_qual g_p_qm;\n"
       "int * volatile g_p_vol;\n"
       "int my_empty_qual;\n"
@@ -517,7 +518,11 @@ TEST test_cdd_cst_semantic_header_qual_macros_and_multihop(void) {
       "#define my_dup_e2c\n"
       "#define my_dup_e2c const\n"
       "#define my_dup_c2c const\n"
-      "#define my_dup_c2c volatile\n");
+      "#define my_dup_c2c volatile\n"
+      "#define my_stmt_blk { int z = 0; }\n"
+      "#define my_stmt_blk { int z = 1; }\n"
+      "#define my_stmt_semi ;\n"
+      "#define my_bad_q_blk const { }\n");
   qpos += (size_t)CDD_SNPRINTF(
       hdr_q + qpos, sizeof(hdr_q) - qpos,
       "#define my_chained_emp my_empty_qual\n"

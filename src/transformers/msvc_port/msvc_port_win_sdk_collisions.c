@@ -610,6 +610,146 @@ static NO_DISCARD cdd_c_error_t msvc_apply_shadow_rename(
         tk->kind == CDD_TOKEN_ASSIGN || tk->kind == CDD_TOKEN_COMMA) {
       pend_agg = 0;
     }
+    if (agg_bd < 0 && tk->kind == CDD_TOKEN_PREPROC_DEFINE) {
+      const char *s = (const char *)tk->start;
+      size_t len = tk->length;
+      size_t p = 0;
+      size_t mn_s = 0;
+      size_t body_s = 0;
+      int shadows_mparam = 0;
+      rc = c_low_skip_hspace(s, 1, len, &p);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      {
+        rc = c_low_skip_hspace(s, p + 6, len, &mn_s);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        body_s = mn_s;
+        while (body_s < len && C_LOW_IS_ID_CHAR(s[body_s]))
+          body_s++;
+        if (body_s - mn_s == old_l && memcmp(s + mn_s, old_nm, old_l) == 0) {
+          shadows_mparam = 1;
+        }
+        if (body_s < len && s[body_s] == '(') {
+          size_t mp = body_s + 1;
+          while (mp < len && s[mp] != ')') {
+            if (C_LOW_IS_ID_START(s[mp])) {
+              size_t me = mp + 1;
+              while (me < len && C_LOW_IS_ID_CHAR(s[me]))
+                me++;
+              if (me - mp == old_l && memcmp(s + mp, old_nm, old_l) == 0)
+                shadows_mparam = 1;
+              mp = me;
+            } else {
+              mp++;
+            }
+          }
+          body_s = (mp < len) ? (mp + 1) : mp;
+        }
+        if (!shadows_mparam && body_s < len) {
+          struct c_low_strbuf_t sb;
+          size_t dk = body_s;
+          int def_chg = 0;
+          memset(&sb, 0, sizeof(sb));
+          rc = c_low_sb_append_len(&sb, s, body_s);
+          if (rc != CDD_C_SUCCESS) {
+            return cdd_c_keep_err(rc, c_low_sb_free(&sb));
+          }
+          while (dk < len) {
+            if (s[dk] == '"' || s[dk] == '\'') {
+              size_t qe = dk;
+              rc = c_low_scan_quoted(s, dk, len, &qe);
+              if (rc != CDD_C_SUCCESS) {
+                return cdd_c_keep_err(rc, c_low_sb_free(&sb));
+              }
+              rc = c_low_sb_append_len(&sb, s + dk, qe - dk);
+              if (rc != CDD_C_SUCCESS) {
+                return cdd_c_keep_err(rc, c_low_sb_free(&sb));
+              }
+              dk = qe;
+              continue;
+            }
+            if (C_LOW_IS_ID_START(s[dk])) {
+              size_t ie = dk + 1;
+              int do_ren = 0;
+              while (ie < len && C_LOW_IS_ID_CHAR(s[ie]))
+                ie++;
+              if (ie - dk == old_l && memcmp(s + dk, old_nm, old_l) == 0) {
+                size_t bk = dk;
+                size_t fk = ie;
+                int bad_adj = 0;
+                while (bk > body_s && strchr(" \t\\\r\n", s[bk - 1]) != NULL) {
+                  bk--;
+                }
+                if (bk > body_s && (s[bk - 1] == '.' || s[bk - 1] == '#' ||
+                                    (bk > body_s + 1 && s[bk - 2] == '-' &&
+                                     s[bk - 1] == '>'))) {
+                  bad_adj = 1;
+                } else if (bk > body_s && C_LOW_IS_ID_CHAR(s[bk - 1])) {
+                  static const char *const k_tag_kws[4] = {"struct", "union",
+                                                           "enum", "goto"};
+                  size_t ws = bk - 1;
+                  size_t ki;
+                  while (ws > body_s && C_LOW_IS_ID_CHAR(s[ws - 1]))
+                    ws--;
+                  for (ki = 0; ki < 4; ki++) {
+                    size_t kwl = strlen(k_tag_kws[ki]);
+                    if (bk - ws == kwl &&
+                        memcmp(s + ws, k_tag_kws[ki], kwl) == 0) {
+                      bad_adj = 1;
+                      break;
+                    }
+                  }
+                }
+                while (fk < len && strchr(" \t", s[fk]) != NULL)
+                  fk++;
+                if (fk + 1 < len && s[fk] == '#' && s[fk + 1] == '#')
+                  bad_adj = 1;
+                do_ren = !bad_adj;
+              }
+              if (do_ren) {
+                rc = c_low_sb_append_len(&sb, new_nm, new_l);
+                if (rc != CDD_C_SUCCESS) {
+                  return cdd_c_keep_err(rc, c_low_sb_free(&sb));
+                }
+                def_chg = 1;
+              } else {
+                rc = c_low_sb_append_len(&sb, s + dk, ie - dk);
+                if (rc != CDD_C_SUCCESS) {
+                  return cdd_c_keep_err(rc, c_low_sb_free(&sb));
+                }
+              }
+              dk = ie;
+              continue;
+            }
+            rc = c_low_sb_append_len(&sb, s + dk, 1);
+            if (rc != CDD_C_SUCCESS) {
+              return cdd_c_keep_err(rc, c_low_sb_free(&sb));
+            }
+            dk++;
+          }
+          if (def_chg) {
+            const char *def_p = NULL;
+            size_t olen = sb.len;
+            rc = cdd_pool_string_safe(tree, sb.data, &def_p);
+            if (rc != CDD_C_SUCCESS) {
+              return cdd_c_keep_err(rc, c_low_sb_free(&sb));
+            }
+            rc = c_low_sb_free(&sb);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+            rc = replace_token_with_text(tree, tk, tk->kind, def_p, olen);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+          } else {
+            rc = c_low_sb_free(&sb);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+          }
+        }
+      }
+      continue;
+    }
     if (agg_bd >= 0 || tk->kind != CDD_TOKEN_IDENTIFIER ||
         tk->length != old_l || memcmp(tk->start, old_nm, old_l) != 0) {
       continue;
@@ -653,12 +793,13 @@ static NO_DISCARD cdd_c_error_t msvc_apply_shadow_rename(
  * @param[in] toks Base token array.
  * @param[in] fn_start_tok Start token index of the function.
  * @param[in] gname Global variable name.
+ * @param[in] from_hdr 1 if `gname` was imported from an included header.
  * @param[out] out_vis Set to 1 if `gname` is in scope at `fn_start_tok`.
  * @return CDD_C_SUCCESS or error code.
  */
-static NO_DISCARD cdd_c_error_t
-msvc_is_global_var_visible_before(const cdd_token_t *toks, size_t fn_start_tok,
-                                  const char *gname, int *out_vis) {
+static NO_DISCARD cdd_c_error_t msvc_is_global_var_visible_before(
+    const cdd_token_t *toks, size_t fn_start_tok, const char *gname,
+    int from_hdr, int *out_vis) {
   static const char *const k_crt_stream_syms[] = {"stdin", "stdout", "stderr",
                                                   "errno", "environ"};
   static const char *const k_agg_kws[] = {"struct", "union", "enum"};
@@ -672,28 +813,79 @@ msvc_is_global_var_visible_before(const cdd_token_t *toks, size_t fn_start_tok,
     if (strcmp(gname, k_crt_stream_syms[i]) == 0)
       return CDD_C_SUCCESS;
   }
+  if (from_hdr) {
+    for (i = 0; i < fn_start_tok; i++) {
+      if (toks[i].kind == CDD_TOKEN_PREPROC_INCLUDE) {
+        *out_vis = 1;
+        return CDD_C_SUCCESS;
+      }
+    }
+    return CDD_C_SUCCESS;
+  }
   memset(&pp, 0, sizeof(pp));
-  for (i = 0; i < fn_start_tok; i++) {
-    int pbd = pp.bd;
-    if (toks[i].length == 0)
-      continue;
-    rc = msvc_pp_brace_step(&pp, &toks[i]);
-    if (rc != CDD_C_SUCCESS)
-      return rc;
-    if (pbd == 0 && toks[i].kind == CDD_TOKEN_IDENTIFIER &&
-        toks[i].length == gl && memcmp(toks[i].start, gname, gl) == 0) {
-      size_t pk = 0;
-      int prev_agg = 0;
-      rc = c_low_prev_nz(toks, i, &pk);
-      if (rc != CDD_C_SUCCESS)
-        return rc;
-      rc = msvc_tok_in_words(&toks[pk - 1], k_agg_kws, 3, &prev_agg);
-      if (rc != CDD_C_SUCCESS)
-        return rc;
-      if (prev_agg)
+  {
+    int pd = 0;
+    int in_fn_params = 0;
+    for (i = 0; i < fn_start_tok; i++) {
+      int pbd = pp.bd;
+      if (toks[i].length == 0)
         continue;
-      *out_vis = 1;
-      return CDD_C_SUCCESS;
+      rc = msvc_pp_brace_step(&pp, &toks[i]);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      if (pbd != 0) {
+        pd = 0;
+        in_fn_params = 0;
+        continue;
+      }
+      if (toks[i].kind == CDD_TOKEN_SEMICOLON ||
+          toks[i].kind == CDD_TOKEN_LBRACE) {
+        pd = 0;
+        in_fn_params = 0;
+        continue;
+      }
+      if (toks[i].kind == CDD_TOKEN_LPAREN) {
+        if (pd == 0) {
+          size_t pk = 0;
+          rc = c_low_prev_nz(toks, i, &pk);
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          if (pk > 0 && toks[pk - 1].kind == CDD_TOKEN_IDENTIFIER)
+            in_fn_params = 1;
+        }
+        pd++;
+        continue;
+      }
+      if (toks[i].kind == CDD_TOKEN_RPAREN) {
+        pd -= (pd > 0);
+        if (pd == 0)
+          in_fn_params = 0;
+        continue;
+      }
+      if (!in_fn_params && toks[i].kind == CDD_TOKEN_IDENTIFIER &&
+          toks[i].length == gl && memcmp(toks[i].start, gname, gl) == 0) {
+        size_t pk = 0;
+        size_t nk = 0;
+        int prev_agg = 0;
+        rc = c_low_prev_nz(toks, i, &pk);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        if (pk > 0) {
+          rc = msvc_tok_in_words(&toks[pk - 1], k_agg_kws, 3, &prev_agg);
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          if (prev_agg)
+            continue;
+        }
+        rc = c_low_next_nz(toks, i + 1, fn_start_tok + 1, &nk);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        if (pd == 0 && toks[nk].kind == CDD_TOKEN_LPAREN) {
+          continue;
+        }
+        *out_vis = 1;
+        return CDD_C_SUCCESS;
+      }
     }
   }
   return CDD_C_SUCCESS;
@@ -754,7 +946,8 @@ static NO_DISCARD cdd_c_error_t msvc_register_or_rename_local(
          gsym = gsym->next) {
       if (gsym->kind == CDD_CST_SYMBOL_VARIABLE &&
           strcmp(gsym->name, vnm) == 0) {
-        rc = msvc_is_global_var_visible_before(toks, fn_start_tok, vnm, &hides);
+        rc = msvc_is_global_var_visible_before(toks, fn_start_tok, vnm,
+                                               gsym->decl_node == NULL, &hides);
         if (rc != CDD_C_SUCCESS)
           return rc;
         if (hides)
@@ -816,14 +1009,17 @@ NO_DISCARD cdd_c_error_t msvc_alpha_rename_shadowed_vars(
     size_t num_locals = 0;
     size_t cap_locals = 0;
     size_t scope_ends[64];
+    int scope_pp_d[64];
     int cur_depth = 0;
     int agg_depth = -1;
     int pd = 0;
+    int pp_d = 0;
     size_t st_s;
     size_t pi;
     size_t i;
 
     scope_ends[0] = fn->end_tok;
+    scope_pp_d[0] = 0;
     rc =
         msvc_extract_fn_param_decls(toks, sem_env, fn, params, 32, &num_params);
     if (rc != CDD_C_SUCCESS)
@@ -865,6 +1061,12 @@ NO_DISCARD cdd_c_error_t msvc_alpha_rename_shadowed_vars(
         return rc;
       }
       if (is_pp) {
+        if (t->kind == CDD_TOKEN_PREPROC_IFDEF ||
+            t->kind == CDD_TOKEN_PREPROC_IFNDEF) {
+          pp_d++;
+        } else if (t->kind == CDD_TOKEN_PREPROC_ENDIF) {
+          pp_d -= (pp_d > 0);
+        }
         if (pd == 0)
           st_s = i + 1;
         continue;
@@ -902,9 +1104,9 @@ NO_DISCARD cdd_c_error_t msvc_alpha_rename_shadowed_vars(
             C_CDD_FREE(locals);
             return rc;
           }
-          rc = msvc_parse_stmt_var_decls(toks, fsc, flp + 1, semi1, &fis_decl,
-                                         &fis_ext, fbty, sizeof(fbty), fdecls,
-                                         16, &nfdecls);
+          rc = msvc_parse_stmt_var_decls(toks, sem_env, fsc, flp + 1, semi1,
+                                         &fis_decl, &fis_ext, fbty,
+                                         sizeof(fbty), fdecls, 16, &nfdecls);
           if (rc != CDD_C_SUCCESS) {
             C_CDD_FREE(locals);
             return rc;
@@ -918,6 +1120,7 @@ NO_DISCARD cdd_c_error_t msvc_alpha_rename_shadowed_vars(
             }
             cur_depth++;
             scope_ends[cur_depth] = body_end;
+            scope_pp_d[cur_depth] = pp_d;
             for (di = 0; di < nfdecls; di++) {
               rc = msvc_register_or_rename_local(
                   tree, sem_env, fn->start_tok, fdecls[di].id_tok, cur_depth,
@@ -951,6 +1154,7 @@ NO_DISCARD cdd_c_error_t msvc_alpha_rename_shadowed_vars(
         if (cur_depth + 1 < 64) {
           cur_depth++;
           scope_ends[cur_depth] = (rb <= fn->end_tok) ? rb : fn->end_tok;
+          scope_pp_d[cur_depth] = pp_d;
           if (is_agg && agg_depth < 0)
             agg_depth = cur_depth;
         }
@@ -1008,13 +1212,14 @@ NO_DISCARD cdd_c_error_t msvc_alpha_rename_shadowed_vars(
           C_CDD_FREE(locals);
           return rc;
         }
-        rc = msvc_parse_stmt_var_decls(toks, cur_sc, st_s, i, &is_decl, &is_ext,
-                                       bty, sizeof(bty), decls, 16, &ndecls);
+        rc = msvc_parse_stmt_var_decls(toks, sem_env, cur_sc, st_s, i, &is_decl,
+                                       &is_ext, bty, sizeof(bty), decls, 16,
+                                       &ndecls);
         if (rc != CDD_C_SUCCESS) {
           C_CDD_FREE(locals);
           return rc;
         }
-        if (is_decl && !is_ext) {
+        if (is_decl && !is_ext && pp_d == scope_pp_d[cur_depth]) {
           size_t di;
           size_t sc_end = scope_ends[cur_depth];
           for (di = 0; di < ndecls; di++) {
@@ -1043,12 +1248,13 @@ NO_DISCARD cdd_c_error_t msvc_ext_apply_win_sdk_collisions(
     cdd_cst_tree_t *tree, struct msvc_ext_ctx_t *ctx) {
   size_t i;
   cdd_c_error_t rc = CDD_C_SUCCESS;
-  static const char *const k_sdk_macros[22] = {
-      "ERROR",       "DELETE",  "IN",     "OUT",       "OPTIONAL",
-      "LoadString",  "VOID",    "IGNORE", "STRICT",    "DIFFERENCE",
-      "TRANSPARENT", "small",   "near",   "far",       "interface",
-      "OBJ_BITMAP",  "min",     "max",    "SSIZE_MAX", "TRUE",
-      "FALSE",       "PIPE_BUF"};
+  static const char *const k_sdk_macros[26] = {
+      "ERROR",       "DELETE",   "IN",     "OUT",       "OPTIONAL",
+      "LoadString",  "VOID",     "IGNORE", "STRICT",    "DIFFERENCE",
+      "TRANSPARENT", "small",    "near",   "far",       "interface",
+      "OBJ_BITMAP",  "min",      "max",    "SSIZE_MAX", "TRUE",
+      "FALSE",       "PIPE_BUF", "ALIGN1", "ALIGN2",    "ALIGN4",
+      "fork"};
   static const char *const k_sdk_renames[17] = {
       "WORD", "HFILE", "DWORD", "BOOL",   "BOOLEAN", "BYTE",
       "CHAR", "UCHAR", "SHORT", "USHORT", "INT",     "UINT",
@@ -1063,7 +1269,7 @@ NO_DISCARD cdd_c_error_t msvc_ext_apply_win_sdk_collisions(
   int in_enum_body = 0;
   int enum_bd = 0;
   int in_decl_stmt = 0;
-  char (*fn_td_names)[64] = NULL;
+  char(*fn_td_names)[64] = NULL;
   size_t num_fn_tds = 0;
   size_t cap_fn_tds = 0;
   for (i = 0; i < tree->base_tokens->size; i++) {
@@ -1094,7 +1300,7 @@ NO_DISCARD cdd_c_error_t msvc_ext_apply_win_sdk_collisions(
             dk++;
           }
           id_l = dk - id_s;
-          for (mi = 0; mi < 22; mi++) {
+          for (mi = 0; mi < 26; mi++) {
             size_t ml = strlen(k_sdk_macros[mi]);
             if (id_l == ml && memcmp(dp + id_s, k_sdk_macros[mi], ml) == 0) {
               tu_defined_macro_mask |= ((uint64_t)1 << mi);
@@ -1173,6 +1379,17 @@ NO_DISCARD cdd_c_error_t msvc_ext_apply_win_sdk_collisions(
                 t->length == ml &&
                 memcmp(t->start, k_sdk_macros[mi], ml) == 0) {
               int is_decl = 0;
+              if (mi == 16 || mi == 17) {
+                size_t nx_m = 0;
+                rc = c_low_next_nz(tree->base_tokens->tokens, i + 1,
+                                   tree->base_tokens->size, &nx_m);
+                if (rc != CDD_C_SUCCESS)
+                  goto cleanup;
+                if (nx_m >= tree->base_tokens->size ||
+                    tree->base_tokens->tokens[nx_m].kind != CDD_TOKEN_LPAREN) {
+                  break;
+                }
+              }
               rc = msvc_is_user_c_decl(tree->base_tokens->tokens,
                                        tree->base_tokens->size, i, in_enum_body,
                                        enum_bd, top_bd, top_pd, in_decl_stmt,

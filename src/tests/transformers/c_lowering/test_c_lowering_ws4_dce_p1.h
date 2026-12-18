@@ -969,29 +969,38 @@ TEST test_c_lowering_ws4_65_compound_literals_and_desig_inits(void) {
 
   /* Bullet 5: Empty `{}` initializer lowering across ALL target profiles */
   {
-    static const char k_empty_br[] = "struct EIn { int a; };\n"
-                                     "struct EOut { struct EIn in; int b; };\n"
-                                     "struct EIn g_eb1 = {};\n"
-                                     "struct EOut g_eb2 = { {}, {} };\n"
-                                     "struct EIn g_eb3 = (struct EIn){};\n"
-                                     "void empty_fn(void) {}\n"
-                                     "int test_eb(int x) {\n"
-                                     "  mbstate_t mbst = {};\n"
-                                     "  struct EOut eo = { {}, {} };\n"
-                                     "  mbst = (mbstate_t){};\n"
-                                     "  if (x) {}\n"
-                                     "  while (0) {}\n"
-                                     "  for (; 0; ) {}\n"
-                                     "  switch (x) { default: break; }\n"
-                                     "  switch (x) {}\n"
-                                     "  return eo.b + (int)sizeof(mbst);\n"
-                                     "}\n";
+    static const char k_empty_br_a[] =
+        "struct EIn { int a; };\n"
+        "struct EOut { struct EIn in; int b; };\n"
+        "struct EIn g_eb1 = {};\n"
+        "struct EOut g_eb2 = { {}, {} };\n"
+        "struct EIn g_eb3 = (struct EIn){};\n"
+        "void empty_fn(void) {}\n"
+        "int test_eb(int x) {\n"
+        "  mbstate_t mbst = {};\n"
+        "  struct EOut eo = { {}, {} };\n"
+        "  mbst = (mbstate_t){};\n"
+        "  if (x) {}\n"
+        "  while (0) {}\n"
+        "  for (; 0; ) {}\n";
+    static const char k_empty_br_b[] =
+        "  switch (x) { default: break; }\n"
+        "  switch (x) {}\n"
+        "  TEST_BLK(\"suite\", (1)) { while (x) {} }\n"
+        "  { void inner_emp() {} int se = ({ while (x) {} 1; }); (void)se; }\n"
+        "  if (x < 0) return (int)sizeof (struct EIn){};\n"
+        "  return eo.b + (int)sizeof(mbst);\n"
+        "}\n"
+        "struct EIn ret_eb(void) { return (struct EIn){}; }\n";
+    char k_empty_br[768];
     static const cdd_target_msvc_profile_t k_profs[] = {
         CDD_TARGET_PROFILE_DEFAULT,     CDD_TARGET_PROFILE_MSVC_MODERN,
         CDD_TARGET_PROFILE_MSVC_LEGACY, CDD_TARGET_PROFILE_WATCOM,
         CDD_TARGET_PROFILE_ISO_C89,     CDD_TARGET_PROFILE_ISO_C99,
         CDD_TARGET_PROFILE_ISO_C11};
     size_t pi;
+    CDD_SNPRINTF(k_empty_br, sizeof(k_empty_br), "%s%s", k_empty_br_a,
+                 k_empty_br_b);
     for (pi = 0; pi < sizeof(k_profs) / sizeof(k_profs[0]); pi++) {
       memset(&cfg, 0, sizeof(cfg));
       cfg.target_profile = k_profs[pi];
@@ -1003,6 +1012,8 @@ TEST test_c_lowering_ws4_65_compound_literals_and_desig_inits(void) {
       ASSERT(strstr(out, "{ {}") == NULL);
       ASSERT(strstr(out, "void empty_fn(void) {}") != NULL);
       ASSERT(strstr(out, "if (x) {}") != NULL);
+      ASSERT(strstr(out, "while (x) {}") != NULL);
+      ASSERT(strstr(out, "while (x) { 0 }") == NULL);
       free(out);
       out = NULL;
       ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
@@ -1300,6 +1311,7 @@ TEST test_c_lowering_ws4_65_compound_literals_and_desig_inits(void) {
 
         "struct Eb65 { int a; };\n"
         "struct Eb65 g_eb65 = (struct Eb65){};\n"
+        "struct Eb65 ret_eb65(void) { return (struct Eb65){}; }\n"
         "int flt_65_c(int x) {\n"
         "  struct Eb65 e = {};\n"
         "  e = (struct Eb65){};\n"
@@ -1307,7 +1319,8 @@ TEST test_c_lowering_ws4_65_compound_literals_and_desig_inits(void) {
         "  while (0) {}\n"
         "  for (; 0; ) {}\n"
         "  switch (x) {}\n"
-        "  return e.a;\n"
+        "  TEST_BLK65(\"t\") { while (x) {} }\n"
+        "  return e.a + (int)sizeof (struct Eb65){};\n"
         "}\n"};
     size_t fi;
     memset(&cfg, 0, sizeof(cfg));

@@ -784,7 +784,9 @@ static cdd_c_error_t c_low_format_slice(const cdd_token_t *toks, size_t s,
   for (k = s; k < e_excl; k++) {
     int cur_is_pp = 0;
     char sep = '\0';
-    if (toks[k].length == 0)
+    if (toks[k].length == 0 ||
+        (toks[k].kind == CDD_TOKEN_OTHER && toks[k].length == 1 &&
+         toks[k].start[0] == '\\'))
       continue;
     rc = c_low_is_pp_tok(&toks[k], &cur_is_pp);
     if (rc != CDD_C_SUCCESS)

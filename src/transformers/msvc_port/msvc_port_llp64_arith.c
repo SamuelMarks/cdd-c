@@ -121,7 +121,7 @@ static NO_DISCARD cdd_c_error_t msvc_is_llp64_64bit_int_arg(
         "time_t",   "__time64_t", "int64_t",   "uint64_t", "__int64"};
     size_t fn_id_a = 0;
     size_t sc_s = 0;
-    size_t sc_e = total > 0 ? total - 1 : 0;
+    size_t sc_e = total - 1;
     size_t k;
     rc = msvc_get_fn_id_at(fn_ranges, num_fns, as, &fn_id_a);
     if (rc != CDD_C_SUCCESS)
@@ -537,6 +537,21 @@ static NO_DISCARD cdd_c_error_t msvc_tok_64bit_ctx_kind(const cdd_token_t *tok,
   return CDD_C_SUCCESS;
 }
 
+/**
+ * @brief Scans a complete C unary/cast/postfix operand starting at `start_idx`
+ * (including chained prefix casts `-(size_t)align` and `-sizeof(T)`).
+ *
+ * @param[in] toks Base token array.
+ * @param[in] total Total tokens in `toks`.
+ * @param[in] sem_env Semantic scope environment.
+ * @param[in] start_idx Inclusive start index of unary operand.
+ * @param[out] out_end Exclusive end token index of unary operand.
+ * @return CDD_C_SUCCESS or error code.
+ */
+static NO_DISCARD cdd_c_error_t msvc_scan_full_unary_operand(
+    const cdd_token_t *toks, size_t total, const cdd_cst_scope_env_t *sem_env,
+    size_t start_idx, size_t *out_end);
+
 /*
  * @brief Widens `C4319` 32-bit `& ~(<mask>)` zero-extending bitwise-NOT masks
  * on 64-bit operands, `C4312` 32-bit integer/literal-to-pointer casts
@@ -581,24 +596,31 @@ NO_DISCARD cdd_c_error_t msvc_widen_c4319_c4312_c4334(
         int lhs_is_64 = 0;
         size_t lb = i;
         int lpd = 0;
+        int lbd = 0;
         while (lb > 0) {
           const cdd_token_t *lt = &toks[lb - 1];
           if (lt->kind == CDD_TOKEN_SEMICOLON || lt->kind == CDD_TOKEN_LBRACE ||
               lt->kind == CDD_TOKEN_RBRACE) {
             break;
           }
-          if (lt->kind == CDD_TOKEN_RPAREN || lt->kind == CDD_TOKEN_RBRACKET)
+          if (lt->kind == CDD_TOKEN_RBRACKET) {
+            lbd++;
+          } else if (lt->kind == CDD_TOKEN_LBRACKET) {
+            if (lbd == 0)
+              break;
+            lbd--;
+          } else if (lt->kind == CDD_TOKEN_RPAREN) {
             lpd++;
-          else if (lt->kind == CDD_TOKEN_LPAREN ||
-                   lt->kind == CDD_TOKEN_LBRACKET) {
+          } else if (lt->kind == CDD_TOKEN_LPAREN) {
             if (lpd == 0)
               break;
             lpd--;
-          } else if (lpd == 0 && (lt->kind == CDD_TOKEN_ASSIGN ||
-                                  lt->kind == CDD_TOKEN_COMMA)) {
+          } else if (lpd == 0 && lbd == 0 &&
+                     (lt->kind == CDD_TOKEN_ASSIGN ||
+                      lt->kind == CDD_TOKEN_COMMA)) {
             break;
           }
-          {
+          if (lbd == 0) {
             int tk64 = 0;
             rc = msvc_tok_64bit_ctx_kind(lt, &tk64);
             if (rc != CDD_C_SUCCESS)
@@ -607,16 +629,16 @@ NO_DISCARD cdd_c_error_t msvc_widen_c4319_c4312_c4334(
               lhs_is_64 = 1;
               break;
             }
-          }
-          if (lt->kind == CDD_TOKEN_IDENTIFIER) {
-            int wk = 0;
-            rc = msvc_lookup_var_int_width(toks, fn_ranges, num_fns, lb - 1, lt,
-                                           &wk);
-            if (rc != CDD_C_SUCCESS)
-              return rc;
-            if (wk >= 3) {
-              lhs_is_64 = 1;
-              break;
+            if (lt->kind == CDD_TOKEN_IDENTIFIER) {
+              int wk = 0;
+              rc = msvc_lookup_var_int_width(toks, fn_ranges, num_fns, lb - 1,
+                                             lt, &wk);
+              if (rc != CDD_C_SUCCESS)
+                return rc;
+              if (wk >= 3) {
+                lhs_is_64 = 1;
+                break;
+              }
             }
           }
           lb--;
@@ -628,7 +650,7 @@ NO_DISCARD cdd_c_error_t msvc_widen_c4319_c4312_c4334(
           size_t us;
           size_t ue;
           int mask_already_64 = 0;
-          rc = msvc_scan_cast_operand_end(toks, n_toks, ms, &me);
+          rc = msvc_scan_full_unary_operand(toks, n_toks, sem_env, ms, &me);
           if (rc != CDD_C_SUCCESS)
             return rc;
           us = ms;
@@ -664,6 +686,17 @@ NO_DISCARD cdd_c_error_t msvc_widen_c4319_c4312_c4334(
             if (rc != CDD_C_SUCCESS)
               return rc;
             if (mwk >= 3)
+              mask_already_64 = 1;
+          }
+          if (!mask_already_64) {
+            struct msvc_scalar_type_t m_ty;
+            int m_nn = 0;
+            int m_neg = 0;
+            rc = msvc_eval_span_scalar_type(toks, fn_ranges, num_fns, sem_env,
+                                            us, ue, &m_ty, &m_nn, &m_neg);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+            if (m_ty.kind == 1 && m_ty.rank >= 60)
               mask_already_64 = 1;
           }
           if (!mask_already_64) {
@@ -802,7 +835,7 @@ NO_DISCARD cdd_c_error_t msvc_widen_c4319_c4312_c4334(
         toks[i + 1].leading_trivia == NULL &&
         !(toks[i + 2].kind == CDD_TOKEN_ASSIGN &&
           toks[i + 2].leading_trivia == NULL) &&
-        toks[i - 1].kind == CDD_TOKEN_NUMBER &&
+        toks[i - 1].length > 0 && toks[i - 1].kind == CDD_TOKEN_NUMBER &&
         !(i >= 2 && toks[i - 2].kind == CDD_TOKEN_RPAREN)) {
       const cdd_token_t *nt = &toks[i - 1];
       const char *ns = (const char *)nt->start;
@@ -993,17 +1026,7 @@ NO_DISCARD cdd_c_error_t msvc_widen_c4319_c4312_c4334(
   return CDD_C_SUCCESS;
 }
 
-/**
- * @brief Scans a complete C unary/cast/postfix operand starting at `start_idx`
- * (including chained prefix casts `-(size_t)align` and `-sizeof(T)`).
- *
- * @param[in] toks Base token array.
- * @param[in] total Total tokens in `toks`.
- * @param[in] sem_env Semantic scope environment.
- * @param[in] start_idx Inclusive start index of unary operand.
- * @param[out] out_end Exclusive end token index of unary operand.
- * @return CDD_C_SUCCESS or error code.
- */
+/* Scans a complete C unary/cast/postfix operand starting at `start_idx`. */
 static NO_DISCARD cdd_c_error_t msvc_scan_full_unary_operand(
     const cdd_token_t *toks, size_t total, const cdd_cst_scope_env_t *sem_env,
     size_t start_idx, size_t *out_end) {
@@ -1160,8 +1183,8 @@ static NO_DISCARD cdd_c_error_t msvc_scan_full_unary_operand(
 NO_DISCARD cdd_c_error_t msvc_rewrite_unsigned_unary_neg(
     cdd_cst_tree_t *tree, const struct msvc_fn_range_t *fn_ranges,
     size_t num_fns, const cdd_cst_scope_env_t *sem_env) {
-  static const char *const k_unary_kws[] = {"return", "case", "sizeof", "else",
-                                            "do"};
+  static const char *const k_unary_kws[] = {"return", "case", "else", "do",
+                                            "sizeof"};
   cdd_token_t *toks = tree->base_tokens->tokens;
   size_t total = tree->base_tokens->size;
   size_t i;
@@ -1234,7 +1257,7 @@ NO_DISCARD cdd_c_error_t msvc_rewrite_unsigned_unary_neg(
             if (rc != CDD_C_SUCCESS)
               return rc;
             if (!is_hdr_kw) {
-              rc = msvc_tok_in_words(&toks[b4 - 1], k_unary_kws, 5, &is_ukw);
+              rc = msvc_tok_in_words(&toks[b4 - 1], k_unary_kws, 4, &is_ukw);
               if (rc != CDD_C_SUCCESS)
                 return rc;
               if (!is_ukw)
