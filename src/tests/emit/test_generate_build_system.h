@@ -81,6 +81,8 @@ TEST test_gen_cmake_with_tests(void) {
   ASSERT_EQ(0, rc);
 
   ASSERT(strstr(content, "enable_testing()"));
+  ASSERT(strstr(content, "FetchContent_MakeAvailable(greatest)"));
+  ASSERT(strstr(content, "greatest::greatest"));
 
   free(content);
   remove(out_file);

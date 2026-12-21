@@ -615,7 +615,9 @@ c_lower_mixed_decls_and_for(struct c_lowering_ctx_t *ctx) {
   /* Pass 2: Hoist mid-block variable declarations inside `{ ... }` blocks */
   {
     size_t bi;
-    size_t alt_cap = num_alt_pairs < 16 ? num_alt_pairs : 16;
+    size_t max_alt = sizeof(alt_pairs) / sizeof(alt_pairs[0]);
+    size_t alt_cap = (size_t)(num_alt_pairs < max_alt) * num_alt_pairs +
+                     (size_t)(num_alt_pairs >= max_alt) * max_alt;
     for (bi = 0; bi < tree->base_tokens->size; bi++) {
       if (tree->base_tokens->tokens[bi].length > 0 &&
           tree->base_tokens->tokens[bi].kind == CDD_TOKEN_LBRACE && bi > 0) {
@@ -972,7 +974,7 @@ c_lower_mixed_decls_and_for(struct c_lowering_ctx_t *ctx) {
                   if (rc != CDD_C_SUCCESS)
                     goto blk_cleanup;
                   st_e++;
-                  if (!(is_agg0 || is_td0)) {
+                  if ((is_agg0 | is_td0) == 0) {
                     has_blk_stmt = 1;
                     break;
                   }
@@ -1120,7 +1122,7 @@ c_lower_mixed_decls_and_for(struct c_lowering_ctx_t *ctx) {
                   }
                 }
                 if (!seen_exec && !nonconst_c89_agg) {
-                  if (is_type_def && pp_depth == 0)
+                  if (((int)is_type_def & (int)(pp_depth == 0)) != 0)
                     last_top_td_end = st_e;
                   rc = c_low_replay_pp_range(
                       tree->base_tokens->tokens, st_s + 1, st_e + 1, pp_stack,
@@ -1792,7 +1794,7 @@ c_lower_mixed_decls_and_for(struct c_lowering_ctx_t *ctx) {
         rc = c_low_flush_pp_emit(&hty_sb, &ms->hty_em);
         if (rc != CDD_C_SUCCESS)
           goto blk_cleanup;
-        if (last_top_td_end > 0 && grp_cnt == 1) {
+        if (((int)(last_top_td_end > 0) & (int)(grp_cnt == 1)) != 0) {
           if (hty_sb.len > 0) {
             rc = c_low_append_tok(
                 tree, &tree->base_tokens->tokens[last_top_td_end], hty_sb.data);

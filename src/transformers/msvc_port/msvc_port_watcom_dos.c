@@ -58,10 +58,14 @@ static NO_DISCARD cdd_c_error_t msvc_is_stmt_prefix_obj_macro(
     len = toks[i].length;
     while (ls < len) {
       size_t le = ls, p = 0, mn_s = 0, bp;
+      int prev_bs = 0;
       while (le < len) {
-        if (s[le] == '\n' && !(le > ls && s[le - 1] == '\\') &&
-            !(le > ls + 1 && s[le - 1] == '\r' && s[le - 2] == '\\')) {
+        char ch = s[le];
+        if (ch == '\n' && !prev_bs) {
           break;
+        }
+        if (ch != '\r') {
+          prev_bs = (ch == '\\');
         }
         le++;
       }
@@ -73,7 +77,7 @@ static NO_DISCARD cdd_c_error_t msvc_is_stmt_prefix_obj_macro(
         if (rc != CDD_C_SUCCESS)
           return rc;
         if (p + 6 < le && memcmp(s + p, "define", 6) == 0 &&
-            (s[p + 6] == ' ' || s[p + 6] == '\t')) {
+            isspace((unsigned char)s[p + 6])) {
           rc = c_low_skip_hspace(s, p + 6, le, &mn_s);
           if (rc != CDD_C_SUCCESS)
             return rc;
@@ -234,13 +238,13 @@ NO_DISCARD cdd_c_error_t msvc_parse_stmt_var_decls(
       rc = c_low_next_nz(toks, s1 + 1, st_semi + 1, &s2);
       if (rc != CDD_C_SUCCESS)
         return rc;
-      if (toks[s2].kind == CDD_TOKEN_SEMICOLON ||
-          toks[s2].kind == CDD_TOKEN_ASSIGN ||
-          toks[s2].kind == CDD_TOKEN_COMMA ||
-          toks[s2].kind == CDD_TOKEN_LBRACKET ||
-          toks[s2].kind == CDD_TOKEN_STAR ||
-          (toks[s2].kind >= CDD_TOKEN_KEYWORD_INT &&
-           toks[s2].kind <= CDD_TOKEN_IDENTIFIER)) {
+      if (((int)(toks[s2].kind == CDD_TOKEN_SEMICOLON) |
+           (int)(toks[s2].kind == CDD_TOKEN_ASSIGN) |
+           (int)(toks[s2].kind == CDD_TOKEN_COMMA) |
+           (int)(toks[s2].kind == CDD_TOKEN_LBRACKET) |
+           (int)(toks[s2].kind == CDD_TOKEN_STAR) |
+           ((int)(toks[s2].kind >= CDD_TOKEN_KEYWORD_INT) &
+            (int)(toks[s2].kind <= CDD_TOKEN_IDENTIFIER))) != 0) {
         looks_decl = 1;
       }
     } else if (toks[s1].kind == CDD_TOKEN_STAR) {
@@ -1386,7 +1390,7 @@ static NO_DISCARD cdd_c_error_t msvc_silence_unused_params(
         size_t hlp = hrp - 1;
         int hpd = 1;
         size_t fn_id_nx = 0;
-        while (hpd > 0 && hlp > fn->start_tok) {
+        while (((int)(hpd > 0) & (int)(hlp > fn->start_tok)) != 0) {
           rc = c_low_prev_nz(toks, hlp, &hlp);
           if (rc != CDD_C_SUCCESS)
             return rc;
@@ -1470,8 +1474,9 @@ static NO_DISCARD cdd_c_error_t msvc_silence_unused_params(
             if (rc != CDD_C_SUCCESS) {
               return cdd_c_keep_err(rc, c_low_sb_free(&sb));
             }
-            if (hw && !(sp > 0 && ts[sp - 1] == '.') &&
-                !(sp > 1 && ts[sp - 2] == '-' && ts[sp - 1] == '>')) {
+            if (hw &&
+                (((int)(sp > 0 && ts[sp - 1] == '.') |
+                  (int)(sp > 1 && memcmp(ts + sp - 2, "->", 2) == 0)) == 0)) {
               used = 1;
             }
           }

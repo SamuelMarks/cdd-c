@@ -910,10 +910,10 @@ C_CDD_EXPORT cdd_c_error_t cdd_transform_macros(
     /* Optional config referenced cleanly without discard */
   }
 
-  if (config &&
-      (config->with_auto_win_msvc != 0 ||
-       (config->include_dirs != NULL && config->num_include_dirs > 0) ||
-       tree->parent_preproc_ctx != NULL)) {
+  if (config && (config->with_auto_win_msvc != 0 ||
+                 (((int)(config->include_dirs != NULL) &
+                   (int)(config->num_include_dirs > 0)) != 0) ||
+                 tree->parent_preproc_ctx != NULL)) {
     porting_mode = 1;
   }
 

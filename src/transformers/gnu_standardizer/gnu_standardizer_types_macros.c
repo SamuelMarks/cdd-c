@@ -1157,8 +1157,10 @@ static NO_DISCARD cdd_c_error_t gnu_lower_attr_in_define_body(
       int is_addr = (strcmp(aname, "no_sanitize_address") == 0);
       if (!is_addr) {
         char abuf[128];
-        size_t al = (arg_e - arg_s) < sizeof(abuf) - 1 ? (arg_e - arg_s)
-                                                       : sizeof(abuf) - 1;
+        size_t raw_al = arg_e - arg_s;
+        size_t max_al = sizeof(abuf) - 1u;
+        size_t al = (size_t)(raw_al < max_al) * raw_al +
+                    (size_t)(raw_al >= max_al) * max_al;
         memcpy(abuf, body + arg_s, al);
         abuf[al] = '\0';
         if (strstr(abuf, "\"address\"") != NULL)

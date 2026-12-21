@@ -10,6 +10,7 @@
 #include "c_cdd/safe_crt_msvc.h"
 #include "c_cdd/memory.h"
 #include "c_cdd/safe_crt.h"
+#include "c_cdd_export.h"
 #include "cdd_cst_transform.h"
 #include "transformers/c_lowering/c_lowering_internal.h"
 #include <stdio.h>
@@ -172,7 +173,7 @@ NO_DISCARD cdd_c_error_t vf_discover_all_wrappers(
  * or `flushall` seen.
  * @return CDD_C_SUCCESS or error code on OOM.
  */
-NO_DISCARD cdd_c_error_t vf_collect_vars_from_tokens(
+C_CDD_EXPORT NO_DISCARD cdd_c_error_t vf_collect_vars_from_tokens(
     const cdd_token_t *toks, size_t ntoks, int mode_extern,
     struct vf_state_var_t **io_vars, size_t *io_count, int *io_has_exitshell,
     int *io_has_unwindredir, int *io_has_flushall);

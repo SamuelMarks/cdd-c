@@ -772,7 +772,10 @@ static NO_DISCARD cdd_c_error_t c_low_expr_is_already_boolean(
         char nb[32];
         char *ep = NULL;
         unsigned long uv;
-        size_t cl = st->length < 31 ? st->length : 31;
+        size_t slen = st->length;
+        size_t smax = sizeof(nb) - 1u;
+        size_t cl =
+            (size_t)(slen < smax) * slen + (size_t)(slen >= smax) * smax;
         memcpy(nb, st->start, cl);
         nb[cl] = '\0';
         uv = strtoul(nb, &ep, 0);

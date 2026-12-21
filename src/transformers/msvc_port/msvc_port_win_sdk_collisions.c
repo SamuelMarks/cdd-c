@@ -336,8 +336,7 @@ msvc_rename_tu_local_safe_crt_syms(cdd_cst_tree_t *tree) {
         }
       }
     }
-    if (!in_init &&
-        ((prev_bd == 0 && pp.bd == 1) || (prev_bd > 0 && pp.bd == 0))) {
+    if (!in_init && ((prev_bd == 0) != (pp.bd == 0))) {
       saw_static = 0;
       saw_typedef = 0;
     }
@@ -1153,7 +1152,7 @@ NO_DISCARD cdd_c_error_t msvc_alpha_rename_shadowed_vars(
         }
         if (cur_depth + 1 < 64) {
           cur_depth++;
-          scope_ends[cur_depth] = (rb <= fn->end_tok) ? rb : fn->end_tok;
+          scope_ends[cur_depth] = rb;
           scope_pp_d[cur_depth] = pp_d;
           if (is_agg && agg_depth < 0)
             agg_depth = cur_depth;

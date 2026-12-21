@@ -1528,7 +1528,7 @@ static cdd_c_error_t arazzo_try_parse_json(const char *json_str,
     return rc;
   }
   *out_root = NULL;
-  return CDD_C_SUCCESS;
+  return rc == CDD_C_ERROR_MEMORY ? rc : CDD_C_SUCCESS;
 }
 
 /* Parses an Arazzo v1.1.0 specification from a JSON string. */

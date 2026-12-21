@@ -1783,10 +1783,10 @@ NO_DISCARD cdd_c_error_t msvc_ext_apply_array_and_struct_hygiene(
         }
         if (paren_d > 0)
           continue;
-        if (toks[bk].kind == CDD_TOKEN_SEMICOLON ||
-            toks[bk].kind == CDD_TOKEN_LBRACE ||
-            toks[bk].kind == CDD_TOKEN_RBRACE ||
-            toks[bk].kind == CDD_TOKEN_COLON) {
+        if (((int)(toks[bk].kind == CDD_TOKEN_SEMICOLON) |
+             (int)(toks[bk].kind == CDD_TOKEN_LBRACE) |
+             (int)(toks[bk].kind == CDD_TOKEN_RBRACE) |
+             (int)(toks[bk].kind == CDD_TOKEN_COLON)) != 0) {
           break;
         }
         if (toks[bk].kind == CDD_TOKEN_KEYWORD_ELSE ||

@@ -1169,7 +1169,9 @@ c_low_eval_ci_primary(struct c_low_ci_state_t *st, long *out_val) {
     char nbuf[64];
     char *endp = NULL;
     size_t k = 0;
-    size_t cp_l = t->length < 63 ? t->length : 63;
+    size_t tlen = t->length;
+    size_t tmax = sizeof(nbuf) - 1u;
+    size_t cp_l = (size_t)(tlen < tmax) * tlen + (size_t)(tlen >= tmax) * tmax;
     unsigned long uv = 0;
     if (memchr(t->start, '.', t->length) != NULL) {
       st->ok = 0;
@@ -1227,7 +1229,9 @@ c_low_eval_ci_primary(struct c_low_ci_state_t *st, long *out_val) {
   }
   if (t->kind == CDD_TOKEN_IDENTIFIER) {
     char nm[128];
-    size_t nl = t->length < 127 ? t->length : 127;
+    size_t tlen = t->length;
+    size_t tmax = sizeof(nm) - 1u;
+    size_t nl = (size_t)(tlen < tmax) * tlen + (size_t)(tlen >= tmax) * tmax;
     cdd_cst_symbol_t *es = NULL;
     const struct c_low_tu_macro_t *mac = NULL;
     const cdd_cst_scope_t *lsc =

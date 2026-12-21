@@ -5,18 +5,20 @@
  */
 
 /* clang-format off */
+#include <stdlib.h>
+#include <string.h>
 #include <greatest.h>
 #include <c_str_span.h>
 #include "c_cdd/code_writer.h"
 #include "c_cdd/context.h"
+#include "c_cdd/memory.h"
 #include "cdd_c_error.h"
 #include "cdd_cst_transform.h"
 #include "cdd_int128.h"
 #include "classes/emit/cdd_cst_emit.h"
 #include "classes/parse/cdd_cst_parser.h"
 #include "routes/parse/cli_cst.h"
-#include <stdlib.h>
-#include <string.h>
+#include "cdd_test_helpers/cdd_greatest_oom.h"
 /* clang-format on */
 
 /**
@@ -177,10 +179,304 @@ TEST test_cst_parse_emit_roundtrip(void) {
   free_rc = cdd_cst_tree_free(tree);
   ASSERT_EQ(CDD_C_SUCCESS, free_rc);
   ASSERT_EQ(CDD_C_SUCCESS, rc);
-  ASSERT(emitted != NULL);
-  ASSERT_STR_EQ(src, emitted);
+  ASSERT_NOT_NULL(emitted);
+  ASSERT_TEXT_EQ(src, emitted);
 
-  free(emitted);
+  free_rc = c_cdd_do_free(emitted);
+  ASSERT_EQ(CDD_C_SUCCESS, free_rc);
+  PASS();
+}
+
+/**
+ * @brief LIFO `DEFER` callback releasing a heap pointer slot through
+ * `c_cdd_do_free`.
+ *
+ * @param[in,out] udata Pointer to `char *` slot (`char **`).
+ * @return `GREATEST_ERR_SUCCESS` on clean release, or `GREATEST_ERR_FAILURE`.
+ */
+NO_DISCARD static greatest_err_t test_defer_free_cdd_str_slot(void *udata) {
+  char **slot = (char **)udata;
+  char *ptr = NULL;
+  cdd_c_error_t rc = CDD_C_SUCCESS;
+  if (slot == NULL || *slot == NULL) {
+    return GREATEST_ERR_SUCCESS;
+  }
+  ptr = *slot;
+  *slot = NULL;
+  rc = c_cdd_do_free(ptr);
+  if (rc != CDD_C_SUCCESS) {
+    return GREATEST_ERR_FAILURE;
+  }
+  return GREATEST_ERR_SUCCESS;
+}
+
+/**
+ * @brief Exhaustive `greatest_oom_target_cb` sweeping `cdd_code_writer_t`
+ * buffer growth, indentation, formatting, and string extraction.
+ *
+ * @param[in,out] udata Optional unused closure pointer.
+ * @return `GREATEST_ERR_SUCCESS` or `GREATEST_ERR_OUT_OF_MEMORY`.
+ */
+NO_DISCARD static greatest_err_t
+test_sweep_code_writer_oom_target(void *udata) {
+  cdd_context_t ctx;
+  cdd_code_writer_t writer;
+  char *out = NULL;
+  greatest_err_t b_rc = GREATEST_ERR_SUCCESS;
+  greatest_err_t u_rc = GREATEST_ERR_SUCCESS;
+  cdd_c_error_t rc = CDD_C_SUCCESS;
+  cdd_c_error_t f_rc = CDD_C_SUCCESS;
+
+  memset(&writer, 0, sizeof(writer));
+  b_rc = cdd_greatest_oom_bind_context(&ctx);
+  if (b_rc != GREATEST_ERR_SUCCESS) {
+    return b_rc;
+  }
+  rc = cdd_code_writer_init_buffer(&writer);
+  if (rc != CDD_C_SUCCESS) {
+    goto cleanup;
+  }
+  rc = cdd_code_writer_writeln(&writer, udata != NULL ? (const char *)udata
+                                                      : "int fn(void) {");
+  if (rc != CDD_C_SUCCESS) {
+    goto cleanup;
+  }
+  rc = cdd_code_writer_indent(&writer);
+  if (rc != CDD_C_SUCCESS) {
+    goto cleanup;
+  }
+  rc = cdd_code_writer_printf(&writer, "return %d;\n", 7);
+  if (rc != CDD_C_SUCCESS) {
+    goto cleanup;
+  }
+  rc = cdd_code_writer_dedent(&writer);
+  if (rc != CDD_C_SUCCESS) {
+    goto cleanup;
+  }
+  rc = cdd_code_writer_write(&writer, "}\n");
+  if (rc != CDD_C_SUCCESS) {
+    goto cleanup;
+  }
+  rc = cdd_code_writer_take_string(&writer, &out);
+  if (rc != CDD_C_SUCCESS) {
+    goto cleanup;
+  }
+
+cleanup:
+  if (out != NULL) {
+    f_rc = c_cdd_do_free(out);
+  }
+  if (f_rc == CDD_C_SUCCESS) {
+    f_rc = cdd_code_writer_free(&writer);
+  } else {
+    cdd_c_error_t w_rc = cdd_code_writer_free(&writer);
+    if (w_rc != CDD_C_SUCCESS) {
+      f_rc = w_rc;
+    }
+  }
+  u_rc = cdd_greatest_oom_unbind_defer(NULL);
+  if (u_rc != GREATEST_ERR_SUCCESS) {
+    return u_rc;
+  }
+  if (f_rc != CDD_C_SUCCESS) {
+    return cdd_to_greatest_oom_err(f_rc);
+  }
+  return cdd_to_greatest_oom_err(rc);
+}
+
+/**
+ * @brief Exhaustive `greatest_oom_target_cb` sweeping lossless CST parse,
+ * `extern "C"` transformation, emission, and full AST cleanup.
+ *
+ * @param[in,out] udata Optional C snippet override (`char *`).
+ * @return `GREATEST_ERR_SUCCESS` or `GREATEST_ERR_OUT_OF_MEMORY`.
+ */
+NO_DISCARD static greatest_err_t
+test_sweep_cst_extern_c_oom_target(void *udata) {
+  static char k_default_src[] = "int api(void);\n";
+  cdd_context_t ctx;
+  cdd_cst_tree_t *tree = NULL;
+  cdd_transform_config_t cfg;
+  char *emitted = NULL;
+  char *src = udata != NULL ? (char *)udata : k_default_src;
+  greatest_err_t b_rc = GREATEST_ERR_SUCCESS;
+  greatest_err_t u_rc = GREATEST_ERR_SUCCESS;
+  cdd_c_error_t rc = CDD_C_SUCCESS;
+  cdd_c_error_t f_rc = CDD_C_SUCCESS;
+
+  memset(&cfg, 0, sizeof(cfg));
+  b_rc = cdd_greatest_oom_bind_context(&ctx);
+  if (b_rc != GREATEST_ERR_SUCCESS) {
+    return b_rc;
+  }
+  rc = cdd_cst_parse(az_span_create_from_str(src), &tree);
+  if (rc != CDD_C_SUCCESS) {
+    goto cleanup;
+  }
+  rc = cdd_transform_extern_c(tree, &cfg);
+  if (rc != CDD_C_SUCCESS) {
+    goto cleanup;
+  }
+  rc = cdd_cst_emit(tree, &emitted);
+  if (rc != CDD_C_SUCCESS) {
+    goto cleanup;
+  }
+
+cleanup:
+  if (emitted != NULL) {
+    f_rc = c_cdd_do_free(emitted);
+  }
+  if (tree != NULL) {
+    cdd_c_error_t t_rc = cdd_cst_tree_free(tree);
+    if (f_rc == CDD_C_SUCCESS) {
+      f_rc = t_rc;
+    }
+  }
+  u_rc = cdd_greatest_oom_unbind_defer(NULL);
+  if (u_rc != GREATEST_ERR_SUCCESS) {
+    return u_rc;
+  }
+  if (f_rc != CDD_C_SUCCESS) {
+    return cdd_to_greatest_oom_err(f_rc);
+  }
+  return cdd_to_greatest_oom_err(rc);
+}
+
+/**
+ * @brief Verify sticky and single-shot OOM sweeps, heap budgets, zero-alloc
+ * invariants, and LIFO `DEFER` / `DEFER_FREE` cleanup across
+ * `cdd_code_writer_t` and CST.
+ *
+ * @return Greatest test result status.
+ */
+TEST test_transform_oom_sweeps_and_budgets(void) {
+  static char k_hdr[] = "int swept_fn(int a) {";
+  static char k_decl[] = "int x;\n";
+  static cdd_context_t ctx;
+  static char *dup_s = NULL;
+  void *raw_scratch = NULL;
+  const char *err_msg = NULL;
+  cdd_c_error_t c_rc = CDD_C_SUCCESS;
+
+  dup_s = NULL;
+
+  /* 1. Sticky & single-shot OOM sweeps verify 0 leaks and 0 double-frees */
+  ASSERT_OOM_SWEEP(test_sweep_code_writer_oom_target, k_hdr, 1);
+  ASSERT_OOM_SWEEP(test_sweep_code_writer_oom_target, k_hdr, 0);
+  ASSERT_OOM_SWEEP(test_sweep_cst_extern_c_oom_target, k_decl, 1);
+  ASSERT_OOM_SWEEP(test_sweep_cst_extern_c_oom_target, k_decl, 0);
+
+  /* 2. Tracked context with LIFO DEFER/DEFER_FREE, zero-alloc, and budget */
+  OOM_RESET();
+  CDD_GREATEST_OOM_BIND_CONTEXT(&ctx);
+  DEFER(cdd_greatest_oom_unbind_defer, &ctx);
+  DEFER(test_defer_free_cdd_str_slot, &dup_s);
+
+  raw_scratch = malloc(16U);
+  ASSERT_NOT_NULL(raw_scratch);
+  DEFER_FREE(raw_scratch);
+
+  ASSERT_ZERO_ALLOCS(c_rc = cdd_c_strerror(CDD_C_ERROR_MEMORY, &err_msg));
+  ASSERT_EQ_INT(CDD_C_SUCCESS, c_rc);
+  ASSERT_NOT_NULL(err_msg);
+
+  ASSERT_MAX_PEAK_BYTES(64U, c_rc = c_cdd_do_strdup("greatest_oom", &dup_s));
+  ASSERT_EQ_INT(CDD_C_SUCCESS, c_rc);
+  ASSERT_NOT_NULL(dup_s);
+  ASSERT_STR_PREFIX(dup_s, "greatest");
+  ASSERT_STR_SUFFIX(dup_s, "_oom");
+  ASSERT_STR_SPAN_EQ("greatest", dup_s, 8U);
+  ASSERT_SPAN_CASE_EQ("GREATEST_OOM", 12U, dup_s, 12U);
+
+  /* Enforce live heap budget ceiling via 1-line OOM_SET_BUDGET */
+  OOM_SET_BUDGET(16U);
+  {
+    void *over_budget = NULL;
+    c_rc = c_cdd_do_malloc(32U, &over_budget);
+    EXPECT_EQ_INT(CDD_C_ERROR_MEMORY, c_rc);
+    EXPECT_NULL(over_budget);
+  }
+  OOM_SET_BUDGET(0U);
+
+  c_rc = c_cdd_do_free(dup_s);
+  dup_s = NULL;
+  ASSERT_EQ_INT(CDD_C_SUCCESS, c_rc);
+  ASSERT_NO_LEAKS();
+  PASS();
+}
+
+/** @brief Row definition for C89 `RUN_TABLE` CST transformation matrix. */
+typedef struct cst_table_case {
+  /** @brief Case suffix appended by `RUN_TABLE`. */
+  const char *name;
+  /** @brief Mutable input C source snippet for `az_span_create_from_str`. */
+  char input[96];
+  /** @brief Pipeline pass bitmask to execute. */
+  unsigned int passes;
+  /** @brief Expected substring present in transformed output. */
+  const char *must_contain;
+} cst_table_case_t;
+
+/**
+ * @brief Reusable assertion helper invoked via `CHECK_CALL` to validate emitted
+ * CST output.
+ *
+ * @param[in] emitted Emitted C source buffer.
+ * @param[in] must_contain Required substring in `emitted`.
+ * @return Greatest test result status.
+ */
+TEST test_assert_valid_emitted_c_helper(const char *emitted,
+                                        const char *must_contain) {
+  ASSERT_NOT_NULL(emitted);
+  ASSERT_GT(strlen(emitted), 0U);
+  ASSERT_STR_CONTAINS(emitted, must_contain);
+  PASS();
+}
+
+/**
+ * @brief Parametric `RUN_TABLE` test body verifying CST pipeline cases with
+ * `SCOPED_TRACE_BEGIN` / `SCOPED_TRACE_END` and `CHECK_CALL`.
+ *
+ * @param[in] row_ptr Pointer to `cst_table_case_t` row.
+ * @return Greatest test result status.
+ */
+TEST test_cst_pipeline_table_row(void *row_ptr) {
+  cst_table_case_t *row = (cst_table_case_t *)row_ptr;
+  cdd_cst_tree_t *tree = NULL;
+  cdd_transform_config_t cfg;
+  static char *emitted = NULL;
+  cdd_c_error_t rc = CDD_C_SUCCESS;
+  cdd_c_error_t free_rc = CDD_C_SUCCESS;
+
+  emitted = NULL;
+
+  ASSERT_NOT_NULL(row);
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_c89 = 1;
+  cfg.target_profile = CDD_TARGET_PROFILE_WATCOM;
+
+  SCOPED_TRACE_BEGIN(row->name);
+  rc = cdd_cst_parse(az_span_create_from_str(row->input), &tree);
+  ASSERT_EQ_INT(CDD_C_SUCCESS, rc);
+  ASSERT_NOT_NULL(tree);
+
+#if defined(CDD_DOS_I86_LEAN)
+  if (row->passes != 0U) {
+    rc = cdd_transform_extern_c(tree, &cfg);
+  }
+#else
+  rc = cdd_transform_pipeline(tree, row->passes, &cfg);
+#endif
+  ASSERT_EQ_INT(CDD_C_SUCCESS, rc);
+
+  rc = cdd_cst_emit(tree, &emitted);
+  free_rc = cdd_cst_tree_free(tree);
+  ASSERT_EQ_INT(CDD_C_SUCCESS, free_rc);
+  ASSERT_EQ_INT(CDD_C_SUCCESS, rc);
+
+  DEFER(test_defer_free_cdd_str_slot, &emitted);
+  CHECK_CALL(test_assert_valid_emitted_c_helper(emitted, row->must_contain));
+  SCOPED_TRACE_END();
   PASS();
 }
 
@@ -515,12 +811,28 @@ TEST test_testable_and_vfork_standalone(void) {
  * @brief Standalone `c_cdd_transform` test suite definition.
  */
 SUITE(cdd_transform_suite) {
+#if defined(CDD_DOS_I86_LEAN)
+  static cst_table_case_t k_cst_cases[] = {
+      {"extern_c_guard", "int proto(int a);\n", 1U, "extern \"C\""},
+      {"noop_roundtrip", "int g(void) { return 1; }\n", 0U, "return 1;"}};
+#else
+  static cst_table_case_t k_cst_cases[] = {
+      {"extern_c_guard", "int proto(int a);\n", (unsigned int)CDD_PASS_EXTERN_C,
+       "extern \"C\""},
+      {"gnu_attr_strip", "__attribute__((unused)) int g(void) { return 1; }\n",
+       (unsigned int)CDD_PASS_GNU, "return 1;"}};
+#endif
+
   RUN_TEST(test_error_helpers);
   RUN_TEST(test_context_defaults);
   RUN_TEST(test_code_writer_buffer);
   RUN_TEST(test_int128_arithmetic);
   RUN_TEST(test_cst_parse_emit_roundtrip);
   RUN_TEST(test_transform_extern_c_pass);
+  RUN_TEST(test_transform_oom_sweeps_and_budgets);
+  RUN_OOM_TEST(test_sweep_code_writer_oom_target, NULL, 1);
+  RUN_TABLE(k_cst_cases, sizeof(k_cst_cases) / sizeof(k_cst_cases[0]), name,
+            test_cst_pipeline_table_row);
 #if !defined(CDD_DOS_I86_LEAN)
   RUN_TEST(test_transform_c_lowering_watcom);
   RUN_TEST(test_transform_pipeline_watcom);

@@ -387,37 +387,33 @@ static cdd_c_error_t write_cmake_content(FILE *fp, const char *project_name,
     if (CHECK_IO_RC(fprintf(fp, "if (BUILD_TESTING)\n")))
       return CDD_C_ERROR_IO;
 
-    if (CHECK_IO_RC(fprintf(fp, "    if(VCPKG_TOOLCHAIN)\n")))
+    if (CHECK_IO_RC(fprintf(fp, "    if(NOT TARGET greatest::greatest)\n")))
+      return CDD_C_ERROR_IO;
+    if (CHECK_IO_RC(fprintf(fp, "        set(greatest_RESOLVED OFF)\n")))
+      return CDD_C_ERROR_IO;
+    if (CHECK_IO_RC(fprintf(fp, "        if(VCPKG_TOOLCHAIN)\n")))
       return CDD_C_ERROR_IO;
     if (CHECK_IO_RC(
-            fprintf(fp, "        find_package(greatest CONFIG REQUIRED)\n")))
+            fprintf(fp, "            find_package(greatest CONFIG QUIET)\n")))
       return CDD_C_ERROR_IO;
-    if (CHECK_IO_RC(fprintf(fp, "    else()\n")))
+    if (CHECK_IO_RC(fprintf(fp, "            if(greatest_FOUND)\n")))
       return CDD_C_ERROR_IO;
-    if (CHECK_IO_RC(fprintf(
-            fp, "        set(_GREATEST_H \"\")\n"
-                "        get_filename_component(_CUR_REAL "
-                "\"${CMAKE_CURRENT_SOURCE_DIR}\" REALPATH)\n"
-                "        foreach(_rel \"../..\" \"../../..\" \"../../../..\" "
-                "\"../../../../..\")\n"
-                "            if(EXISTS "
-                "\"${_CUR_REAL}/${_rel}/greatest/greatest.h\")\n"
-                "                get_filename_component(_GREATEST_H "
-                "\"${_CUR_REAL}/${_rel}/greatest/greatest.h\" "
-                "REALPATH)\n"
-                "                break()\n"
-                "            endif()\n"
-                "        endforeach()\n")))
+    if (CHECK_IO_RC(fprintf(fp, "                set(greatest_RESOLVED ON)\n")))
       return CDD_C_ERROR_IO;
-    if (CHECK_IO_RC(fprintf(
-            fp, "        if(_GREATEST_H)\n"
-                "            file(COPY \"${_GREATEST_H}\" DESTINATION "
-                "\"${CMAKE_CURRENT_BINARY_DIR}\")\n"
-                "        else()\n"
-                "            file(DOWNLOAD "
-                "https://raw.githubusercontent.com/SamuelMarks/greatest/master/"
-                "greatest.h \"${CMAKE_CURRENT_BINARY_DIR}/greatest.h\")\n"
-                "        endif()\n")))
+    if (CHECK_IO_RC(fprintf(fp, "            endif()\n")))
+      return CDD_C_ERROR_IO;
+    if (CHECK_IO_RC(fprintf(fp, "        endif()\n")))
+      return CDD_C_ERROR_IO;
+    if (CHECK_IO_RC(fprintf(fp, "        if(NOT greatest_RESOLVED)\n")))
+      return CDD_C_ERROR_IO;
+    if (CHECK_IO_RC(
+            fprintf(fp, "            cdd_sdk_declare_dep(greatest \"greatest\" "
+                        "\"https://github.com/SamuelMarks/greatest.git\")\n")))
+      return CDD_C_ERROR_IO;
+    if (CHECK_IO_RC(
+            fprintf(fp, "            FetchContent_MakeAvailable(greatest)\n")))
+      return CDD_C_ERROR_IO;
+    if (CHECK_IO_RC(fprintf(fp, "        endif()\n")))
       return CDD_C_ERROR_IO;
     if (CHECK_IO_RC(fprintf(fp, "    endif()\n\n")))
       return CDD_C_ERROR_IO;
@@ -433,7 +429,8 @@ static cdd_c_error_t write_cmake_content(FILE *fp, const char *project_name,
             project_name)))
       return CDD_C_ERROR_IO;
     if (CHECK_IO_RC(fprintf(fp,
-                            "    target_link_libraries(test_%s PRIVATE %s)\n",
+                            "    target_link_libraries(test_%s PRIVATE %s "
+                            "greatest::greatest)\n",
                             project_name, project_name)))
       return CDD_C_ERROR_IO;
     if (CHECK_IO_RC(fprintf(fp,

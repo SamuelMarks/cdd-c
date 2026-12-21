@@ -323,12 +323,16 @@ function(c_cdd_init_toolchain)
 
     if(_is_top AND _is_watcom_16)
         # Strip conflicting toolchain-injected -mm/-zc/debug-all flags so target-scoped
-        # 16-bit -ml -zm options apply uniformly without near/far CS literal mismatches.
+        # 16-bit -ml -zm options apply uniformly without near/far CS literal mismatches,
+        # and advertise -ml in CMAKE_C_FLAGS so FetchContent subprojects do not default to -mm -zc.
         set(_ow_cflags "${CMAKE_C_FLAGS}")
         string(REGEX REPLACE "(^| )(-m[smch]|-zc|-zt=[0-9]+)( |$)" " " _ow_cflags "${_ow_cflags}")
         string(REGEX REPLACE "(^| )(-m[smch]|-zc|-zt=[0-9]+)( |$)" " " _ow_cflags "${_ow_cflags}")
+        string(APPEND _ow_cflags " -ml")
         set(CMAKE_C_FLAGS "${_ow_cflags}" PARENT_SCOPE)
+    endif()
 
+    if(_is_top AND CMAKE_C_COMPILER_ID MATCHES "Watcom" AND CMAKE_SYSTEM_NAME STREQUAL "DOS")
         string(REPLACE "-d2" "-d0" _ow_dbg "${CMAKE_C_FLAGS_DEBUG}")
         string(REPLACE "-od" "-os" _ow_dbg "${_ow_dbg}")
         set(CMAKE_C_FLAGS_DEBUG "${_ow_dbg}" PARENT_SCOPE)
@@ -407,8 +411,13 @@ function(c_cdd_init_toolchain)
         endif()
     elseif(CMAKE_C_COMPILER_ID MATCHES "Watcom")
         target_compile_definitions(c_cdd_abi_flags INTERFACE __inline__=__inline)
+        if(CMAKE_SYSTEM_NAME STREQUAL "DOS")
+            target_compile_options(c_cdd_abi_flags INTERFACE -os -d0)
+            target_link_options(c_cdd_abi_flags INTERFACE "SHELL:option eliminate")
+        endif()
         if(_is_watcom_16)
             target_compile_options(c_cdd_abi_flags INTERFACE -ml -os -d0 -zm -zt=8)
+            target_link_options(c_cdd_abi_flags INTERFACE "SHELL:option nofarcalls")
         endif()
     endif()
 
@@ -561,21 +570,23 @@ function(c_cdd_init_toolchain)
                 if("${_gcovr_out};${_gcovr_err}" MATCHES "--gcov-suspicious-hits-threshold")
                     list(APPEND _gcovr_extra --gcov-suspicious-hits-threshold 0)
                 endif()
+                get_filename_component(_cov_src_dir "${PROJECT_SOURCE_DIR}" REALPATH)
+                get_filename_component(_cov_bin_dir "${PROJECT_BINARY_DIR}" REALPATH)
                 add_custom_target(coverage
                     COMMAND "${CMAKE_CTEST_COMMAND}" --output-on-failure
                     COMMAND "${_gcovr_path}"
-                            "${PROJECT_BINARY_DIR}"
-                            -r "${PROJECT_SOURCE_DIR}"
-                            --filter "${PROJECT_SOURCE_DIR}/src/"
-                            --filter "${PROJECT_SOURCE_DIR}/include/"
-                            --exclude "${PROJECT_SOURCE_DIR}/src/tests/"
-                            --exclude "${PROJECT_SOURCE_DIR}/src/mocks/"
+                            "${_cov_bin_dir}"
+                            -r "${_cov_src_dir}"
+                            --filter "${_cov_src_dir}/src/"
+                            --filter "${_cov_src_dir}/include/"
+                            --exclude "${_cov_src_dir}/src/tests/"
+                            --exclude "${_cov_src_dir}/src/mocks/"
                             --html --html-details -o coverage.html
                             --fail-under-line 100
                             --fail-under-branch 100
                             --merge-mode-functions=separate
                             ${_gcovr_extra}
-                    WORKING_DIRECTORY "${PROJECT_BINARY_DIR}"
+                    WORKING_DIRECTORY "${_cov_bin_dir}"
                     COMMENT "Running gcovr and asserting 100% line and branch coverage"
                 )
             endif()
@@ -781,11 +792,8 @@ function(_c_cdd_preseed_dependency_hints dep_name)
 endfunction()
 
 # Resolve a local sibling checkout directory for dep_name when present on disk.
-function(_c_cdd_find_local_dependency dep_name local_dir_name header_only out_var)
+function(_c_cdd_find_local_dependency dep_name local_dir_name out_var)
     set(_marker_file "CMakeLists.txt")
-    if(header_only)
-        set(_marker_file "${dep_name}.h")
-    endif()
     string(TOUPPER "${dep_name}" _dep_upper)
     string(REPLACE "-" "_" _dep_upper "${_dep_upper}")
     if(DEFINED FETCHCONTENT_SOURCE_DIR_${_dep_upper})
@@ -822,7 +830,7 @@ endfunction()
 # Declare and populate a dependency from vcpkg (when allowed), a local sibling
 # checkout, or GitHub master without leaking helper variables or cache clutter.
 function(c_cdd_fetch_dependency dep_name)
-    cmake_parse_arguments(ARG "HEADER_ONLY" "LOCAL_DIR;GITHUB_REPO;VCPKG_PACKAGE;VCPKG_TARGET;STATIC_DEFINE" "" ${ARGN})
+    cmake_parse_arguments(ARG "" "LOCAL_DIR;GITHUB_REPO;VCPKG_PACKAGE;VCPKG_TARGET;STATIC_DEFINE" "" ${ARGN})
 
     c_cdd_get_state(C_CDD_DEPS_STRATEGY _deps_strategy)
     if(NOT TARGET "${dep_name}" AND ARG_VCPKG_PACKAGE AND VCPKG_TOOLCHAIN AND NOT "${_deps_strategy}" STREQUAL "FETCHCONTENT")
@@ -832,26 +840,9 @@ function(c_cdd_fetch_dependency dep_name)
         endif()
     endif()
 
-    if(ARG_HEADER_ONLY)
-        _c_cdd_find_local_dependency("${dep_name}" "${ARG_LOCAL_DIR}" TRUE _local_dir)
-        if(_local_dir)
-            set_property(TARGET c_cdd_internal_flags PROPERTY "C_CDD_DEP_SOURCE_DIR_${dep_name}" "${_local_dir}")
-            return()
-        endif()
-        FetchContent_Declare(
-            "${dep_name}"
-            GIT_REPOSITORY "https://github.com/${ARG_GITHUB_REPO}.git"
-            GIT_TAG "master"
-            SOURCE_SUBDIR "_c_cdd_header_only_noop"
-        )
-        FetchContent_MakeAvailable("${dep_name}")
-        set_property(TARGET c_cdd_internal_flags PROPERTY "C_CDD_DEP_SOURCE_DIR_${dep_name}" "${${dep_name}_SOURCE_DIR}")
-        return()
-    endif()
-
     if(NOT TARGET "${dep_name}")
         _c_cdd_preseed_dependency_hints("${dep_name}")
-        _c_cdd_find_local_dependency("${dep_name}" "${ARG_LOCAL_DIR}" FALSE _local_dir)
+        _c_cdd_find_local_dependency("${dep_name}" "${ARG_LOCAL_DIR}" _local_dir)
 
         if(_local_dir)
             FetchContent_Declare("${dep_name}" SOURCE_DIR "${_local_dir}")

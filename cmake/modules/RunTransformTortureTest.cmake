@@ -51,7 +51,18 @@ function(cdd_compile_and_run_torture label out_exe)
     endif()
 endfunction()
 
-foreach(_mode IN ITEMS legacy modern iso-c89)
+if(NOT DEFINED TORTURE_VARIANT OR "${TORTURE_VARIANT}" STREQUAL "")
+    set(TORTURE_VARIANT "all")
+endif()
+
+set(_modes_to_run legacy modern iso-c89)
+if(TORTURE_VARIANT STREQUAL "msvc_legacy")
+    set(_modes_to_run legacy iso-c89)
+elseif(TORTURE_VARIANT MATCHES "^msvc_c(11|17)$")
+    set(_modes_to_run modern)
+endif()
+
+foreach(_mode IN LISTS _modes_to_run)
     set(_out_c "${WORK_DIR}/torture_${_mode}.c")
     execute_process(
         COMMAND ${_cmd_prefix} "${TRANSFORM_BIN}" transform
@@ -85,17 +96,27 @@ if(DEFINED C_COMPILER AND NOT "${C_COMPILER}" STREQUAL "")
             set(_msvc_link_tail /link /MANIFEST:NO /INCREMENTAL:NO)
         endif()
 
-        cdd_compile_and_run_torture(
-            "MSVC legacy /W4 /WX"
-            "${WORK_DIR}/torture_legacy.exe"
-            "${C_COMPILER}" /nologo /W4 /WX ${_msvc_includes}
-            torture_legacy.c /Fetorture_legacy.exe ${_msvc_link_tail}
-        )
+        if(TORTURE_VARIANT STREQUAL "all" OR TORTURE_VARIANT STREQUAL "msvc_legacy")
+            cdd_compile_and_run_torture(
+                "MSVC legacy /W4 /WX"
+                "${WORK_DIR}/torture_legacy.exe"
+                "${C_COMPILER}" /nologo /W4 /WX ${_msvc_includes}
+                torture_legacy.c /Fetorture_legacy.exe ${_msvc_link_tail}
+            )
+        endif()
 
         # /std:c11 and /std:c17 require MSVC >= 19.28 (VS 2019 16.8+, MSVC 2022, MSVC 2026) or clang-cl
         if(NOT COMPILER_ID STREQUAL "MSVC"
            OR (DEFINED COMPILER_VERSION AND COMPILER_VERSION VERSION_GREATER_EQUAL "19.28"))
-            foreach(_std_tag IN ITEMS c11 c17)
+            set(_std_tags "")
+            if(TORTURE_VARIANT STREQUAL "all")
+                set(_std_tags c11 c17)
+            elseif(TORTURE_VARIANT STREQUAL "msvc_c11")
+                set(_std_tags c11)
+            elseif(TORTURE_VARIANT STREQUAL "msvc_c17")
+                set(_std_tags c17)
+            endif()
+            foreach(_std_tag IN LISTS _std_tags)
                 cdd_compile_and_run_torture(
                     "MSVC /std:${_std_tag} /W4 /WX"
                     "${WORK_DIR}/torture_modern_${_std_tag}.exe"

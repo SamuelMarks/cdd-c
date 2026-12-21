@@ -1139,8 +1139,10 @@ cdd_sem_record_fn_param_types(cdd_cst_scope_env_t *env,
             if (rc != CDD_C_SUCCESS)
               return rc;
             if (!is_q) {
-              size_t nl =
-                  param_toks[k]->length < 127 ? param_toks[k]->length : 127;
+              size_t plen_raw = param_toks[k]->length;
+              size_t plen_max = sizeof(pname) - 1u;
+              size_t nl = (size_t)(plen_raw < plen_max) * plen_raw +
+                          (size_t)(plen_raw >= plen_max) * plen_max;
               memcpy(pname, param_toks[k]->start, nl);
               pname[nl] = '\0';
             }

@@ -844,7 +844,7 @@ vf_pp_is_non_win_only_ifdef(const cdd_token_t *tk, int *out_inact) {
  * variables when `mode_extern == 0`, or TU-defined small arrays/scalars when
  * `mode_extern == 2`) from `toks[0..ntoks)`.
  */
-NO_DISCARD cdd_c_error_t vf_collect_vars_from_tokens(
+C_CDD_EXPORT NO_DISCARD cdd_c_error_t vf_collect_vars_from_tokens(
     const cdd_token_t *toks, size_t ntoks, int mode_extern,
     struct vf_state_var_t **io_vars, size_t *io_count, int *io_has_exitshell,
     int *io_has_unwindredir, int *io_has_flushall) {

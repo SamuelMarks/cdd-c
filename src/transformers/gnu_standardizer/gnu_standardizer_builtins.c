@@ -739,7 +739,12 @@ gnu_rewrite_define_unreachable(cdd_cst_tree_t *tree, size_t idx, int is_msvc,
   nm_e = p;
   if (nm_e == nm_s)
     return CDD_C_SUCCESS;
-  nl = (nm_e - nm_s) < sizeof(mname) - 1 ? (nm_e - nm_s) : sizeof(mname) - 1;
+  {
+    size_t raw_nl = nm_e - nm_s;
+    size_t max_nl = sizeof(mname) - 1u;
+    nl = (size_t)(raw_nl < max_nl) * raw_nl +
+         (size_t)(raw_nl >= max_nl) * max_nl;
+  }
   memcpy(mname, s + nm_s, nl);
   mname[nl] = '\0';
 
@@ -775,8 +780,9 @@ gnu_rewrite_define_unreachable(cdd_cst_tree_t *tree, size_t idx, int is_msvc,
       tree->base_tokens->tokens[idx + 1].kind == CDD_TOKEN_PREPROC_ELSE) {
     const cdd_token_t *ift = &tree->base_tokens->tokens[idx - 1];
     char if_b[256];
-    size_t if_l =
-        ift->length < sizeof(if_b) - 1 ? ift->length : sizeof(if_b) - 1;
+    size_t max_ifl = sizeof(if_b) - 1u;
+    size_t if_l = (size_t)(ift->length < max_ifl) * ift->length +
+                  (size_t)(ift->length >= max_ifl) * max_ifl;
     memcpy(if_b, ift->start, if_l);
     if_b[if_l] = '\0';
     if ((strstr(if_b, "__GNUC__") != NULL ||
@@ -894,8 +900,9 @@ gnu_widen_awm_builtin_if_guards(cdd_cst_tree_t *tree) {
         branch_active = 0;
         if (bt->kind == CDD_TOKEN_PREPROC_ELIF) {
           char eb[384];
-          size_t ebl =
-              bt->length < sizeof(eb) - 1 ? bt->length : sizeof(eb) - 1;
+          size_t max_ebl = sizeof(eb) - 1u;
+          size_t ebl = (size_t)(bt->length < max_ebl) * bt->length +
+                       (size_t)(bt->length >= max_ebl) * max_ebl;
           memcpy(eb, bt->start, ebl);
           eb[ebl] = '\0';
           if (strstr(eb, "_MSC_VER") != NULL) {

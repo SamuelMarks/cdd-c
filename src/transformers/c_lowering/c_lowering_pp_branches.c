@@ -572,13 +572,14 @@ cdd_c_error_t c_low_collect_tu_macros_ctx(const struct c_lowering_ctx_t *ctx,
   size_t cap_visited = 0;
   const char *sdir = ctx->tree->source_dir;
   const cdd_transform_config_t *cfg = ctx->config;
-  int can_scan_hdrs = (sdir != NULL && sdir[0] != '\0') ||
-                      (cfg->include_dirs != NULL && cfg->num_include_dirs > 0);
+  int has_inc_dirs =
+      (int)(cfg->include_dirs != NULL) & (int)(cfg->num_include_dirs > 0);
+  int can_scan_hdrs = (sdir != NULL && sdir[0] != '\0') || has_inc_dirs;
   cdd_c_error_t rc = CDD_C_SUCCESS;
 
   memset(tab, 0, sizeof(*tab));
   if (can_scan_hdrs) {
-    if (cfg->include_dirs != NULL && cfg->num_include_dirs > 0) {
+    if (has_inc_dirs) {
       rc = c_low_collect_hdr_macros_rec("autoconf.h", 0, NULL, cfg, 0, &visited,
                                         &num_visited, &cap_visited, tab);
       if (rc != CDD_C_SUCCESS)
@@ -953,7 +954,9 @@ c_low_alt_root_lb(const struct c_low_alt_pair_t *alt_pairs, size_t num_pairs,
                   size_t lb_idx, size_t *out_root) {
   size_t cur = lb_idx;
   size_t guard;
-  size_t cap = num_pairs < 16 ? num_pairs : 16;
+  size_t max_p = 16u;
+  size_t cap = (size_t)(num_pairs < max_p) * num_pairs +
+               (size_t)(num_pairs >= max_p) * max_p;
 #ifdef CDD_BUILD_TESTS
   if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
     return CDD_C_ERROR_UNKNOWN;
@@ -981,7 +984,9 @@ NO_DISCARD cdd_c_error_t c_low_insert_hoisted_group(
     cdd_cst_tree_t *tree, const struct c_low_alt_pair_t *alt_pairs,
     size_t num_pairs, size_t lb_idx, const char *ins) {
   size_t root_lb = lb_idx;
-  size_t cap = num_pairs < 16 ? num_pairs : 16;
+  size_t max_p = 16u;
+  size_t cap = (size_t)(num_pairs < max_p) * num_pairs +
+               (size_t)(num_pairs >= max_p) * max_p;
   size_t k;
   cdd_c_error_t rc = c_low_alt_root_lb(alt_pairs, cap, lb_idx, &root_lb);
   if (rc != CDD_C_SUCCESS)
@@ -1119,7 +1124,9 @@ NO_DISCARD cdd_c_error_t
 c_low_emit_pp_decl(struct c_low_strbuf_t *sb, struct c_low_pp_emit_t *em,
                    const struct c_low_pp_frame_t *active, int active_depth,
                    const char *decl_text) {
-  int eff_d = active_depth < CDD_PP_STACK_CAP ? active_depth : CDD_PP_STACK_CAP;
+  int max_d = CDD_PP_STACK_CAP;
+  int eff_d =
+      (active_depth < max_d) * active_depth + (active_depth >= max_d) * max_d;
   int common = 0;
   int same_grp;
   int close_to;

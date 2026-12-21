@@ -83,6 +83,20 @@ extern C_CDD_EXPORT int g_schema_fail_io_after;
 #include <time.h>
 
 #include "c_cdd/format_specifiers.h"
+/**
+ * @brief Standard C89 clock()-backed wall timer avoiding Win32 profileapi.h
+ * prototype mismatch when later test headers include `<winsock2.h>`.
+ * @param[out] OUT_MS Pointer to `unsigned long` receiving elapsed milliseconds.
+ */
+#define GREATEST_RAW_WALL_MS(OUT_MS)                                           \
+  do {                                                                         \
+    clock_t cdd_wc_t = GREATEST_CLOCK();                                       \
+    if (cdd_wc_t == ((clock_t)(-1))) {                                         \
+      return GREATEST_ERR_IO;                                                  \
+    }                                                                          \
+    *(OUT_MS) =                                                                \
+        (unsigned long)(((double)cdd_wc_t * 1000.0) / (double)CLOCKS_PER_SEC); \
+  } while (GREATEST_WHILE_0)
 #include <greatest.h>
   /* extern C_CDD_EXPORT int g_fail_io_after; (moved to global) */
   /* extern C_CDD_EXPORT int g_io_calls; (moved to global) */
@@ -1108,6 +1122,7 @@ static void reset_mocks(void) {
           CDD_STEP_FAIL_BEGIN(0);
           g_ffi_emit_fail_step = 0;
           g_ffi_fast_sink_io = 0;
+          CDD_TEST_MUST_SUCCEED(cdd_context_set_global(NULL));
           CDD_TEST_MUST_SUCCEED(cdd_json_set_allocation_functions(NULL, NULL));
         }
       }
@@ -1116,12 +1131,15 @@ static void reset_mocks(void) {
 }
 
 /**
- * @brief Helper function test_teardown_cb.
- * @param[in,out] udata Parameter udata.
+ * @brief Per-test teardown callback resetting mocks and OOM state.
+ * @param[in,out] udata Optional callback closure pointer.
+ * @return `GREATEST_ERR_SUCCESS` on clean reset, or percolated error code.
  */
-static void test_teardown_cb(void *udata) {
-  if (!udata)
+NO_DISCARD static greatest_err_t test_teardown_cb(void *udata) {
+  if (!udata) {
     reset_mocks();
+  }
+  return greatest_oom_reset();
 }
 
 /** @brief Zero-based suite shard index selected via `--shard=<idx>/<mod>`. */
@@ -1187,7 +1205,7 @@ int main(int argc, char **argv) {
   atexit(cdd_test_tmpfile_cleanup);
   GREATEST_MAIN_BEGIN();
 
-  test_teardown_cb(NULL);
+  reset_mocks();
   {
     FILE *f_cov;
     g_fail_io_after = 0;

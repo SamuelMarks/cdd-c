@@ -295,7 +295,7 @@ static NO_DISCARD cdd_c_error_t msvc_has_known_member_field(
  * `p1 - p2` -> `ptrdiff_t`, and ISO C integer promotion on narrow `char`/
  * `short` arithmetic (`c1 + c2` -> `int`).
  */
-NO_DISCARD cdd_c_error_t msvc_eval_span_scalar_type(
+C_CDD_EXPORT NO_DISCARD cdd_c_error_t msvc_eval_span_scalar_type(
     const cdd_token_t *toks, const struct msvc_fn_range_t *fn_ranges,
     size_t num_fns, const cdd_cst_scope_env_t *sem_env, size_t es, size_t ee,
     struct msvc_scalar_type_t *out_info, int *out_is_const_nonneg,
@@ -679,9 +679,9 @@ NO_DISCARD cdd_c_error_t msvc_eval_span_scalar_type(
       } else if (strcmp(ety, "int") == 0) {
         size_t pk;
         for (pk = 1; pk + 1 < n_ptrs; pk++) {
-          if ((ptrs[pk]->kind == CDD_TOKEN_DOT ||
-               ptrs[pk]->kind == CDD_TOKEN_ARROW) &&
-              ptrs[pk + 1]->kind == CDD_TOKEN_IDENTIFIER) {
+          if ((((int)(ptrs[pk]->kind == CDD_TOKEN_DOT) |
+                (int)(ptrs[pk]->kind == CDD_TOKEN_ARROW)) &
+               (int)(ptrs[pk + 1]->kind == CDD_TOKEN_IDENTIFIER)) != 0) {
             int has_mf = 0;
             rc = msvc_has_known_member_field(cur_sc, ptrs[pk + 1],
                                              (pk + 2 == n_ptrs), &has_mf);
@@ -1433,9 +1433,9 @@ NO_DISCARD cdd_c_error_t msvc_cast_narrowing_conversions(
                 rhs_e++;
                 continue;
               }
-              if (toks[rhs_e].kind == CDD_TOKEN_SEMICOLON ||
-                  toks[rhs_e].kind == CDD_TOKEN_LBRACE ||
-                  toks[rhs_e].kind == CDD_TOKEN_RBRACE) {
+              if (((int)(toks[rhs_e].kind == CDD_TOKEN_SEMICOLON) |
+                   (int)(toks[rhs_e].kind == CDD_TOKEN_LBRACE) |
+                   (int)(toks[rhs_e].kind == CDD_TOKEN_RBRACE)) != 0) {
                 break;
               }
               delta = C_LOW_TOK_NEST_DELTA(toks[rhs_e].kind);

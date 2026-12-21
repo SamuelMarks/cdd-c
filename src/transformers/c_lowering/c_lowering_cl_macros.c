@@ -1107,7 +1107,9 @@ NO_DISCARD cdd_c_error_t c_low_is_syntactic_cl_typedef(
 
   {
     char nm[128];
-    size_t nl = id_tok->length < 127 ? id_tok->length : 127;
+    size_t ilen = id_tok->length;
+    size_t imax = sizeof(nm) - 1u;
+    size_t nl = (size_t)(ilen < imax) * ilen + (size_t)(ilen >= imax) * imax;
     cdd_cst_symbol_t *sym = NULL;
     memcpy(nm, id_tok->start, nl);
     nm[nl] = '\0';

@@ -1145,6 +1145,163 @@ TEST test_downstream_ci_freebsd_usr_bin_portability(void) {
 }
 
 /**
+ * @brief Verifies additional C89/GNU/MSVC branch edges: multiple global
+ * prototypes before `inline`, block-scope `extern fn()`, file-scope vs
+ * comma-expression `x = x` self-initialization, `aligned( N )` spacing,
+ * non-terminal 4-char `goto` after `noreturn`, weak-symbol pointer inequality,
+ * byte-0 Windows SDK typedef collisions, `!stat` / `+stat` / file-scope
+ * `(stat)`, `assert(x++ > 0)`, `struct S *p = p`, `IF_*` parameter macros, and
+ * CRLF/tab/comment `__attribute__` statement-prefix macros.
+ * @return greatest_test_res
+ */
+TEST test_downstream_ci_branch_edges_and_self_init(void) {
+  static const char k_inl_hdr[] = "int target_f(void);\n"
+                                  "int same_len(void);\n"
+                                  "int other_proto(void);\n";
+  static const char k_clow_src[] = "#include \"ds_inl_proto.h\"\n"
+                                   "inline int target_f(void) { return 1; }\n"
+                                   "int ext_zero(void) { return 7; }\n"
+                                   "int call_ext_blk(void) {\n"
+                                   "  extern int ext_zero();\n"
+                                   "  return ext_zero() + target_f();\n"
+                                   "}\n";
+  static const char k_gnu_src[] =
+      "#define EMPTY_WS   \n"
+      "#define MY_SP_ALIGN __attribute__((aligned( 16 )))\n"
+      "__attribute__((noreturn)) void die_nr(void);\n"
+      "extern void weak_hk(void) __attribute__((weak));\n"
+      "MY_SP_ALIGN int g_aligned_v;\n"
+      "int f_self(int a, int b, int x) {\n"
+      "  int l_self = l_self;\n"
+      "  if (!b) return l_self;\n"
+      "  return a * b, x = x;\n"
+      "}\n"
+      "int nr_goto(int c, void (*p)(void)) {\n"
+      "  if (c) { die_nr(); goto done; }\n"
+      "done:\n"
+      "  return (weak_hk != p) + (weak_hk != 0);\n"
+      "}\n";
+  static const char k_win0_src[] =
+      "g_imp = 1;\n"
+      "int shadow_imp(void) { int g_imp = 2; return g_imp; }\n"
+      "int g_imp = 1;\n";
+  static const char k_msvc_a[] =
+      "#define PFX_CRLF \\\r\n  __attribute__((unused))\r\n"
+      "#define\tPFX_TAB __attribute__((unused))\n"
+      "#define PFX_RAW placeholder\n"
+      "#define NOP(z)\n"
+      "struct stat { int st_mode; };\n"
+      "int stat(const char *p, struct stat *sb);\n"
+      "typedef int (*stat_bad_t)(stat);\n"
+      "struct SelfAgg { int v; };\n"
+      "int chk_stat_ops(void) {\n"
+      "  int (*fp)(const char *, struct stat *) = +stat;\n"
+      "  return (!stat) ? 1 : (fp != 0);\n"
+      "}\n";
+  static const char k_msvc_b[] =
+      "int self_and_assert(int n) {\n"
+      "  int i = 0, x = 1;\n"
+      "  struct SelfAgg *sp = sp;\n"
+      "  PFX_CRLF int y = 2;\n"
+      "  PFX_TAB int z = 3;\n"
+      "  PFX_RAW int w = 4;\n"
+      "  NOP(1) int q_self = q_self;\n"
+      "  for (i = 0; i < 1; i++) x = x;\n"
+      "  assert(x++ > 0);\n"
+      "  return (sp != 0) + x + y + z + w + q_self + n;\n"
+      "}\n"
+      "int param_edge_fn(int IF_FEATURE(const) a, int MY_ATTR p1,\n"
+      "                  int p2 __unused_tag, int p3 UPPER_TAG) {\n"
+      "  return a + p1 + p2 + p3;\n"
+      "}\n";
+  char msvc_buf[1280];
+  cdd_cst_tree_t *tree = NULL;
+  char *out = NULL;
+  cdd_transform_config_t cfg;
+  size_t ti;
+
+  /* 1. C89 lowering: header prototype scan & block-scope extern () -> (void) */
+  ASSERT_EQ(CDD_C_SUCCESS, write_to_file("ds_inl_proto.h", k_inl_hdr));
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_c89 = 1;
+  cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_clow_src), &tree));
+  tree->source_dir = ".";
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+  remove("ds_inl_proto.h");
+  ASSERT(strstr(out, "extern int ext_zero(void);") != NULL);
+  ASSERT(strstr(out, "static __inline int target_f") == NULL);
+  free(out);
+  out = NULL;
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+
+  /* 2. GNU standardizer: file-scope self-init, aligned( 16 ), noreturn goto,
+   * weak != p */
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_c89 = 1;
+  cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_gnu_src), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_gnu(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+  ASSERT(strstr(out, "int l_self = 0;") != NULL);
+  ASSERT(strstr(out, "return a * b, x = x;") != NULL);
+  ASSERT(strstr(out, "__declspec(align( 16 ))") != NULL);
+  ASSERT(strstr(out, "die_nr(); goto done;") != NULL);
+  free(out);
+  out = NULL;
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+
+  /* 3. MSVC port: byte-0 Windows SDK collision identifier (`pk == 0`) */
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+  cfg.with_auto_win_msvc = CDD_AWM_FLAG_ACTIVE;
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_win0_src), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+
+  /* 4. MSVC port: `!stat`, `assert(x++ > 0)`, `struct SelfAgg *sp = sp`,
+   * `IF_FEATURE`, parameter declarator edges, and multi-line `#define` */
+  CDD_SNPRINTF(msvc_buf, sizeof(msvc_buf), "%s%s", k_msvc_a, k_msvc_b);
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+  cfg.with_auto_win_msvc =
+      CDD_AWM_FLAG_ACTIVE | CDD_AWM_FLAG_LLP64_SAFE | CDD_AWM_FLAG_BSD_COMPAT;
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(msvc_buf), &tree));
+  for (ti = 0; ti < tree->base_tokens->size; ti++) {
+    if (tree->base_tokens->tokens[ti].kind == CDD_TOKEN_PREPROC_DEFINE &&
+        strstr((const char *)tree->base_tokens->tokens[ti].start, "PFX_RAW") !=
+            NULL) {
+      static const char k_coalesced_def[] =
+          "#define PFX_RAW __attribute__((unused))\n\n/* non-hash line */\n"
+          "#x\n#undefx\n#define_bad\n#define PFX_NOT_CALL(x) x";
+      ASSERT_EQ(CDD_C_SUCCESS, replace_token_with_text(
+                                   tree, &tree->base_tokens->tokens[ti],
+                                   CDD_TOKEN_PREPROC_DEFINE, k_coalesced_def,
+                                   strlen(k_coalesced_def)));
+      break;
+    }
+  }
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+  ASSERT(strstr(out, "!posix_stat_func") != NULL);
+  ASSERT(strstr(out, "struct SelfAgg *sp = 0;") != NULL);
+  ASSERT(strstr(out, "__awm_assert_ok = (x++ > 0)") != NULL);
+  free(out);
+  out = NULL;
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+  PASS();
+}
+
+/**
  * @brief Suite runner for downstream CI CST lowering fixes and fault injection.
  */
 SUITE(transformer_downstream_ci_suite) {
@@ -1153,6 +1310,7 @@ SUITE(transformer_downstream_ci_suite) {
   RUN_TEST(test_downstream_ci_msvc_port_and_vfork_coverage);
   RUN_TEST(test_downstream_ci_redis_windows_msvc_fixes);
   RUN_TEST(test_downstream_ci_freebsd_usr_bin_portability);
+  RUN_TEST(test_downstream_ci_branch_edges_and_self_init);
 }
 
 #ifdef __cplusplus

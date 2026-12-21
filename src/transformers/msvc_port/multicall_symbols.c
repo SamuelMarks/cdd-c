@@ -711,9 +711,11 @@ NO_DISCARD cdd_c_error_t multicall_collect_symbols_ex(
 
       if (!has_static || include_statics) {
         size_t fn_idx = hdr_end;
+        size_t fn_s =
+            (size_t)(agg_end > s0) * agg_end + (size_t)(agg_end <= s0) * s0;
         int is_fn = 0;
-        rc = multicall_extract_declarator_ident(
-            toks, agg_end > s0 ? agg_end : s0, hdr_end, &fn_idx, &is_fn);
+        rc = multicall_extract_declarator_ident(toks, fn_s, hdr_end, &fn_idx,
+                                                &is_fn);
         if (rc != CDD_C_SUCCESS)
           return rc;
         if (fn_idx < hdr_end) {

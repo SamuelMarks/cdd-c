@@ -446,7 +446,7 @@ msvc_sanitize_preproc_defines(cdd_cst_tree_t *tree, int *out_has_compat_macro);
  * @param[in,out] tree Owning CST tree.
  * @param[in] sem_env Semantic scope environment.
  * @return CDD_C_SUCCESS or error code. */
-NO_DISCARD cdd_c_error_t msvc_rewrite_posix_stat_fn_ptrs(
+C_CDD_EXPORT NO_DISCARD cdd_c_error_t msvc_rewrite_posix_stat_fn_ptrs(
     cdd_cst_tree_t *tree, cdd_cst_scope_env_t *sem_env);
 /** @brief Appends `word[0..wlen)` onto `buf` separated by a single space.
  * @param[in,out] buf Destination character buffer.
@@ -550,7 +550,7 @@ NO_DISCARD cdd_c_error_t msvc_alpha_rename_shadowed_vars(
  * @param[out] out_is_const_nonneg Set to 1 if non-negative literal or.
  * @param[out] out_is_neg_lit Set to 1 if negative integer literal (`-1`.
  * @return CDD_C_SUCCESS or error code. */
-NO_DISCARD cdd_c_error_t msvc_eval_span_scalar_type(
+C_CDD_EXPORT NO_DISCARD cdd_c_error_t msvc_eval_span_scalar_type(
     const cdd_token_t *toks, const struct msvc_fn_range_t *fn_ranges,
     size_t num_fns, const cdd_cst_scope_env_t *sem_env, size_t es, size_t ee,
     struct msvc_scalar_type_t *out_info, int *out_is_const_nonneg,

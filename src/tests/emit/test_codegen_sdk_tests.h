@@ -99,6 +99,7 @@ TEST test_gen_sdk_test_basic(void) {
     ASSERT(strstr(content, "api_cleanup(&client)"));
     /* Runner check */
     ASSERT(strstr(content, "RUN_TEST(test_runOp)"));
+    ASSERT(strstr(content, "int main(int argc, char **argv)"));
 
     C_CDD_FREE(content);
     if (tmp)

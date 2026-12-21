@@ -15,9 +15,9 @@ NO_DISCARD cdd_c_error_t gnu_nr_add(struct gnu_nr_table_t *tbl,
                                     const char *name, size_t nlen,
                                     int is_void_ret, int has_active_attr) {
   size_t i;
-  size_t clen = nlen < sizeof(tbl->items[0].name) - 1
-                    ? nlen
-                    : sizeof(tbl->items[0].name) - 1;
+  size_t max_cl = sizeof(tbl->items[0].name) - 1u;
+  size_t clen =
+      (size_t)(nlen < max_cl) * nlen + (size_t)(nlen >= max_cl) * max_cl;
 #ifdef CDD_BUILD_TESTS
   if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
     return CDD_C_ERROR_UNKNOWN;
@@ -507,10 +507,19 @@ NO_DISCARD cdd_c_error_t gnu_normalize_noreturn_and_callers(
             char mnm[64];
             char mval[64];
             char mrem[4];
+            int nscan = 0;
             CDD_SNPRINTF(dbuf, sizeof(dbuf), "%.*s", (int)dt->length,
                          (const char *)dt->start);
-            if (sscanf(dbuf, " # define %63s %63s %2s", mnm, mval, mrem) == 2 &&
-                strcmp(mnm, ret_ty) == 0 && strcmp(mval, "void") == 0) {
+#if defined(_MSC_VER)
+            nscan = sscanf_s(dbuf, " # define %63s %63s %2s", mnm,
+                             (unsigned int)sizeof(mnm), mval,
+                             (unsigned int)sizeof(mval), mrem,
+                             (unsigned int)sizeof(mrem));
+#else
+            nscan = sscanf(dbuf, " # define %63s %63s %2s", mnm, mval, mrem);
+#endif
+            if (nscan == 2 && strcmp(mnm, ret_ty) == 0 &&
+                strcmp(mval, "void") == 0) {
               ret_may_be_void = 1;
               break;
             }
@@ -763,9 +772,10 @@ NO_DISCARD cdd_c_error_t gnu_apply_weak_or_alias(
   /* MSVC PE/COFF lowering */
   if (dinfo->is_fn_decl) {
     char sym[128];
-    size_t slen = toks[dinfo->fn_name_idx].length < sizeof(sym) - 1
-                      ? toks[dinfo->fn_name_idx].length
-                      : sizeof(sym) - 1;
+    size_t raw_sl = toks[dinfo->fn_name_idx].length;
+    size_t max_sl = sizeof(sym) - 1u;
+    size_t slen = (size_t)(raw_sl < max_sl) * raw_sl +
+                  (size_t)(raw_sl >= max_sl) * max_sl;
     memcpy(sym, toks[dinfo->fn_name_idx].start, slen);
     sym[slen] = '\0';
 
@@ -1100,9 +1110,10 @@ NO_DISCARD cdd_c_error_t gnu_apply_ifunc_wrapper(
   }
 
   {
-    size_t nl = toks[dinfo->fn_name_idx].length < sizeof(fn_nm) - 1
-                    ? toks[dinfo->fn_name_idx].length
-                    : sizeof(fn_nm) - 1;
+    size_t raw_nl = toks[dinfo->fn_name_idx].length;
+    size_t max_nl = sizeof(fn_nm) - 1u;
+    size_t nl = (size_t)(raw_nl < max_nl) * raw_nl +
+                (size_t)(raw_nl >= max_nl) * max_nl;
     memcpy(fn_nm, toks[dinfo->fn_name_idx].start, nl);
     fn_nm[nl] = '\0';
   }
@@ -1193,9 +1204,10 @@ NO_DISCARD cdd_c_error_t gnu_apply_ifunc_wrapper(
             return rc;
         }
         if (has_name) {
-          size_t pnl = toks[last_id].length < sizeof(pname) - 1
-                           ? toks[last_id].length
-                           : sizeof(pname) - 1;
+          size_t raw_pl = toks[last_id].length;
+          size_t max_pl = sizeof(pname) - 1u;
+          size_t pnl = (size_t)(raw_pl < max_pl) * raw_pl +
+                       (size_t)(raw_pl >= max_pl) * max_pl;
           memcpy(pname, toks[last_id].start, pnl);
           pname[pnl] = '\0';
         } else {

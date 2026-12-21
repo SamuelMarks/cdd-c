@@ -729,7 +729,7 @@ static NO_DISCARD cdd_c_error_t msvc_in_void_ptr_cast_ctx(
  * `lstat`, and `fstat` to exact-signature `posix_stat_func`, `posix_lstat`, and
  * `posix_fstat` (`gawk` `io.c:3440`, `extension/filefuncs.c:465,481`).
  */
-NO_DISCARD cdd_c_error_t msvc_rewrite_posix_stat_fn_ptrs(
+C_CDD_EXPORT NO_DISCARD cdd_c_error_t msvc_rewrite_posix_stat_fn_ptrs(
     cdd_cst_tree_t *tree, cdd_cst_scope_env_t *sem_env) {
   static const struct {
     const char *src;

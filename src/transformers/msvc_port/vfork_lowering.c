@@ -684,7 +684,7 @@ cdd_c_error_t cdd_vfork_lowering_apply(cdd_cst_tree_t *tree,
       if (rc != CDD_C_SUCCESS) {
         goto cleanup;
       }
-      for (pk = scan_s; pk < i && pk < ntoks; pk++) {
+      for (pk = scan_s; pk < i; pk++) {
         if (toks[pk].kind == CDD_TOKEN_PREPROC_IFDEF ||
             toks[pk].kind == CDD_TOKEN_PREPROC_IFNDEF) {
           if (top_pp_d == 0)

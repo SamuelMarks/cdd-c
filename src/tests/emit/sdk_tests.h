@@ -255,9 +255,9 @@ codegen_sdk_tests_generate(FILE *fp, const struct OpenAPI_Spec *spec,
   }
 
   return sdk_tests_fprintf(fp, "}\n\n"
-                               "\ncdd_c_error_t main(int argc, char **argv) {\n"
+                               "GREATEST_MAIN_DEFS();\n\n"
+                               "int main(int argc, char **argv) {\n"
                                "  GREATEST_MAIN_BEGIN();\n"
-                               "  GREATEST_MAIN_DEFS();\n"
                                "  RUN_SUITE(sdk_suite);\n"
                                "  GREATEST_MAIN_END();\n}\n");
 }

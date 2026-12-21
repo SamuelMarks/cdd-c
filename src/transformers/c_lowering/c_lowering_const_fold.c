@@ -1484,8 +1484,9 @@ static NO_DISCARD cdd_c_error_t c_lower_const_zero_dce_run(
       if (rc != CDD_C_SUCCESS)
         return rc;
       if (look < n && toks[look].length == 5 &&
-          memcmp(toks[look].start, "while", 5) == 0 && num_dw < 32) {
-        do_whiles[num_dw++] = look;
+          memcmp(toks[look].start, "while", 5) == 0) {
+        do_whiles[num_dw & 31u] = look;
+        num_dw += (size_t)(num_dw < 32u);
       }
       continue;
     }

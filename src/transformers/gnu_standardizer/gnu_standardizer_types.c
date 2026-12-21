@@ -653,10 +653,12 @@ static NO_DISCARD cdd_c_error_t gnu_lower_restrict_and_self_init(
         int saw_comma = 0;
         int paren_d = 0;
         int in_expr_stmt = 0;
-        while (bk > 0) {
+        for (;;) {
           bk--;
           if (toks[bk].length == 0)
             continue;
+          if (toks[bk].kind == CDD_TOKEN_LBRACE)
+            break;
           if (toks[bk].kind == CDD_TOKEN_RPAREN) {
             paren_d++;
             continue;
@@ -687,7 +689,6 @@ static NO_DISCARD cdd_c_error_t gnu_lower_restrict_and_self_init(
           if (paren_d > 0)
             continue;
           if (toks[bk].kind == CDD_TOKEN_SEMICOLON ||
-              toks[bk].kind == CDD_TOKEN_LBRACE ||
               toks[bk].kind == CDD_TOKEN_RBRACE ||
               toks[bk].kind == CDD_TOKEN_COLON) {
             break;

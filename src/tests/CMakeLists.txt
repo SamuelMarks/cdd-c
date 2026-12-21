@@ -5,33 +5,12 @@ function(c_cdd_setup_greatest)
     c_cdd_fetch_dependency(greatest
         LOCAL_DIR "greatest"
         GITHUB_REPO "SamuelMarks/greatest"
-        HEADER_ONLY
+        VCPKG_PACKAGE "greatest"
+        VCPKG_TARGET "greatest::greatest"
     )
-    c_cdd_get_state(C_CDD_DEP_SOURCE_DIR_greatest _greatest_src_dir)
-
-    set(_download_dir "${PROJECT_BINARY_DIR}/test_downloads")
-    set(_dest_hdr "${_download_dir}/greatest.h")
-
-    file(MAKE_DIRECTORY "${_download_dir}")
-    file(READ "${_greatest_src_dir}/greatest.h" _patched)
-    # Prevent MSVC C4702 unreachable-code warning from do { return; } while(cond)
-    string(REPLACE "} while (greatest_info.fail_line == 0)" "} while (0)" _patched "${_patched}")
-
-    set(_need_write TRUE)
-    if(EXISTS "${_dest_hdr}")
-        file(READ "${_dest_hdr}" _existing)
-        if(_existing STREQUAL _patched)
-            set(_need_write FALSE)
-        endif()
+    if(TARGET greatest AND NOT TARGET greatest::greatest)
+        add_library(greatest::greatest ALIAS greatest)
     endif()
-    if(_need_write)
-        file(WRITE "${_dest_hdr}" "${_patched}")
-    endif()
-
-    add_library(c_cdd_greatest INTERFACE)
-    target_include_directories(c_cdd_greatest SYSTEM INTERFACE
-        "$<BUILD_INTERFACE:${_download_dir}>"
-    )
 endfunction()
 
 # Shared builder for src/mocks and src/tests/mocks targets.
@@ -74,7 +53,12 @@ function(c_cdd_add_test_executable target_name)
         "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>"
         "$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>"
     )
-    target_link_libraries("${target_name}" PRIVATE ${ARG_LIBS} c_cdd_greatest)
+    if(CMAKE_SYSTEM_NAME STREQUAL "DOS" AND CMAKE_SYSTEM_PROCESSOR STREQUAL "I86")
+        target_compile_definitions("${target_name}" PRIVATE GREATEST_OOM_TRACK_SLOTS=128)
+    else()
+        target_compile_definitions("${target_name}" PRIVATE GREATEST_OOM_TRACK_SLOTS=2048)
+    endif()
+    target_link_libraries("${target_name}" PRIVATE ${ARG_LIBS} greatest::greatest)
 endfunction()
 
 function(c_cdd_add_test test_name)
@@ -239,21 +223,49 @@ function(_c_cdd_register_full_test_suite)
         if(DEFINED CMAKE_C_COMPILER_FRONTEND_VARIANT)
             set(_cc_fe "${CMAKE_C_COMPILER_FRONTEND_VARIANT}")
         endif()
-        c_cdd_add_test(test_cdd_c_transform_torture
-            DEFAULT_CWD
-            COMMAND "${CMAKE_COMMAND}"
-                    "-DTRANSFORM_BIN=$<TARGET_FILE:cdd-c-transform>"
-                    "-DTORTURE_INPUT=${CMAKE_CURRENT_SOURCE_DIR}/transformers/torture_gnu_c23.c.in"
-                    "-DWORK_DIR=${PROJECT_BINARY_DIR}/torture_test_work"
-                    "-DINCLUDE_DIR=${PROJECT_SOURCE_DIR}/include"
-                    "-DC_COMPILER=${CMAKE_C_COMPILER}"
-                    "-DCOMPILER_ID=${CMAKE_C_COMPILER_ID}"
-                    "-DCOMPILER_FRONTEND=${_cc_fe}"
-                    "-DCOMPILER_VERSION=${CMAKE_C_COMPILER_VERSION}"
-                    "-DTARGET_WIN32=${_target_win32}"
-                    "-DEMULATOR=${_emu_encoded}"
-                    -P "${PROJECT_SOURCE_DIR}/cmake/modules/RunTransformTortureTest.cmake"
-        )
+        if(MSVC OR _cc_fe STREQUAL "MSVC")
+            set(_torture_variants msvc_legacy)
+            if(NOT CMAKE_C_COMPILER_ID STREQUAL "MSVC"
+               OR CMAKE_C_COMPILER_VERSION VERSION_GREATER_EQUAL "19.28")
+                list(APPEND _torture_variants msvc_c11 msvc_c17)
+            endif()
+            foreach(_tv IN LISTS _torture_variants)
+                c_cdd_add_test("test_cdd_c_transform_torture_${_tv}"
+                    DEFAULT_CWD
+                    NO_LOCK
+                    COMMAND "${CMAKE_COMMAND}"
+                            "-DTRANSFORM_BIN=$<TARGET_FILE:cdd-c-transform>"
+                            "-DTORTURE_INPUT=${CMAKE_CURRENT_SOURCE_DIR}/transformers/torture_gnu_c23.c.in"
+                            "-DWORK_DIR=${PROJECT_BINARY_DIR}/torture_test_work_${_tv}"
+                            "-DTORTURE_VARIANT=${_tv}"
+                            "-DINCLUDE_DIR=${PROJECT_SOURCE_DIR}/include"
+                            "-DC_COMPILER=${CMAKE_C_COMPILER}"
+                            "-DCOMPILER_ID=${CMAKE_C_COMPILER_ID}"
+                            "-DCOMPILER_FRONTEND=${_cc_fe}"
+                            "-DCOMPILER_VERSION=${CMAKE_C_COMPILER_VERSION}"
+                            "-DTARGET_WIN32=${_target_win32}"
+                            "-DEMULATOR=${_emu_encoded}"
+                            -P "${PROJECT_SOURCE_DIR}/cmake/modules/RunTransformTortureTest.cmake"
+                )
+            endforeach()
+        else()
+            c_cdd_add_test(test_cdd_c_transform_torture
+                DEFAULT_CWD
+                NO_LOCK
+                COMMAND "${CMAKE_COMMAND}"
+                        "-DTRANSFORM_BIN=$<TARGET_FILE:cdd-c-transform>"
+                        "-DTORTURE_INPUT=${CMAKE_CURRENT_SOURCE_DIR}/transformers/torture_gnu_c23.c.in"
+                        "-DWORK_DIR=${PROJECT_BINARY_DIR}/torture_test_work"
+                        "-DINCLUDE_DIR=${PROJECT_SOURCE_DIR}/include"
+                        "-DC_COMPILER=${CMAKE_C_COMPILER}"
+                        "-DCOMPILER_ID=${CMAKE_C_COMPILER_ID}"
+                        "-DCOMPILER_FRONTEND=${_cc_fe}"
+                        "-DCOMPILER_VERSION=${CMAKE_C_COMPILER_VERSION}"
+                        "-DTARGET_WIN32=${_target_win32}"
+                        "-DEMULATOR=${_emu_encoded}"
+                        -P "${PROJECT_SOURCE_DIR}/cmake/modules/RunTransformTortureTest.cmake"
+            )
+        endif()
     endif()
 
     c_cdd_add_mock_cli_tests(test_mocks mocks)

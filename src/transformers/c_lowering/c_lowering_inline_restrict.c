@@ -1016,8 +1016,7 @@ c_lower_const_fold_typedefs_and_inline(struct c_lowering_ctx_t *ctx) {
               for (it = ctx->sem_env->global_scope->symbols; it;
                    it = it->next) {
                 if (it->kind == CDD_CST_SYMBOL_FUNCTION &&
-                    (it->decl_node == NULL ||
-                     it->decl_node->kind == CDD_CST_DECLARATION) &&
+                    it->decl_node == NULL &&
                     strlen(it->name) == fn_tok->length &&
                     memcmp(it->name, fn_tok->start, fn_tok->length) == 0) {
                   has_ext_proto = 1;

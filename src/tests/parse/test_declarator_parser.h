@@ -92,7 +92,8 @@ static struct TokenList *setup_tokens(const char *code) {
  * @param[in] n Parameter n.
  * @return Test or helper result.
  */
-static enum greatest_test_res verify_chain(struct DeclType *head, int n, ...) {
+NO_DISCARD static greatest_test_res verify_chain(struct DeclType *head, int n,
+                                                 ...) {
   va_list args;
   int i;
   struct DeclType *curr = head;
