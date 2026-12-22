@@ -321,11 +321,11 @@ function(c_cdd_init_toolchain)
         endif()
     endif()
 
+    set(_ow_cflags "${CMAKE_C_FLAGS}")
     if(_is_top AND _is_watcom_16)
         # Strip conflicting toolchain-injected -mm/-zc/debug-all flags so target-scoped
         # 16-bit -ml -zm options apply uniformly without near/far CS literal mismatches,
         # and advertise -ml in CMAKE_C_FLAGS so FetchContent subprojects do not default to -mm -zc.
-        set(_ow_cflags "${CMAKE_C_FLAGS}")
         string(REGEX REPLACE "(^| )(-m[smch]|-zc|-zt=[0-9]+)( |$)" " " _ow_cflags "${_ow_cflags}")
         string(REGEX REPLACE "(^| )(-m[smch]|-zc|-zt=[0-9]+)( |$)" " " _ow_cflags "${_ow_cflags}")
         string(APPEND _ow_cflags " -ml")
@@ -333,6 +333,12 @@ function(c_cdd_init_toolchain)
     endif()
 
     if(_is_top AND CMAKE_C_COMPILER_ID MATCHES "Watcom" AND CMAKE_SYSTEM_NAME STREQUAL "DOS")
+        string(REGEX REPLACE "(^| )-fpi( |$)" " " _ow_cflags "${_ow_cflags}")
+        if(NOT _ow_cflags MATCHES "(^| )-fpi87( |$)")
+            string(APPEND _ow_cflags " -fpi87")
+        endif()
+        set(CMAKE_C_FLAGS "${_ow_cflags}" PARENT_SCOPE)
+
         string(REPLACE "-d2" "-d0" _ow_dbg "${CMAKE_C_FLAGS_DEBUG}")
         string(REPLACE "-od" "-os" _ow_dbg "${_ow_dbg}")
         set(CMAKE_C_FLAGS_DEBUG "${_ow_dbg}" PARENT_SCOPE)
@@ -412,8 +418,8 @@ function(c_cdd_init_toolchain)
     elseif(CMAKE_C_COMPILER_ID MATCHES "Watcom")
         target_compile_definitions(c_cdd_abi_flags INTERFACE __inline__=__inline)
         if(CMAKE_SYSTEM_NAME STREQUAL "DOS")
-            target_compile_options(c_cdd_abi_flags INTERFACE -os -d0)
-            target_link_options(c_cdd_abi_flags INTERFACE "SHELL:option eliminate")
+            target_compile_options(c_cdd_abi_flags INTERFACE -fpi87 -os -d0)
+            target_link_options(c_cdd_abi_flags INTERFACE "SHELL:option eliminate" "SHELL:option map")
         endif()
         if(_is_watcom_16)
             target_compile_options(c_cdd_abi_flags INTERFACE -ml -os -d0 -zm -zt=8)
@@ -427,6 +433,11 @@ function(c_cdd_init_toolchain)
             _WASI_EMULATED_SIGNAL
             _WASI_EMULATED_PROCESS_CLOCKS
         )
+    elseif(EMSCRIPTEN AND _multithread)
+        target_compile_options(c_cdd_abi_flags INTERFACE "-pthread")
+        target_link_options(c_cdd_abi_flags INTERFACE "-pthread")
+        target_compile_options(c_cdd_compiler_flags INTERFACE "-pthread")
+        target_link_options(c_cdd_compiler_flags INTERFACE "-pthread")
     endif()
 
     # Strict project-internal warnings & compiler options
@@ -461,7 +472,11 @@ function(c_cdd_init_toolchain)
             $<$<BOOL:${_is_top}>:-Werror>
         )
     elseif(CMAKE_C_COMPILER_ID MATCHES "Watcom" AND NOT _is_watcom_16)
-        target_compile_options(c_cdd_internal_flags INTERFACE -zm -zc)
+        if(CMAKE_SYSTEM_NAME STREQUAL "DOS")
+            target_compile_options(c_cdd_internal_flags INTERFACE -zc)
+        else()
+            target_compile_options(c_cdd_internal_flags INTERFACE -zm -zc)
+        endif()
     endif()
 
     # Platform definitions & isolated asprintf check
@@ -474,11 +489,19 @@ function(c_cdd_init_toolchain)
             -Wl,--gc-sections
         )
     elseif(EMSCRIPTEN)
-        target_link_options(c_cdd_internal_flags INTERFACE
-            "-sALLOW_MEMORY_GROWTH=1"
-            $<$<BOOL:${_is_top}>:-sSTACK_SIZE=524288>
-            $<$<BOOL:${_is_top}>:-sNODERAWFS=1>
-        )
+        if(_multithread)
+            target_link_options(c_cdd_internal_flags INTERFACE
+                "-sINITIAL_MEMORY=134217728"
+                $<$<BOOL:${_is_top}>:-sSTACK_SIZE=524288>
+                $<$<BOOL:${_is_top}>:-sNODERAWFS=1>
+            )
+        else()
+            target_link_options(c_cdd_internal_flags INTERFACE
+                "-sALLOW_MEMORY_GROWTH=1"
+                $<$<BOOL:${_is_top}>:-sSTACK_SIZE=524288>
+                $<$<BOOL:${_is_top}>:-sNODERAWFS=1>
+            )
+        endif()
     endif()
 
     set(_platform_defs "")

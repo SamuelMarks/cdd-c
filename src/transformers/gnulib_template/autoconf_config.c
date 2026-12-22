@@ -644,6 +644,7 @@ NO_DISCARD cdd_c_error_t cdd_gnulib_apply_autoconf_config(
       int matched_def = 0;
       const char *def_val = NULL;
       int matched_undef = 0;
+      int is_def_dir = 0;
 
       if (tk->length < 6u || tk->start[0] != '#')
         continue;
@@ -653,11 +654,17 @@ NO_DISCARD cdd_c_error_t cdd_gnulib_apply_autoconf_config(
       rc = c_low_skip_hspace(s, p, len, &p);
       if (rc != CDD_C_SUCCESS)
         return rc;
-      if (p + 5u >= len || memcmp(s + p, "undef", 5u) != 0 ||
-          (s[p + 5u] != ' ' && s[p + 5u] != '\t')) {
+      if (p + 5u < len && memcmp(s + p, "undef", 5u) == 0 &&
+          (s[p + 5u] == ' ' || s[p + 5u] == '\t')) {
+        p += 5u;
+      } else if (config->is_autoconf_config_h && p + 6u < len &&
+                 memcmp(s + p, "define", 6u) == 0 &&
+                 (s[p + 6u] == ' ' || s[p + 6u] == '\t')) {
+        is_def_dir = 1;
+        p += 6u;
+      } else {
         continue;
       }
-      p += 5u;
       rc = c_low_skip_hspace(s, p, len, &p);
       if (rc != CDD_C_SUCCESS)
         return rc;
@@ -667,6 +674,14 @@ NO_DISCARD cdd_c_error_t cdd_gnulib_apply_autoconf_config(
       while (p < len && C_LOW_IS_ID_CHAR(s[p]))
         p++;
       key_len = p - key_s;
+      if (is_def_dir) {
+        if (p < len && s[p] == '(')
+          continue;
+        while (p < len && !(p + 1u < len && s[p] == '/' && s[p + 1u] == '*'))
+          p++;
+        if (p < len && (s[p - 1u] == ' ' || s[p - 1u] == '\t'))
+          p--;
+      }
 
       {
         size_t di = config->num_autoconf_defines;
@@ -702,7 +717,8 @@ NO_DISCARD cdd_c_error_t cdd_gnulib_apply_autoconf_config(
         }
       }
 
-      if (matched_def || matched_undef || config->is_autoconf_config_h) {
+      if (matched_def || matched_undef ||
+          (!is_def_dir && config->is_autoconf_config_h)) {
         struct c_low_strbuf_t rsb;
         const char *pooled = NULL;
         memset(&rsb, 0, sizeof(rsb));

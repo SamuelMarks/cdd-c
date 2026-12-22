@@ -695,10 +695,10 @@ NO_DISCARD cdd_c_error_t gnu_types_handle_attribute_tok(
          default non-MSVC, non-C89/C99 object declarations so existing
          node-OOM tests hold while excluding typedefs, functions, and
          tag-only struct/union declarations (`7c`). */
-      if (!is_msvc && !is_iso_c89 && !is_iso_c99 && !inside_declspec &&
-          !emit_in_place_before_pp && !dinfo.is_typedef && !dinfo.is_fn_decl &&
-          !dinfo.is_tag_only_agg && !prev_is_agg_kw && !after_declarator &&
-          attr_end == i + 8 &&
+      if (!is_msvc && !is_iso_c89 && !is_iso_c99 && !top_is_iso_c11 &&
+          !inside_declspec && !emit_in_place_before_pp && !dinfo.is_typedef &&
+          !dinfo.is_fn_decl && !dinfo.is_tag_only_agg && !prev_is_agg_kw &&
+          !after_declarator && attr_end == i + 8 &&
           tree->base_tokens->tokens[i + 4].kind == CDD_TOKEN_LPAREN &&
           tree->base_tokens->tokens[i + 6].kind == CDD_TOKEN_RPAREN) {
         char anm_al[64];
@@ -806,9 +806,11 @@ NO_DISCARD cdd_c_error_t gnu_types_handle_attribute_tok(
               did_action = 1;
             } else if (strcmp(aname, "aligned") == 0) {
               char al_val[128];
+              unsigned long eval_al = 0;
               int al_all_digits = 1;
               int al_truncated = 0;
               int al_is_msvc_const = 0;
+              int al_sub_max = 0;
               int is_iso_c11 = top_is_iso_c11;
               size_t ak;
               al_val[0] = '\0';
@@ -830,7 +832,6 @@ NO_DISCARD cdd_c_error_t gnu_types_handle_attribute_tok(
                   av_e++;
                 }
                 if (av_e > av_s) {
-                  unsigned long eval_al = 0;
                   rc = gnu_eval_align_tokens(tree, ctx_p->config,
                                              &tree->base_tokens->tokens[av_s],
                                              av_e - av_s, is_msvc, &eval_al);
@@ -871,6 +872,7 @@ NO_DISCARD cdd_c_error_t gnu_types_handle_attribute_tok(
                    (!al_truncated && strstr(al_val, "sizeof") == NULL &&
                     strstr(al_val, "alignof") == NULL &&
                     strstr(al_val, "_Alignof") == NULL));
+              al_sub_max = (eval_al > 0 && eval_al < 16);
               if (dinfo.is_fn_decl) {
                 /* Never emit `_Alignas` or `__declspec(align)` on functions
                    (`7c`) */
@@ -936,7 +938,8 @@ NO_DISCARD cdd_c_error_t gnu_types_handle_attribute_tok(
                                "/* aligned(%s) */", al_val);
                   inline_repl = inline_dyn;
                 }
-              } else if (is_iso_c99 || (is_iso_c11 && dinfo.is_tag_only_agg)) {
+              } else if (is_iso_c99 || (is_iso_c11 && (dinfo.is_tag_only_agg ||
+                                                       al_sub_max))) {
                 CDD_SNPRINTF(inline_dyn, sizeof(inline_dyn),
                              "__attribute__((__aligned__(%s)))", al_val);
                 inline_repl = inline_dyn;

@@ -369,12 +369,14 @@ static NO_DISCARD cdd_c_error_t multicall_rewrite_identifiers(
             }
             if (skw & MC_KW_EXTERN) {
               saw_extern = 1;
-            } else if ((skw & (MC_KW_CTRL | MC_KW_QUESTION)) != 0u ||
-                       sk == CDD_TOKEN_ASSIGN || sk == CDD_TOKEN_LPAREN) {
+            } else if ((skw & (MC_KW_CTRL | MC_KW_QUESTION)) != 0u) {
               saw_stmt_op = 1;
-            } else if ((skw & (MC_KW_DECL_SPEC | MC_KW_AGG)) != 0u ||
-                       sk == CDD_TOKEN_IDENTIFIER) {
+            } else if (((skw & (MC_KW_DECL_SPEC | MC_KW_AGG)) != 0u) |
+                       (sk == CDD_TOKEN_IDENTIFIER)) {
               saw_type_kw = 1;
+            } else if (((sk != CDD_TOKEN_STAR) & (sk != CDD_TOKEN_COMMA)) !=
+                       0) {
+              saw_stmt_op = 1;
             }
             st_s--;
           }

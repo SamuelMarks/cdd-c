@@ -524,19 +524,8 @@ TEST test_c_lowering_repro_branch_and_fault_completion(void) {
           if (rem > 0)
             break;
         }
-        for (fi = 1; fi <= 500; fi++) {
-          int rem;
-          ASSERT_EQ(CDD_C_SUCCESS,
-                    cdd_cst_parse(az_span_create_from_str(k_mc[mi]), &tree));
-          g_cdd_alloc_fail = fi;
-          g_cdd_last_alloc_err = cdd_transform_c_lowering(tree, &cfg);
-          rem = g_cdd_alloc_fail;
-          g_cdd_alloc_fail = 0;
-          ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-          tree = NULL;
-          if (rem > 0)
-            break;
-        }
+        ASSERT_EQ(CDD_C_SUCCESS,
+                  test_c_low_sweep_allocs(k_mc[mi], &cfg, (mi == 0) ? 1 : 0));
         if (mi == 0 || mi == 2) {
           ASSERT_EQ(CDD_C_SUCCESS,
                     cdd_cst_parse(az_span_create_from_str(k_mc[mi]), &tree));

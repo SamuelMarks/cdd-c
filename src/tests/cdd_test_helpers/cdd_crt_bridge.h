@@ -558,6 +558,24 @@ test_crt_fprintf(FILE *fp, const char *fmt, ...) {
 }
 
 /**
+ * @brief Wrapper for printf routing to c_cdd's CRT stdout stream.
+ * @param[in] fmt Format string.
+ * @return Number of characters written, or negative on error.
+ */
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((format(printf, 1, 2)))
+#endif
+CDD_CRT_BRIDGE_INLINE int
+test_crt_printf(const char *fmt, ...) {
+  va_list args;
+  int out_rc = -1;
+  va_start(args, fmt);
+  out_rc = test_crt_vfprintf(stdout, fmt, args);
+  va_end(args);
+  return out_rc;
+}
+
+/**
  * @brief Wrapper for vasprintf routing to c_cdd's CRT heap.
  * @param[out] out_str Output allocated string.
  * @param[in] fmt Format string.
@@ -706,8 +724,22 @@ test_crt_jasprintf(char **unto, const char *fmt, ...) {
 #define putenv test_crt_putenv
 #undef vfprintf
 #define vfprintf test_crt_vfprintf
+#undef vfprintf_s
+#define vfprintf_s test_crt_vfprintf
 #undef fprintf
 #define fprintf test_crt_fprintf
+#undef fprintf_s
+#define fprintf_s test_crt_fprintf
+#undef printf
+#define printf test_crt_printf
+#undef printf_s
+#define printf_s test_crt_printf
+#undef GREATEST_FPRINTF
+#define GREATEST_FPRINTF test_crt_fprintf
+#undef GREATEST_PRINTF
+#define GREATEST_PRINTF test_crt_printf
+#undef GREATEST_FFLUSH
+#define GREATEST_FFLUSH test_crt_fflush
 #undef asprintf
 #define asprintf test_crt_asprintf
 #undef c89stringutils_asprintf

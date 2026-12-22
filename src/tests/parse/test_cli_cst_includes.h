@@ -538,20 +538,60 @@ TEST test_cli_cst_multihop_shadow_and_midfn_headers(void) {
                     "}\n"));
   ASSERT_EQ(CDD_C_SUCCESS,
             write_to_file("test_mh_root/frag.def", "int g_def_frag;\n"));
+  ASSERT_EQ(CDD_C_SUCCESS,
+            write_to_file("test_mh_root/inffixed_t.h",
+                          "static const awk_value_t lenfix[1] = {{7}};\n"));
+  ASSERT_EQ(CDD_C_SUCCESS,
+            write_to_file("test_mh_root/in_paren_t.h", "({ 5; })\n"));
   {
     static const char *const k_ev_parts[] = {
-        "#include \"awk.h\"\n"
+        "#endif\n"
+        "#else\n"
+        "#if defined (__cplusplus)\n"
+        "extern \"C\" {\n"
+        "#endif\n"
+        "#if !defined(__cplusplus) || 0\n"
+        "#endif\n"
+        "# include \"awk.h\"\n"
+        "#ifndef Z_GUARD_ONLY\n"
         "#include \"frag.def\"\n"
+        "#endif\n"
         "/* block * comment */\n"
         "// line comment\n"
         "#define EVAL_PFX_M \\\n  1\n"
         "#if 0\n"
+        "#abc{1}\n"
+        "#if 1\n#if 1\n#if 1\n#if 1\n#if 1\n#if 1\n#if 1\n#if 1\n"
+        "#if 1\n#if 1\n#if 1\n#if 1\n#if 1\n#if 1\n#if 1\n#if 1\n"
+        "#endif\n#endif\n#endif\n#endif\n#endif\n#endif\n#endif\n#endif\n"
+        "#endif\n#endif\n#endif\n#endif\n#endif\n#endif\n#endif\n#endif\n",
         "  ) ] } ( ] )\n"
         "  (((((((((((((((((((((((((((((((((((((((((((((((((("
         "(((((((((((((("
         "  ))))))))))))))))))))))))))))))))))))))))))))))))))"
         "))))))))))))))\n"
-        "#endif\n",
+        "#endif\n"
+        "static void fixedtables(void) {\n"
+        "#\tifdef BUILDFIXED\n"
+        "  int virgin = 1;\n"
+        "  if (virgin) { virgin = 0; }\n"
+        "#elif 0\n"
+        "#elifdef Z_OPT\n"
+        "#elifndef Z_NO_FIXED\n"
+        "  int alt_b = 0;\n"
+        "#else\n"
+        "#   include \"inffixed_t.h\"\n"
+        "  (void)lenfix;\n"
+        "#endif\n"
+        "}\n",
+        "#ifdef WRAP_EVAL_FN\n"
+        "static int wfn_eval(void) {\n"
+        "  int q = (\n"
+        "#include \"in_paren_t.h\"\n"
+        "  + 1);\n"
+        "  return q;\n"
+        "}\n"
+        "#endif\n"
         "const char *g_es = \"a\\\"b\";\n"
         "char g_ec = '\\'';\n"
         "int run_eval(int op) {\n"
@@ -560,10 +600,12 @@ TEST test_cli_cst_multihop_shadow_and_midfn_headers(void) {
         "  int arr[2] = { (tab[\n"
         "#include \"interpret.h\"\n"
         "  0]), y };\n"
+        "  fixedtables();\n"
         "  return arr[0] + op;\n"
         "}\n"};
-    char ev_buf[1024];
-    CDD_SNPRINTF(ev_buf, sizeof(ev_buf), "%s%s", k_ev_parts[0], k_ev_parts[1]);
+    char ev_buf[2048];
+    CDD_SNPRINTF(ev_buf, sizeof(ev_buf), "%s%s%s", k_ev_parts[0], k_ev_parts[1],
+                 k_ev_parts[2]);
     ASSERT_EQ(CDD_C_SUCCESS, write_to_file("test_mh_root/eval.c", ev_buf));
   }
 
@@ -581,6 +623,13 @@ TEST test_cli_cst_multihop_shadow_and_midfn_headers(void) {
             read_to_file("test_mh_out/interpret.h", "rb", &emitted, &sz));
   ASSERT(emitted != NULL);
   ASSERT(strstr(emitted, "({") == NULL);
+  C_CDD_FREE(emitted);
+  emitted = NULL;
+
+  ASSERT_EQ(CDD_C_SUCCESS,
+            read_to_file("test_mh_out/inffixed_t.h", "rb", &emitted, &sz));
+  ASSERT(emitted != NULL);
+  ASSERT(strstr(emitted, "lenfix") != NULL);
   C_CDD_FREE(emitted);
   emitted = NULL;
 
@@ -670,10 +719,16 @@ TEST test_cli_cst_multihop_shadow_and_midfn_headers(void) {
   remove("test_mh_out/test_mh_root/include/gawkapi.h");
   remove("test_mh_out/test_mh_root/include/awk.h");
   remove("test_mh_out/test_mh_root/frag.def");
+  remove("test_mh_out/test_mh_root/inffixed_t.h");
+  remove("test_mh_out/test_mh_root/in_paren_t.h");
   remove("test_mh_out/test_mh_root/interpret.h");
   remove("test_mh_out/test_mh_root/eval.c");
   remove("test_mh_out/frag.def");
+  remove("test_mh_out/inffixed_t.h");
+  remove("test_mh_out/in_paren_t.h");
   remove("test_mh_root/frag.def");
+  remove("test_mh_root/inffixed_t.h");
+  remove("test_mh_root/in_paren_t.h");
 
   remove("test_mh_out/include/gawkapi.h");
   remove("test_mh_out/include/awk.h");
@@ -1000,7 +1055,7 @@ TEST test_cli_cst_escaped_includes_fragments_and_cxx_headers(void) {
                           "static void only_fn(void) {}\n"));
   ASSERT_EQ(CDD_C_SUCCESS,
             write_to_file("test_w2_fbsd/usr.bin/localedef/xmac_bal.def",
-                          "X_ITEM(A, 1)\nX_ITEM(B, 2)\n"));
+                          "#if 1\n}\n#endif\nX_ITEM(A, 1)\nX_ITEM(B, 2)\n"));
   ASSERT_EQ(CDD_C_SUCCESS, write_to_file("t_i.h", "int g_ti;\n"));
   ASSERT_EQ(CDD_C_SUCCESS,
             write_to_file("t_s.h", "#include \"t_i.h\"\nint g_ts;\n"));

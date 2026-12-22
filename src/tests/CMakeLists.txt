@@ -53,7 +53,7 @@ function(c_cdd_add_test_executable target_name)
         "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>"
         "$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>"
     )
-    if(CMAKE_SYSTEM_NAME STREQUAL "DOS" AND CMAKE_SYSTEM_PROCESSOR STREQUAL "I86")
+    if(CMAKE_SYSTEM_NAME STREQUAL "DOS")
         target_compile_definitions("${target_name}" PRIVATE GREATEST_OOM_TRACK_SLOTS=128)
     else()
         target_compile_definitions("${target_name}" PRIVATE GREATEST_OOM_TRACK_SLOTS=2048)
@@ -185,11 +185,15 @@ function(_c_cdd_register_full_test_suite)
         target_link_options(test_c_cdd PRIVATE "/STACK:8388608")
     endif()
 
+    set(_shard_env "CDD_C_BIN=$<TARGET_FILE:cdd-c>")
+    if(greatest_SOURCE_DIR)
+        list(APPEND _shard_env "FETCHCONTENT_SOURCE_DIR_GREATEST=${greatest_SOURCE_DIR}")
+    endif()
     foreach(_shard RANGE 0 18)
         c_cdd_add_test("test_c_cdd_shard_${_shard}"
             FIXTURES_REQUIRED cdd_workdir_fixture
             COMMAND test_c_cdd "--shard=${_shard}/19"
-            ENV "CDD_C_BIN=$<TARGET_FILE:cdd-c>"
+            ENV ${_shard_env}
         )
     endforeach()
 

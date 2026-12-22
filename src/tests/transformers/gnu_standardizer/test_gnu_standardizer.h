@@ -543,8 +543,58 @@ TEST test_gnu_standardizer_attributes(void) {
     ASSERT_EQ(0, cdd_cst_emit(tree, &al_out));
     ASSERT(strstr(al_out, "_Alignas(16)") != NULL);
     free(al_out);
+    al_out = NULL;
     g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
     tree = NULL;
+
+    /* Sub-max_align_t `aligned(1)`/`aligned(4)` must stay `__attribute__`
+       under ISO C11 (ISO C11 6.7.5p4 forbids reducing alignment via `_Alignas`)
+       and preceding-line visibility/decl macros before `extern`/`static`/
+       `typedef` must not absorb leading `_Alignas` specifiers. */
+    {
+      static const char k_vis_al1[] =
+          "VIS_EXT\n"
+          "extern const char a_nm[] __attribute__((aligned(16)));\n"
+          "VIS_ST\n"
+          "static int s_vis __attribute__((aligned(16)));\n"
+          "VIS_TD\n"
+          "typedef struct { int v; } __attribute__((packed)) t_vis_t;\n"
+          "VIS_I\nint g_vi __attribute__((aligned(16)));\n"
+          "VIS_D\ndouble g_vd __attribute__((aligned(16)));\n"
+          "VIS_7\nint32_t g_v7 __attribute__((aligned(16)));\n";
+      static const char k_vis_al2[] =
+          "SAME_API extern int g_sl __attribute__((aligned(16)));\n"
+          "extern const char sm_al[] __attribute__((aligned(1)));\n"
+          "int __attribute__((aligned(4))) pre_sm;\n"
+          "int __attribute__((aligned(16))) pre_lg;\n";
+      ASSERT_EQ(0, cdd_cst_parse(az_span_create_from_str(k_vis_al1), &tree));
+      ASSERT_EQ(0, cdd_transform_gnu(tree, &c11_cfg));
+      ASSERT_EQ(0, cdd_cst_emit(tree, &al_out));
+      ASSERT(strstr(al_out, "VIS_EXT\n_Alignas(16) extern const char a_nm[]") !=
+             NULL);
+      ASSERT(strstr(al_out, "VIS_ST\n_Alignas(16) static int s_vis") != NULL);
+      ASSERT(strstr(al_out,
+                    "VIS_TD\n\n#pragma pack(push, 1)\ntypedef struct") != NULL);
+      free(al_out);
+      al_out = NULL;
+      g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
+      tree = NULL;
+
+      ASSERT_EQ(0, cdd_cst_parse(az_span_create_from_str(k_vis_al2), &tree));
+      ASSERT_EQ(0, cdd_transform_gnu(tree, &c11_cfg));
+      ASSERT_EQ(0, cdd_cst_emit(tree, &al_out));
+      ASSERT(strstr(al_out, "_Alignas(16) SAME_API extern int g_sl") != NULL);
+      ASSERT(
+          strstr(al_out,
+                 "extern const char sm_al[] __attribute__((__aligned__(1)))") !=
+          NULL);
+      ASSERT(strstr(al_out, "int __attribute__((__aligned__(4))) pre_sm") !=
+             NULL);
+      ASSERT(strstr(al_out, "int _Alignas(16) pre_lg") != NULL);
+      free(al_out);
+      g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
+      tree = NULL;
+    }
   }
   g_fail_io_after = -1;
   PASS();

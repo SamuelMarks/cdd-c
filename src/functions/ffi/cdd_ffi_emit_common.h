@@ -244,6 +244,21 @@ C_CDD_EXPORT NO_DISCARD cdd_c_error_t cdd_ffi_open_output_file(
  */
 C_CDD_EXPORT NO_DISCARD cdd_c_error_t cdd_ffi_close_output_file(FILE **io_fp);
 
+#ifdef CDD_BUILD_TESTS
+#ifndef OC5_TU_STEP_TAG
+/** @brief Default translation-unit callsite step-fail tag for FFI emitters. */
+#define OC5_TU_STEP_TAG 0x48000
+#endif
+#ifndef CDD_FFI_EMIT_COMMON_IMPL
+/** @brief Callsite-tracking wrapper for `cdd_ffi_write_str`. */
+#define cdd_ffi_write_str(fp, str)                                             \
+  CDD_STEP_CALL(OC5_TU_STEP_TAG ^ __LINE__, cdd_ffi_write_str((fp), (str)))
+/** @brief Callsite-tracking wrapper for `cdd_ffi_write_fmt`. */
+#define cdd_ffi_write_fmt                                                      \
+  (test_cdd_step_set_caller(OC5_TU_STEP_TAG ^ __LINE__), cdd_ffi_write_fmt)
+#endif
+#endif
+
 #ifdef __cplusplus
 }
 #endif /* __cplusplus */

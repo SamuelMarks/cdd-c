@@ -1125,6 +1125,40 @@ NO_DISCARD cdd_c_error_t msvc_can_widen_var_with_static(
           io_vars, io_num_vars, io_cap_vars, io_sp_list, io_num_sp, io_cap_sp,
           out_can_widen);
     }
+    {
+      size_t k;
+      for (k = v_sc->blk_start; k + 2 <= v_sc->blk_end; k++) {
+        size_t other_idx = 0;
+        int has_other = 0;
+        if (toks[k + 1].kind != CDD_TOKEN_ASSIGN)
+          continue;
+        if (toks[k].kind == CDD_TOKEN_IDENTIFIER &&
+            toks[k].length == vt->length &&
+            memcmp(toks[k].start, vt->start, vt->length) == 0 &&
+            toks[k - 1].kind != CDD_TOKEN_DOT &&
+            toks[k - 1].kind != CDD_TOKEN_ARROW &&
+            toks[k + 2].kind == CDD_TOKEN_IDENTIFIER) {
+          other_idx = k + 2;
+          has_other = 1;
+        } else if (toks[k + 2].kind == CDD_TOKEN_IDENTIFIER &&
+                   toks[k + 2].length == vt->length &&
+                   memcmp(toks[k + 2].start, vt->start, vt->length) == 0 &&
+                   toks[k].kind == CDD_TOKEN_IDENTIFIER) {
+          other_idx = k;
+          has_other = 1;
+        }
+        if (has_other) {
+          struct msvc_var_scope_t other_sc;
+          rc = msvc_resolve_var_scope(toks, total, fn_ranges, num_fns,
+                                      other_idx, &toks[other_idx], &other_sc);
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          if (other_sc.is_single_long && other_sc.is_ptr_slot) {
+            return CDD_C_SUCCESS;
+          }
+        }
+      }
+    }
     *out_can_widen = 1;
     return CDD_C_SUCCESS;
   }

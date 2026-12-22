@@ -135,6 +135,9 @@ TEST test_crt_bridge_header_all_branches(void) {
   ASSERT_EQ(EOF, test_crt_fputs("def\n", NULL));
   ASSERT(test_crt_fprintf(fp, "%d\n", 42) > 0);
   ASSERT(test_crt_fprintf(NULL, "%d\n", 42) < 0);
+  ASSERT_EQ(0, test_crt_printf("%s", ""));
+  g_crt_bridge_fail = 2;
+  ASSERT(test_crt_printf("%d\n", 42) < 0);
 
   ASSERT_EQ(0, test_crt_fflush(NULL));
   ASSERT_EQ(0, test_crt_fflush(stdout));

@@ -446,8 +446,10 @@ TEST test_serve_mcp_stdio_main(void) {
     old_stdin = dup(fileno(stdin));
     old_stdout = dup(fileno(stdout));
 #if defined(_MSC_VER)
-    if (fopen_s(&devnull, "/dev/null", "w") != 0)
+    if (fopen_s(&devnull, "NUL", "w") != 0)
       devnull = NULL;
+#elif defined(_WIN32)
+    devnull = fopen("NUL", "w");
 #else
     devnull = fopen("/dev/null", "w");
 #endif

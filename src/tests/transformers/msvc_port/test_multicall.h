@@ -469,17 +469,23 @@ TEST test_multicall_symbol_collection_and_rewriting(void) {
         "int caller_fn(int cond) {\n",
         "  struct Rec local_r;\n",
         "  local_r.fflag = cond ? fflag : helper_fn(1, g_fp);\n",
-        "  { int helper_fn = 42; local_r.m1 = helper_fn; }\n",
+        "  { int *g_ptr, helper_fn = 42; g_ptr = 0; local_r.m1 = helper_fn + "
+        "(g_ptr != 0); }\n",
         "  { extern int fflag; local_r.m2 = fflag; }\n",
+        "  for (local_r.m1 = 0; local_r.m1 < fflag; local_r.m1++) g_arr[0] = "
+        "1;\n",
         "  if (cond < 0) goto fflag;\n",
         "lbl_pre:\n",
         "fflag:\n",
         "  return local_r.fflag + helper_fn(local_r.m1, 0);\n",
         "}\n",
-        "int main(void) { return caller_fn(1); }\n"};
+        "#define FN_MAC1(x) static void mac_##x(void) {\n",
+        "#define FN_END1 } struct __mc_hack\n",
+        "FN_MAC1(one) {} FN_END1;\n",
+        "int main(void) { mac_one(); return caller_fn(1); }\n"};
     char hdr_src[600];
     char c1_src[1200];
-    char c2_src[900];
+    char c2_src[1200];
 
     ASSERT_EQ(CDD_C_SUCCESS,
               mc_test_join_lines(k_hdr_lines,
@@ -542,8 +548,10 @@ TEST test_multicall_symbol_collection_and_rewriting(void) {
     ASSERT(strstr(out2,
                   "local_r.fflag = cond ? bsd_ls_fflag : bsd_ls_helper_fn(1, "
                   "bsd_ls_g_fp);") != NULL);
-    ASSERT(strstr(out2, "{ int helper_fn = 42; local_r.m1 = helper_fn; }") !=
-           NULL);
+    ASSERT(strstr(out2, "{ int *g_ptr, helper_fn = 42;") != NULL);
+    ASSERT(strstr(out2, "local_r.m1 < bsd_ls_fflag;") != NULL);
+    ASSERT(strstr(out2, "bsd_ls_g_arr[0] = 1;") != NULL);
+    ASSERT(strstr(out2, "FN_MAC1(one) {} FN_END1;") != NULL);
     ASSERT(strstr(out2,
                   "{ extern int bsd_ls_fflag; local_r.m2 = bsd_ls_fflag; }") !=
            NULL);
@@ -1003,6 +1011,9 @@ TEST test_multicall_and_gnulib_cli_integration(void) {
     static const char *const k_mcf_lines[] = {
         ("#define M(p, x) (fn_a(p, x) + #x[0] + p ## _s + s.fn_a + q->fn_a + "
          "\"s\"[0] + /* c */ 0) // l\n"),
+        "#define FN_MAC1(x) static void mac_##x(void) {\n",
+        "#define FN_END1 } struct __mc_h\n",
+        "FN_MAC1(a) {} FN_END1;\n",
         "extern \"C\" { int proto_a(int) __attribute__((unused)); }\n",
         "struct S { int fn_a; } s;\n",
         "struct S s2;\n",
@@ -1018,7 +1029,7 @@ TEST test_multicall_and_gnulib_cli_integration(void) {
         "  if (argc > 9) { int r = main(0); if (r) return; }\n",
         "  if (argv && envp) fn_a(1, g_cb);\n",
         "}\n"};
-    char mc_full[1200];
+    char mc_full[1400];
     cdd_cst_tree_t *tree = NULL;
     cdd_transform_config_t cfg;
     int step;

@@ -13,27 +13,35 @@ jobs:
     with:
       msdos_testing: true
 
-  memory-check:
+  asan-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@master
+      - name: Install dependencies
+        run: DEBIAN_FRONTEND=noninteractive sudo apt-get update && DEBIAN_FRONTEND=noninteractive sudo apt-get install -y clang cmake
+      - name: Build with ASAN
+        run: |
+          mkdir build_asan && cd build_asan
+          cmake .. -DCMAKE_C_COMPILER=gcc -DC_CDD_USE_ASAN=ON -DCMAKE_BUILD_TYPE=Debug -DCDD_DEPS=FETCHCONTENT
+          make -j"$(nproc)"
+      - name: Run Tests with ASAN
+        run: |
+          cd build_asan
+          ctest --output-on-failure
+
+  valgrind-check:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@master
       - name: Install dependencies
         run: DEBIAN_FRONTEND=noninteractive sudo apt-get update && DEBIAN_FRONTEND=noninteractive sudo apt-get install -y valgrind clang cmake
-      - name: Build with ASAN
-        run: |
-          mkdir build_asan && cd build_asan
-          cmake .. -DCMAKE_C_COMPILER=gcc -DC_CDD_USE_ASAN=ON -DCMAKE_BUILD_TYPE=Debug -DCDD_DEPS=FETCHCONTENT
-          make -j4
-      - name: Run Tests with ASAN
-        run: |
-          cd build_asan
-          ctest --output-on-failure
       - name: Build without ASAN for Valgrind
         run: |
           mkdir build_valgrind && cd build_valgrind
           cmake .. -DCMAKE_C_COMPILER=gcc -DC_CDD_USE_ASAN=OFF -DCMAKE_BUILD_TYPE=Debug -DCDD_DEPS=FETCHCONTENT
-          make -j4
+          make -j"$(nproc)"
       - name: Run Tests with Valgrind
         run: |
           cd build_valgrind

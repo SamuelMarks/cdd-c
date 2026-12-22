@@ -533,6 +533,50 @@ static NO_DISCARD cdd_c_error_t multicall_extract_declarator_ident(
  * @brief Internal worker collecting external (and optionally file-scope
  * `static`) symbols from `tree`.
  */
+/**
+ * @brief Adds `sym[0..sym_len)` to `*io_syms` unless `#define <sym>` appears
+ * anywhere in `toks[0..total)`.
+ *
+ * @param[in] toks Base token array.
+ * @param[in] total Number of tokens in `toks`.
+ * @param[in] sym Candidate identifier bytes.
+ * @param[in] sym_len Byte length of `sym`.
+ * @param[in] config Active transformation configuration.
+ * @param[in,out] io_syms Heap-allocated symbol vector.
+ * @param[in,out] io_num_syms Number of entries in `*io_syms`.
+ * @return CDD_C_SUCCESS or error code on OOM/fault injection.
+ */
+static NO_DISCARD cdd_c_error_t multicall_collect_add_sym(
+    const cdd_token_t *toks, size_t total, const char *sym, size_t sym_len,
+    const cdd_transform_config_t *config, char ***io_syms,
+    size_t *io_num_syms) {
+  size_t i;
+  cdd_c_error_t rc;
+  for (i = 0u; i < total; i++) {
+    if (toks[i].kind == CDD_TOKEN_PREPROC_DEFINE) {
+      const char *s = (const char *)toks[i].start;
+      size_t len = toks[i].length;
+      size_t p = 1u;
+      size_t nm_s;
+      rc = c_low_skip_hspace(s, p, len, &p);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      p += 6u;
+      rc = c_low_skip_hspace(s, p, len, &p);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      nm_s = p;
+      while (p < len && C_LOW_IS_ID_CHAR(s[p]))
+        p++;
+      if (p - nm_s == sym_len && memcmp(s + nm_s, sym, sym_len) == 0) {
+        return CDD_C_SUCCESS;
+      }
+    }
+  }
+  return multicall_add_symbol_unique(sym, sym_len, config, io_syms,
+                                     io_num_syms);
+}
+
 NO_DISCARD cdd_c_error_t multicall_collect_symbols_ex(
     const cdd_cst_tree_t *tree, const cdd_transform_config_t *config,
     int is_header, int include_statics, char ***io_syms, size_t *io_num_syms) {
@@ -719,9 +763,9 @@ NO_DISCARD cdd_c_error_t multicall_collect_symbols_ex(
         if (rc != CDD_C_SUCCESS)
           return rc;
         if (fn_idx < hdr_end) {
-          rc = multicall_add_symbol_unique((const char *)toks[fn_idx].start,
-                                           toks[fn_idx].length, config, io_syms,
-                                           io_num_syms);
+          rc = multicall_collect_add_sym(
+              toks, total, (const char *)toks[fn_idx].start,
+              toks[fn_idx].length, config, io_syms, io_num_syms);
           if (rc != CDD_C_SUCCESS)
             return rc;
         }
@@ -860,9 +904,9 @@ NO_DISCARD cdd_c_error_t multicall_collect_symbols_ex(
                 want = 1;
             }
             if (want) {
-              rc = multicall_add_symbol_unique((const char *)toks[id_idx].start,
-                                               toks[id_idx].length, config,
-                                               io_syms, io_num_syms);
+              rc = multicall_collect_add_sym(
+                  toks, total, (const char *)toks[id_idx].start,
+                  toks[id_idx].length, config, io_syms, io_num_syms);
               if (rc != CDD_C_SUCCESS)
                 return rc;
             }

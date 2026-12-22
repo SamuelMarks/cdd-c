@@ -1445,26 +1445,26 @@ cdd_c_error_t cdd_transform_msvc(cdd_cst_tree_t *tree,
     }
   }
 
-  /* 2c. LLP64 pointer-cast widening, SDK collision hygiene, & BSD shims */
+  /* 2c. Multicall applet symbol prefixing & `main(...)` normalization */
+  rc = cdd_multicall_apply(tree, config);
+  if (rc != CDD_C_SUCCESS) {
+    return cdd_c_keep_err(rc, rc_free);
+  }
+
+  /* 2d. LLP64 pointer-cast widening, SDK collision hygiene, & BSD shims */
   rc = msvc_port_extended_passes(tree, config);
   if (rc != CDD_C_SUCCESS) {
     return cdd_c_keep_err(rc, rc_free);
   }
 
-  /* 2d. Windows PE/COFF DLL extern data import/export CST annotation */
+  /* 2e. Windows PE/COFF DLL extern data import/export CST annotation */
   rc = msvc_annotate_dll_extern_data(tree, config);
   if (rc != CDD_C_SUCCESS) {
     return cdd_c_keep_err(rc, rc_free);
   }
 
-  /* 2e. Win32 & DOS caller-frame vfork / in-process fork() wrapper lowering */
+  /* 2f. Win32 & DOS caller-frame vfork / in-process fork() wrapper lowering */
   rc = cdd_vfork_lowering_apply(tree, config);
-  if (rc != CDD_C_SUCCESS) {
-    return cdd_c_keep_err(rc, rc_free);
-  }
-
-  /* 3. Multicall applet symbol prefixing & `main(...)` normalization */
-  rc = cdd_multicall_apply(tree, config);
   if (rc != CDD_C_SUCCESS) {
     return cdd_c_keep_err(rc, rc_free);
   }

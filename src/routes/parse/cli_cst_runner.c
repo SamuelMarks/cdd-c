@@ -289,10 +289,11 @@ static NO_DISCARD cdd_c_error_t write_out_of_tree_file(const char *dest_path,
 }
 
 /**
- * @brief Balances any unclosed `(`, `[`, or `{` delimiters at the end of a
- * parent translation-unit prefix `raw[0..len)` in-place inside `buf` (which has
- * capacity `len + 68`) so mid-function `#include "..."` templates parse
- * cleanly.
+ * @brief Balances any unclosed `(`, `[`, or `{` delimiters and open `#if` /
+ * `#ifdef` / `#ifndef` preprocessor conditionals at the end of a parent
+ * translation-unit prefix `raw[0..len)` in-place inside `buf` (which has
+ * capacity `len + 320`) so mid-function `#include "..."` templates (including
+ * includes nested inside `#ifdef ... #else ... #endif` blocks) parse cleanly.
  *
  * @param[in,out] buf Mutable NUL-terminated prefix buffer (`len` bytes).
  * @param[in] len Initial prefix length.
@@ -302,7 +303,10 @@ static NO_DISCARD cdd_c_error_t write_out_of_tree_file(const char *dest_path,
 static NO_DISCARD cdd_c_error_t
 cli_balance_preproc_ctx(char *buf, size_t len, int *out_unclosed_depth) {
   char stack[60];
+  size_t pp_saved_depth[16];
+  unsigned char pp_is_cxx[16];
   size_t depth = 0;
+  size_t pp_depth = 0;
   size_t i = 0;
   size_t w = len;
 #ifdef CDD_BUILD_TESTS
@@ -336,6 +340,46 @@ cli_balance_preproc_ctx(char *buf, size_t len, int *out_unclosed_depth) {
       continue;
     }
     if (c == '#') {
+      size_t k = i + 1;
+      size_t kl = 0;
+      char kw[9];
+      while (buf[k] == ' ' || buf[k] == '\t')
+        k++;
+      while (kl < 8 && buf[k + kl] >= 'a' && buf[k + kl] <= 'z') {
+        kw[kl] = buf[k + kl];
+        kl++;
+      }
+      kw[kl] = '\0';
+      if (strcmp(kw, "if") == 0 || strcmp(kw, "ifdef") == 0 ||
+          strcmp(kw, "ifndef") == 0) {
+        if (pp_depth < 16) {
+          size_t m = k + kl;
+          int has_cxx = 0;
+          int has_neg_or = 0;
+          while (buf[m] != '\n') {
+            if (buf[m] == '!' || buf[m] == '|')
+              has_neg_or = 1;
+            else if (strncmp(buf + m, "__cplusplus", 11) == 0)
+              has_cxx = 1;
+            m++;
+          }
+          pp_is_cxx[pp_depth] =
+              (unsigned char)(kw[2] != 'n' && has_cxx && !has_neg_or);
+          pp_saved_depth[pp_depth++] = depth;
+        }
+      } else if (strcmp(kw, "else") == 0 || strcmp(kw, "elif") == 0 ||
+                 strcmp(kw, "elifdef") == 0 || strcmp(kw, "elifndef") == 0) {
+        if (pp_depth > 0) {
+          depth = pp_saved_depth[pp_depth - 1];
+          pp_is_cxx[pp_depth - 1] = 0;
+        }
+      } else if (strcmp(kw, "endif") == 0) {
+        if (pp_depth > 0) {
+          pp_depth--;
+          if (pp_is_cxx[pp_depth])
+            depth = pp_saved_depth[pp_depth];
+        }
+      }
       while (buf[i] != '\n') {
         if (buf[i] == '\\' && buf[i + 1] == '\n')
           i++;
@@ -355,8 +399,19 @@ cli_balance_preproc_ctx(char *buf, size_t len, int *out_unclosed_depth) {
   }
 
   *out_unclosed_depth = (int)depth;
-  if (depth > 0) {
+  if (depth > 0 || pp_depth > 0) {
     buf[w++] = '\n';
+    while (pp_depth > 0) {
+      size_t target_d = pp_saved_depth[--pp_depth];
+      while (depth > target_d) {
+        char cl = stack[--depth];
+        if (cl == '}')
+          buf[w++] = ';';
+        buf[w++] = cl;
+      }
+      memcpy(buf + w, "\n#endif\n", 8);
+      w += 8;
+    }
     while (depth > 0) {
       char cl = stack[--depth];
       if (cl == '}')
@@ -756,7 +811,7 @@ static NO_DISCARD cdd_c_error_t transform_reachable_local_headers(
                         size_t tot_len =
                             (anc_len > 0 ? anc_len + 1 : 0) + pfx_len;
                         if (tot_len > 0) {
-                          tmpl_ctx = (char *)C_CDD_MALLOC(tot_len + 128);
+                          tmpl_ctx = (char *)C_CDD_MALLOC(tot_len + 320);
                           if (!tmpl_ctx) {
                             C_CDD_FREE(norm_root);
                             C_CDD_FREE(cur_dir);

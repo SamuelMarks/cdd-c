@@ -1447,6 +1447,30 @@ TEST test_gnu_standardizer_unroll_100_branch_coverage(void) {
           break;
       }
     }
+
+    {
+      int nr_p;
+      for (nr_p = 0; nr_p < 2; nr_p++) {
+        cdd_transform_config_t nr_cfg;
+        memset(&nr_cfg, 0, sizeof(nr_cfg));
+        nr_cfg.target_profile = (nr_p == 0) ? CDD_TARGET_PROFILE_MSVC_MODERN
+                                            : CDD_TARGET_PROFILE_ISO_C89;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(
+                              "#define EMPTY_LONG_UNREACH_MACRO_NAME_PAD\n"
+                              "__attribute__((noreturn)) void die4_fn(void);\n"
+                              "int f_nr4_cov(int c) {\n"
+                              "  int x123 = 0;\n"
+                              "  if (c) { die4_fn(); x123 = 1; }\n"
+                              "  return x123;\n"
+                              "}\n"),
+                          &tree));
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_gnu(tree, &nr_cfg));
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+      }
+    }
   }
 
   PASS();

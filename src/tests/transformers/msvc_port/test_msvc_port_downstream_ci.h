@@ -1298,6 +1298,81 @@ TEST test_downstream_ci_branch_edges_and_self_init(void) {
   out = NULL;
   ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
   tree = NULL;
+
+  /* 5. MSVC port: local `unsigned long *p` aliased with unwidened
+   * `unsigned long *l` parameter (`memtest_addressing` C4133 guard) */
+  {
+    static const char k_memtest_ptr_alias[] =
+        "struct PtrHolder { unsigned long *p; };\n"
+        "int memtest_addr_alias(unsigned long *l, void *vp, unsigned long "
+        "words) {\n"
+        "  struct PtrHolder sh, *shp = &sh;\n"
+        "  unsigned long *arr[2];\n"
+        "  unsigned long j, *p, *q;\n"
+        "  unsigned long *w;\n"
+        "  arr[0] = l;\n"
+        "  j = 0;\n"
+        "  words = j;\n"
+        "  sh.p = l;\n"
+        "  shp->p = l;\n"
+        "  *p = words;\n"
+        "  p = (unsigned long *)vp;\n"
+        "  p = l;\n"
+        "  *p = (unsigned long)p;\n"
+        "  arr[1] = q;\n"
+        "  l = q;\n"
+        "  *q = (unsigned long)q;\n"
+        "  w = NULL;\n"
+        "  *w = (unsigned long)vp;\n"
+        "  return (int)(*p + *q + *w + j);\n"
+        "}\n";
+#ifdef CDD_BUILD_TESTS
+    int fk;
+#endif
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+    cfg.with_auto_win_msvc = CDD_AWM_FLAG_ACTIVE | CDD_AWM_FLAG_LLP64_SAFE;
+    ASSERT_EQ(
+        CDD_C_SUCCESS,
+        cdd_cst_parse(az_span_create_from_str(k_memtest_ptr_alias), &tree));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, &cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+    ASSERT(strstr(out, "uintptr_t *w") != NULL);
+    ASSERT(strstr(out, "uintptr_t *p") == NULL);
+    ASSERT(strstr(out, "uintptr_t *q") == NULL);
+    free(out);
+    out = NULL;
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(
+                  az_span_create_from_str("void f_nested_paren_self(int c) {\n"
+                                          "  int x = 0;\n"
+                                          "  if ((c)) x = x;\n"
+                                          "}\n"),
+                  &tree));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, &cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+#ifdef CDD_BUILD_TESTS
+    for (fk = 1; fk <= 600; fk++) {
+      int rem = 0;
+      cdd_c_error_t mrc;
+      ASSERT_EQ(
+          CDD_C_SUCCESS,
+          cdd_cst_parse(az_span_create_from_str(k_memtest_ptr_alias), &tree));
+      CDD_STEP_FAIL_BEGIN(fk);
+      mrc = cdd_transform_msvc(tree, &cfg);
+      rem = g_cdd_step_fail;
+      CDD_STEP_FAIL_BEGIN(0);
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+      if (mrc == CDD_C_SUCCESS && rem > 0)
+        break;
+    }
+#endif
+  }
   PASS();
 }
 

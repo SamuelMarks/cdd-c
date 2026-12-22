@@ -90,6 +90,10 @@ static cdd_c_error_t test_c_low_sweep_phases(const char *tu_src,
   unsigned long h1 = 0;
   unsigned long h2 = 0;
   unsigned long h3 = 0;
+  char *post_mod_src = NULL;
+  char *post_leg_src = NULL;
+  const char *leg_in_src = tu_src;
+  const char *dce_in_src = tu_src;
   cdd_cst_tree_t *t = NULL;
   struct c_lowering_ctx_t lctx;
   cdd_c_error_t rc;
@@ -166,6 +170,12 @@ static cdd_c_error_t test_c_low_sweep_phases(const char *tu_src,
     rc = test_c_low_token_hash(t, &h1);
   mod_mutated = (h1 != h0) ? 1 : 0;
   h2 = h1;
+  if (rc == CDD_C_SUCCESS && mod_mutated) {
+    rc = cdd_cst_emit(t, &post_mod_src);
+    if (rc == CDD_C_SUCCESS && post_mod_src)
+      leg_in_src = post_mod_src;
+  }
+  dce_in_src = leg_in_src;
 
   if (rc == CDD_C_SUCCESS && is_legacy_c89) {
     CDD_STEP_FAIL_BEGIN(100000);
@@ -175,6 +185,11 @@ static cdd_c_error_t test_c_low_sweep_phases(const char *tu_src,
     if (rc == CDD_C_SUCCESS)
       rc = test_c_low_token_hash(t, &h2);
     leg_mutated = (h2 != h1) ? 1 : 0;
+    if (rc == CDD_C_SUCCESS && leg_mutated && with_dce) {
+      rc = cdd_cst_emit(t, &post_leg_src);
+      if (rc == CDD_C_SUCCESS && post_leg_src)
+        dce_in_src = post_leg_src;
+    }
   }
 
   if (rc == CDD_C_SUCCESS && with_dce && (is_msvc || is_legacy_c89)) {
@@ -190,14 +205,20 @@ static cdd_c_error_t test_c_low_sweep_phases(const char *tu_src,
   rc = cdd_c_keep_err(rc, cdd_cst_scope_env_free(lctx.sem_env));
   rc = cdd_c_keep_err(rc, cdd_cst_tree_free(t));
   t = NULL;
-  if (rc != CDD_C_SUCCESS)
+  if (rc != CDD_C_SUCCESS) {
+    free(post_mod_src);
+    free(post_leg_src);
     return rc;
+  }
 
   if (mod_mutated || (!leg_mutated && !dce_mutated)) {
     for (fi = 1; fi <= mod_steps; fi++) {
       rc = cdd_cst_parse(az_span_create_from_str(tu_src), &t);
-      if (rc != CDD_C_SUCCESS)
+      if (rc != CDD_C_SUCCESS) {
+        free(post_mod_src);
+        free(post_leg_src);
         return rc;
+      }
       memset(&lctx, 0, sizeof(lctx));
       lctx.tree = t;
       lctx.config = cfg;
@@ -207,24 +228,35 @@ static cdd_c_error_t test_c_low_sweep_phases(const char *tu_src,
       rc = cdd_cst_build_semantic_info_ex(t, cfg ? cfg->include_dirs : NULL,
                                           cfg ? cfg->num_include_dirs : 0,
                                           &lctx.sem_env);
-      if (rc != CDD_C_SUCCESS)
+      if (rc != CDD_C_SUCCESS) {
+        free(post_mod_src);
+        free(post_leg_src);
         return cdd_c_keep_err(rc, cdd_cst_tree_free(t));
+      }
       CDD_STEP_FAIL_BEGIN(fi);
       g_cdd_last_alloc_err = c_lower_modern_passes(&lctx);
       CDD_STEP_FAIL_BEGIN(0);
       rc = cdd_cst_scope_env_free(lctx.sem_env);
       rc = cdd_c_keep_err(rc, cdd_cst_tree_free(t));
       t = NULL;
-      if (rc != CDD_C_SUCCESS)
+      if (rc != CDD_C_SUCCESS) {
+        free(post_mod_src);
+        free(post_leg_src);
         return rc;
+      }
     }
   }
 
   if (is_legacy_c89 && (leg_mutated || (!mod_mutated && !dce_mutated))) {
-    for (fi = 1; fi <= leg_steps; fi++) {
-      rc = cdd_cst_parse(az_span_create_from_str(tu_src), &t);
-      if (rc != CDD_C_SUCCESS)
+    int leg_cap = leg_steps + 256;
+    for (fi = 1; fi <= leg_cap; fi++) {
+      int rem_leg = 0;
+      rc = cdd_cst_parse(az_span_create_from_str(leg_in_src), &t);
+      if (rc != CDD_C_SUCCESS) {
+        free(post_mod_src);
+        free(post_leg_src);
         return rc;
+      }
       memset(&lctx, 0, sizeof(lctx));
       lctx.tree = t;
       lctx.config = cfg;
@@ -234,31 +266,38 @@ static cdd_c_error_t test_c_low_sweep_phases(const char *tu_src,
       rc = cdd_cst_build_semantic_info_ex(t, cfg ? cfg->include_dirs : NULL,
                                           cfg ? cfg->num_include_dirs : 0,
                                           &lctx.sem_env);
-      if (rc != CDD_C_SUCCESS)
+      if (rc != CDD_C_SUCCESS) {
+        free(post_mod_src);
+        free(post_leg_src);
         return cdd_c_keep_err(rc, cdd_cst_tree_free(t));
-      if (mod_mutated) {
-        rc = c_lower_modern_passes(&lctx);
-        if (rc != CDD_C_SUCCESS) {
-          rc = cdd_c_keep_err(rc, cdd_cst_scope_env_free(lctx.sem_env));
-          return cdd_c_keep_err(rc, cdd_cst_tree_free(t));
-        }
       }
       CDD_STEP_FAIL_BEGIN(fi);
       g_cdd_last_alloc_err = c_lower_legacy_passes(&lctx);
+      rem_leg = g_cdd_step_fail;
       CDD_STEP_FAIL_BEGIN(0);
       rc = cdd_cst_scope_env_free(lctx.sem_env);
       rc = cdd_c_keep_err(rc, cdd_cst_tree_free(t));
       t = NULL;
-      if (rc != CDD_C_SUCCESS)
+      if (rc != CDD_C_SUCCESS) {
+        free(post_mod_src);
+        free(post_leg_src);
         return rc;
+      }
+      if (g_cdd_last_alloc_err == CDD_C_SUCCESS && rem_leg > 0)
+        break;
     }
   }
 
   if (with_dce && dce_mutated && dce_steps > 1) {
-    for (fi = 1; fi <= dce_steps; fi++) {
-      rc = cdd_cst_parse(az_span_create_from_str(tu_src), &t);
-      if (rc != CDD_C_SUCCESS)
+    int dce_cap = dce_steps + 256;
+    for (fi = 1; fi <= dce_cap; fi++) {
+      int rem_dce = 0;
+      rc = cdd_cst_parse(az_span_create_from_str(dce_in_src), &t);
+      if (rc != CDD_C_SUCCESS) {
+        free(post_mod_src);
+        free(post_leg_src);
         return rc;
+      }
       memset(&lctx, 0, sizeof(lctx));
       lctx.tree = t;
       lctx.config = cfg;
@@ -268,33 +307,87 @@ static cdd_c_error_t test_c_low_sweep_phases(const char *tu_src,
       rc = cdd_cst_build_semantic_info_ex(t, cfg ? cfg->include_dirs : NULL,
                                           cfg ? cfg->num_include_dirs : 0,
                                           &lctx.sem_env);
-      if (rc != CDD_C_SUCCESS)
+      if (rc != CDD_C_SUCCESS) {
+        free(post_mod_src);
+        free(post_leg_src);
         return cdd_c_keep_err(rc, cdd_cst_tree_free(t));
-      if (mod_mutated) {
-        rc = c_lower_modern_passes(&lctx);
-        if (rc != CDD_C_SUCCESS) {
-          rc = cdd_c_keep_err(rc, cdd_cst_scope_env_free(lctx.sem_env));
-          return cdd_c_keep_err(rc, cdd_cst_tree_free(t));
-        }
-      }
-      if (leg_mutated && is_legacy_c89) {
-        rc = c_lower_legacy_passes(&lctx);
-        if (rc != CDD_C_SUCCESS) {
-          rc = cdd_c_keep_err(rc, cdd_cst_scope_env_free(lctx.sem_env));
-          return cdd_c_keep_err(rc, cdd_cst_tree_free(t));
-        }
       }
       CDD_STEP_FAIL_BEGIN(fi);
       g_cdd_last_alloc_err = c_lower_const_zero_dce(&lctx);
+      rem_dce = g_cdd_step_fail;
       CDD_STEP_FAIL_BEGIN(0);
       rc = cdd_cst_scope_env_free(lctx.sem_env);
       rc = cdd_c_keep_err(rc, cdd_cst_tree_free(t));
       t = NULL;
-      if (rc != CDD_C_SUCCESS)
+      if (rc != CDD_C_SUCCESS) {
+        free(post_mod_src);
+        free(post_leg_src);
         return rc;
+      }
+      if (g_cdd_last_alloc_err == CDD_C_SUCCESS && rem_dce > 0)
+        break;
     }
   }
 
+  free(post_mod_src);
+  free(post_leg_src);
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Runs `g_cdd_alloc_fail` OOM sweeps over `cdd_transform_c_lowering`,
+ * optionally skipping redundant `cdd_cst_build_semantic_info_ex` allocations.
+ *
+ * @param[in] tu_src C translation unit source text.
+ * @param[in] cfg Lowering configuration.
+ * @param[in] test_sem_oom Non-zero to also fault-inject semantic builder OOMs.
+ * @return CDD_C_SUCCESS on success, or error code if parsing/cleanup fails.
+ */
+static cdd_c_error_t test_c_low_sweep_allocs(const char *tu_src,
+                                             const cdd_transform_config_t *cfg,
+                                             int test_sem_oom) {
+  cdd_cst_tree_t *t = NULL;
+  cdd_cst_scope_env_t *sem_tmp = NULL;
+  int start_fi = 1;
+  int fi;
+  cdd_c_error_t rc;
+
+  if (!test_sem_oom) {
+    int sem_used = 0;
+    rc = cdd_cst_parse(az_span_create_from_str(tu_src), &t);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    g_cdd_alloc_fail = 100000;
+    rc = cdd_cst_build_semantic_info_ex(t, cfg ? cfg->include_dirs : NULL,
+                                        cfg ? cfg->num_include_dirs : 0,
+                                        &sem_tmp);
+    sem_used = 100000 - g_cdd_alloc_fail;
+    g_cdd_alloc_fail = 0;
+    rc = cdd_c_keep_err(rc, cdd_cst_scope_env_free(sem_tmp));
+    rc = cdd_c_keep_err(rc, cdd_cst_tree_free(t));
+    t = NULL;
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    if (sem_used > 0)
+      start_fi = sem_used + 1;
+  }
+
+  for (fi = start_fi; fi <= start_fi + 500; fi++) {
+    int rem = 0;
+    rc = cdd_cst_parse(az_span_create_from_str(tu_src), &t);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    g_cdd_alloc_fail = fi;
+    g_cdd_last_alloc_err = cdd_transform_c_lowering(t, cfg);
+    rem = g_cdd_alloc_fail;
+    g_cdd_alloc_fail = 0;
+    rc = cdd_cst_tree_free(t);
+    t = NULL;
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    if (rem > 0)
+      break;
+  }
   return CDD_C_SUCCESS;
 }
 #endif

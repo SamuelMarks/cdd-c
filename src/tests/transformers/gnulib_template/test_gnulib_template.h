@@ -362,6 +362,13 @@ TEST test_gnulib_templates_and_glibc_passes(void) {
                          "#undefine NOT_UNDEF\n"
                          "#undef   \n"
                          "#undef 123\n"
+                         "#  def\n"
+                         "#defined_not_dir\n"
+                         "#define PACKAGE(x) (x)\n"
+                         "#define\tDEFAULT_ONE\n"
+                         "#define EMPTY_DEF 1\t/* trailing comment */\n"
+                         "#define HAVE_STDIO_H 0/*compact*/\n"
+                         "#define EXPLICIT_UNDEF 1 /* sp */\n"
                          "#define KEPT_MACRO 42\n";
 
     memset(&cfg, 0, sizeof(cfg));

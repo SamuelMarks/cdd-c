@@ -283,20 +283,7 @@ TEST test_c_lowering_ws5_73_packed_atomic_u8_and_mem_casts(void) {
       if (frc == CDD_C_SUCCESS && rem > 0)
         break;
     }
-    for (fk = 1; fk <= 200; fk++) {
-      cdd_c_error_t frc;
-      int rem = 0;
-      ASSERT_EQ(CDD_C_SUCCESS,
-                cdd_cst_parse(az_span_create_from_str(full_c73), &tree));
-      g_cdd_alloc_fail = fk;
-      frc = cdd_transform_c_lowering(tree, &cfg);
-      rem = g_cdd_alloc_fail;
-      g_cdd_alloc_fail = 0;
-      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-      tree = NULL;
-      if (frc == CDD_C_SUCCESS && rem > 0)
-        break;
-    }
+    ASSERT_EQ(CDD_C_SUCCESS, test_c_low_sweep_allocs(full_c73, &cfg, 0));
     for (di = 0; di < sizeof(k_oom_defs) / sizeof(k_oom_defs[0]); di++) {
       for (fk = 1; fk <= 500; fk++) {
         cdd_c_error_t frc;
@@ -328,21 +315,8 @@ TEST test_c_lowering_ws5_73_packed_atomic_u8_and_mem_casts(void) {
         if (frc == CDD_C_SUCCESS && rem > 0)
           break;
       }
-      for (fk = 1; fk <= 40; fk++) {
-        cdd_c_error_t frc;
-        int rem = 0;
-        ASSERT_EQ(
-            CDD_C_SUCCESS,
-            cdd_cst_parse(az_span_create_from_str(k_oom_defs[di]), &tree));
-        g_cdd_alloc_fail = fk;
-        frc = cdd_transform_c_lowering(tree, &cfg);
-        rem = g_cdd_alloc_fail;
-        g_cdd_alloc_fail = 0;
-        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-        tree = NULL;
-        if (frc == CDD_C_SUCCESS && rem > 0)
-          break;
-      }
+      ASSERT_EQ(CDD_C_SUCCESS,
+                test_c_low_sweep_allocs(k_oom_defs[di], &cfg, 0));
     }
   }
 #endif
@@ -567,21 +541,8 @@ TEST test_c_lowering_ws5_75_preproc_c4067_c5106(void) {
         if (frc == CDD_C_SUCCESS && rem > 0)
           break;
       }
-      for (fk = 1; fk <= 500; fk++) {
-        cdd_c_error_t frc;
-        int rem = 0;
-        ASSERT_EQ(
-            CDD_C_SUCCESS,
-            cdd_cst_parse(az_span_create_from_str(k_75_faults[fi]), &tree));
-        g_cdd_alloc_fail = fk;
-        frc = cdd_transform_c_lowering(tree, &cfg);
-        rem = g_cdd_alloc_fail;
-        g_cdd_alloc_fail = 0;
-        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-        tree = NULL;
-        if (frc == CDD_C_SUCCESS && rem > 0)
-          break;
-      }
+      ASSERT_EQ(CDD_C_SUCCESS,
+                test_c_low_sweep_allocs(k_75_faults[fi], &cfg, 0));
     }
   }
 #endif

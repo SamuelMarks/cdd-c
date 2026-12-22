@@ -916,8 +916,8 @@ c_lower_c89_vacopy_proto_and_main(struct c_lowering_ctx_t *ctx) {
           if (rc != CDD_C_SUCCESS)
             return rc;
           if (!stmt_has_typedef &&
-              ((brace_d == 0 && (stmt_has_spec || is_main_id)) ||
-               (brace_d > 0 && stmt_has_extern)) &&
+              ((brace_d == 0) ? (stmt_has_spec || is_main_id)
+                              : stmt_has_extern) &&
               rp_empty < n && toks[rp_empty].kind == CDD_TOKEN_RPAREN) {
             size_t af = 0;
             rc = c_low_next_code_tok(toks, rp_empty + 1, n, &af);

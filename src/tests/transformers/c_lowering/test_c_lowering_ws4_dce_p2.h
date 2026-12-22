@@ -475,21 +475,8 @@ TEST test_c_lowering_ws4_66_bool_conversions(void) {
         if (frc == CDD_C_SUCCESS && rem > 0)
           break;
       }
-      for (fk = 1; fk <= 200; fk++) {
-        cdd_c_error_t frc;
-        int rem = 0;
-        ASSERT_EQ(
-            CDD_C_SUCCESS,
-            cdd_cst_parse(az_span_create_from_str(k_faults_66[fi]), &tree));
-        g_cdd_alloc_fail = fk;
-        frc = cdd_transform_c_lowering(tree, &cfg);
-        rem = g_cdd_alloc_fail;
-        g_cdd_alloc_fail = 0;
-        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-        tree = NULL;
-        if (frc == CDD_C_SUCCESS && rem > 0)
-          break;
-      }
+      ASSERT_EQ(CDD_C_SUCCESS,
+                test_c_low_sweep_allocs(k_faults_66[fi], &cfg, 0));
     }
   }
 #endif
@@ -756,21 +743,8 @@ TEST test_c_lowering_ws4_67_ieee754_div0(void) {
         if (frc == CDD_C_SUCCESS && rem > 0)
           break;
       }
-      for (fk = 1; fk <= 120; fk++) {
-        cdd_c_error_t frc;
-        int rem = 0;
-        ASSERT_EQ(
-            CDD_C_SUCCESS,
-            cdd_cst_parse(az_span_create_from_str(k_faults_67[fi]), &tree));
-        g_cdd_alloc_fail = fk;
-        frc = cdd_transform_c_lowering(tree, &cfg);
-        rem = g_cdd_alloc_fail;
-        g_cdd_alloc_fail = 0;
-        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-        tree = NULL;
-        if (frc == CDD_C_SUCCESS && rem > 0)
-          break;
-      }
+      ASSERT_EQ(CDD_C_SUCCESS,
+                test_c_low_sweep_allocs(k_faults_67[fi], &cfg, 0));
     }
   }
 #endif
@@ -1099,21 +1073,8 @@ TEST test_c_lowering_ws4_68_const_zero_dce(void) {
         if (frc == CDD_C_SUCCESS && rem > 0)
           break;
       }
-      for (fk = 1; fk <= 120; fk++) {
-        cdd_c_error_t frc;
-        int rem = 0;
-        ASSERT_EQ(
-            CDD_C_SUCCESS,
-            cdd_cst_parse(az_span_create_from_str(k_faults_68[fi]), &tree));
-        g_cdd_alloc_fail = fk;
-        frc = cdd_transform_c_lowering(tree, &cfg);
-        rem = g_cdd_alloc_fail;
-        g_cdd_alloc_fail = 0;
-        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-        tree = NULL;
-        if (frc == CDD_C_SUCCESS && rem > 0)
-          break;
-      }
+      ASSERT_EQ(CDD_C_SUCCESS,
+                test_c_low_sweep_allocs(k_faults_68[fi], &cfg, 0));
     }
   }
 #endif
@@ -1648,21 +1609,8 @@ TEST test_c_lowering_ws4_69_sa_maxalign_countof_fam_c89(void) {
         if (frc == CDD_C_SUCCESS && rem > 0)
           break;
       }
-      for (fk = 1; fk <= 600; fk++) {
-        cdd_c_error_t frc;
-        int rem = 0;
-        ASSERT_EQ(
-            CDD_C_SUCCESS,
-            cdd_cst_parse(az_span_create_from_str(k_faults_69[fi]), &tree));
-        g_cdd_alloc_fail = fk;
-        frc = cdd_transform_c_lowering(tree, &cfg);
-        rem = g_cdd_alloc_fail;
-        g_cdd_alloc_fail = 0;
-        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
-        tree = NULL;
-        if (frc == CDD_C_SUCCESS && rem > 0)
-          break;
-      }
+      ASSERT_EQ(CDD_C_SUCCESS,
+                test_c_low_sweep_allocs(k_faults_69[fi], &cfg, 0));
     }
   }
 #endif

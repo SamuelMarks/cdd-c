@@ -551,6 +551,14 @@ NO_DISCARD cdd_c_error_t gnu_find_decl_start(const cdd_token_t *toks,
       return rc;
     if (is_pp)
       break;
+    if (tk->kind == CDD_TOKEN_IDENTIFIER && toks[best].line > tk->line &&
+        ((toks[best].length == 6 &&
+          (memcmp(toks[best].start, "extern", 6) == 0 ||
+           memcmp(toks[best].start, "static", 6) == 0)) ||
+         (toks[best].length == 7 &&
+          memcmp(toks[best].start, "typedef", 7) == 0))) {
+      break;
+    }
     best = k;
   }
   *out_decl_idx = best;

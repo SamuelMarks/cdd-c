@@ -9,6 +9,9 @@
 /* clang-format off */
 #include "c_cdd/safe_crt_msvc.h"
 
+/** @brief Suppress callsite-tracking macro redirections inside implementation. */
+#define CDD_FFI_EMIT_COMMON_IMPL 1
+
 #include "cdd_ffi_emit_common.h"
 #include "c_cdd/safe_crt.h"
 #include <string.h>
@@ -35,10 +38,15 @@ NO_DISCARD cdd_c_error_t cdd_ffi_write_str(FILE *fp, const char *str) {
   if (!fp || !str)
     return CDD_C_ERROR_INVALID_ARGUMENT;
 #ifdef CDD_BUILD_TESTS
+  if (fp == (FILE *)(void *)&s_ffi_sink_slot) {
+    if (g_fail_io_after > 0 &&
+        cdd_step_fail_hit_ptr(&g_fail_io_after, __LINE__, 0, CDD_C_ERROR_IO) !=
+            CDD_C_SUCCESS)
+      return CDD_C_ERROR_IO;
+    return CDD_C_SUCCESS;
+  }
   if (g_fail_io_after > 0 && --g_fail_io_after == 0)
     return CDD_C_ERROR_IO;
-  if (fp == (FILE *)(void *)&s_ffi_sink_slot)
-    return CDD_C_SUCCESS;
 #endif
   if (fputs(str, fp) < 0)
     return CDD_C_ERROR_IO;
@@ -216,9 +224,15 @@ NO_DISCARD cdd_c_error_t cdd_ffi_write_fmt(FILE *fp, const char *fmt, ...) {
 
 #ifdef CDD_BUILD_TESTS
   if (fp == (FILE *)(void *)&s_ffi_sink_slot) {
+    int caller_tag = g_cdd_step_caller_id;
+    g_cdd_step_caller_id = 0;
     if (g_ffi_emit_fail_step > 0 && --g_ffi_emit_fail_step == 0)
       return CDD_C_ERROR_MEMORY;
-    return cdd_ffi_write_str(fp, "");
+    if (g_fail_io_after > 0 &&
+        cdd_step_fail_hit_ptr(&g_fail_io_after, __LINE__, caller_tag,
+                              CDD_C_ERROR_IO) != CDD_C_SUCCESS)
+      return CDD_C_ERROR_IO;
+    return CDD_C_SUCCESS;
   }
 #endif
 
