@@ -901,7 +901,7 @@ NO_DISCARD cdd_c_error_t cdd_oc5_emit_c_to_ml_assign(FILE *fp,
 
 /**
  * @brief Checks whether any emitted function (or nested POD converter) uses
- * `cdd_c_to_ml_<s_lid>` or `cdd_ml_to_c_<s_lid>`.
+ * `cdd_c_to_ml_{s_lid}` or `cdd_ml_to_c_{s_lid}`.
  *
  * @param[in] ir Enclosing FFI IR.
  * @param[in] s_lid Sanitized lowercase POD struct name.

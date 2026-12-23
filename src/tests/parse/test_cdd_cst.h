@@ -132,9 +132,6 @@ TEST test_cdd_cst_asm_statement(void) {
 }
 
 /**
- * @brief CST test suite.
- */
-/**
  * @brief test_cdd_cst_cpp_class
  * @return TEST
  */

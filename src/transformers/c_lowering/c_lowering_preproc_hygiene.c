@@ -349,21 +349,6 @@ static cdd_c_error_t c_low_classify_const_pp_if(const cdd_token_t *tok,
 }
 
 /**
- * @brief Appends sliced call text `fn_part` + `(args)` with `toks[ex_s..ex_e)`
- * and outer directive tokens `[pp_if..pp_end]` excluded, keeping only
- * `[keep_s..keep_e)`.
- *
- * @param[in,out] sb Destination buffer.
- * @param[in] toks Token array.
- * @param[in] call_s Index of macro/function identifier token.
- * @param[in] call_rp Index of closing `)` token.
- * @param[in] pp_if Index of `#if`/`#ifdef`/`#ifndef` token.
- * @param[in] pp_end Index of matching `#endif` token.
- * @param[in] keep_s Inclusive start of active branch tokens (`0` if empty).
- * @param[in] keep_e Exclusive end of active branch tokens (`0` if empty).
- * @return CDD_C_SUCCESS or error code.
- */
-/**
  * @brief Metadata for a top-level `#if ... #endif` block inside a macro call
  * argument list.
  */

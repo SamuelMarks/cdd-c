@@ -41,36 +41,39 @@ struct cdd_cst_cfg_edge_t {
   cdd_cst_cfg_edge_t *next; /**< next */
 };
 
-/** @brief Struct definition */
+/** @brief Control Flow Graph basic block structure. */
 struct cdd_cst_cfg_block_t {
-  /** @brief id field */
+  /** @brief Unique block identifier. */
   int id;
-  /** @brief statements field */
+  /** @brief Block kind classification. */
   enum cdd_cst_cfg_block_kind_t kind;
-  /** @brief capacity field */
+  /** @brief Array of CST statement nodes in this block. */
   cdd_cst_node_t **statements;
-  /** @brief predecessors field */
+  /** @brief Number of statements in `statements`. */
   size_t num_statements;
-  /** @brief capacity field */
-  size_t capacity;                /**< capacity */
-  cdd_cst_cfg_edge_t *successors; /**< successors */
-  /** @brief entry_block field */
+  /** @brief Allocated capacity of `statements`. */
+  size_t capacity;
+  /** @brief Linked list of outgoing CFG edges. */
+  cdd_cst_cfg_edge_t *successors;
+  /** @brief Linked list of incoming CFG edges. */
   cdd_cst_cfg_edge_t *predecessors;
-  /** @brief blocks field */
 };
-/** @brief capacity field */
 
-/** @brief Struct definition */
+/** @brief Control Flow Graph typedef. */
 typedef struct cdd_cst_cfg_t cdd_cst_cfg_t;
-/** @brief entry_block field */
-/** @brief cdd_cst_cfg_t struct */
+
+/** @brief Control Flow Graph container structure. */
 struct cdd_cst_cfg_t {
-  /** @brief num_blocks field */
+  /** @brief Function entry basic block. */
   cdd_cst_cfg_block_t *entry_block;
-  cdd_cst_cfg_block_t *exit_block; /**< exit_block */
-  cdd_cst_cfg_block_t **blocks;    /**< blocks */
-  size_t num_blocks;               /**< num_blocks */
-  size_t capacity;                 /**< capacity */
+  /** @brief Function exit basic block. */
+  cdd_cst_cfg_block_t *exit_block;
+  /** @brief Array of all basic blocks owned by this CFG. */
+  cdd_cst_cfg_block_t **blocks;
+  /** @brief Number of basic blocks in `blocks`. */
+  size_t num_blocks;
+  /** @brief Allocated capacity of `blocks`. */
+  size_t capacity;
 };
 
 /**

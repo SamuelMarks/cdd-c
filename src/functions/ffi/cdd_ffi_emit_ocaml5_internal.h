@@ -125,7 +125,7 @@ NO_DISCARD cdd_c_error_t cdd_oc5_resolve_type(const cdd_ffi_ir_t *ir,
                                               ocaml5_resolved_t *out);
 
 /**
- * @brief Checks if a C function parameter is an `[out]` slot (`@param[out]` or
+ * @brief Checks if a C function parameter is an `[out]` slot (`\@param[out]` or
  * `out_*` pointer) that should be synthesized in C and returned inside `Ok`.
  *
  * @param[in] ir Enclosing FFI IR.

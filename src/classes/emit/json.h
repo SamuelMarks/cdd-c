@@ -42,7 +42,7 @@ struct CodegenJsonConfig {
  * @brief Generate `_to_json` implementation.
  *
  * Generates serialization logic:
- * `@brief Converts the struct to a JSON string.`
+ * `\@brief Converts the struct to a JSON string.`
  * `int Struct_to_json(const struct Struct *obj, char **out);`
  *
  * @param[in] fp Output stream.
@@ -77,7 +77,7 @@ extern C_CDD_EXPORT cdd_c_error_t write_struct_to_jsonObject_func(
  * @brief Generate `_from_json` implementation (Wrapper).
  *
  * Generates the top-level string parser wrapper:
- * `@brief Converts the struct to a JSON string.`
+ * `\@brief Converts the struct to a JSON string.`
  * `int Struct_from_json(const char *json, struct Struct **out);`
  *
  * @param[in] fp Output stream.
@@ -92,7 +92,7 @@ extern C_CDD_EXPORT cdd_c_error_t write_struct_from_json_func(
  * @brief Generate `_from_jsonObject` implementation (Core Logic).
  *
  * Generates the recursive parser that reads from a `JSON_Object`:
- * `@brief Converts the struct to a JSON string.`
+ * `\@brief Converts the struct to a JSON string.`
  * `int Struct_from_jsonObject(const JSON_Object *obj, struct Struct **out);`
  * Includes validation logic (min/max/regex) if constraints are present in
  * fields.

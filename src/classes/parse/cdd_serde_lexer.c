@@ -456,7 +456,7 @@ cdd_c_error_t cdd_serde_parse_num_args(const char *val, int *out_min,
 
 /**
  * @brief Extracts a single line of text following a Doxygen tag (such as
- * `@brief `, `@details `, `@version `, `@author `).
+ * `\@brief `, `\@details `, `\@version `, `\@author `).
  *
  * @param[in] start Pointer to first character after the tag name.
  * @param[out] out_buf Destination buffer.

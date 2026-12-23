@@ -279,9 +279,6 @@ struct DocSecurityScheme {
 };
 
 /**
- * @brief Represents a documented server entry.
- */
-/**
  * @brief Represents a documented server variable entry.
  */
 struct DocServerVar {

@@ -246,11 +246,6 @@ static void test_helper_run_io_joined_form_array(
 }
 
 /**
- * @brief Comprehensive test to achieve 100% line, function, and branch coverage
- * for client_body.
- *
- */
-/**
  * @brief Helper for exhaustive IO failure testing on
  * client_body_write_inline_json_parse.
  *

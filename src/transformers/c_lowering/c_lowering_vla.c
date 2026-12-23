@@ -300,6 +300,15 @@ NO_DISCARD cdd_c_error_t c_low_is_vla_bound(struct c_lowering_ctx_t *ctx,
   return CDD_C_SUCCESS;
 }
 
+#if defined(_M_I86) || defined(__DOS__) || defined(MSDOS)
+/** @brief Maximum concurrently active local VLAs tracked per function (MS-DOS).
+ */
+#define CDD_MAX_ACTIVE_VLAS 8
+#else
+/** @brief Maximum concurrently active local VLAs tracked per function. */
+#define CDD_MAX_ACTIVE_VLAS 32
+#endif
+
 /*
  * @brief Lowers local C99 Variable Length Arrays (arbitrary size expressions,
  * multi-dimensional VLAs, scoped `sizeof(vla)`, and `alloca`/`malloc`/`hybrid`
@@ -317,7 +326,7 @@ NO_DISCARD cdd_c_error_t c_lower_vlas(struct c_lowering_ctx_t *ctx) {
     int dims;
     int depth;
     int mode; /* 0 alloca, 1 malloc, 2 hybrid */
-  } active_vlas[32];
+  } active_vlas[CDD_MAX_ACTIVE_VLAS];
   size_t blk_lb_stack[32];
   size_t num_vlas = 0;
   struct {
@@ -835,7 +844,7 @@ NO_DISCARD cdd_c_error_t c_lower_vlas(struct c_lowering_ctx_t *ctx) {
                 if (rc != CDD_C_SUCCESS)
                   return rc;
 
-                if (num_vlas < 32) {
+                if (num_vlas < CDD_MAX_ACTIVE_VLAS) {
                   CDD_SNPRINTF(active_vlas[num_vlas].name,
                                sizeof(active_vlas[0].name), "%s", vname);
                   if (is_ptr_to_const_row) {

@@ -330,6 +330,9 @@ function(c_cdd_init_toolchain)
         string(REGEX REPLACE "(^| )(-m[smch]|-zc|-zt=[0-9]+)( |$)" " " _ow_cflags "${_ow_cflags}")
         string(APPEND _ow_cflags " -ml")
         set(CMAKE_C_FLAGS "${_ow_cflags}" PARENT_SCOPE)
+
+        string(REPLACE "debug all" "" _ow_ld_dbg "${CMAKE_EXE_LINKER_FLAGS_DEBUG}")
+        set(CMAKE_EXE_LINKER_FLAGS_DEBUG "${_ow_ld_dbg}" PARENT_SCOPE)
     endif()
 
     if(_is_top AND CMAKE_C_COMPILER_ID MATCHES "Watcom" AND CMAKE_SYSTEM_NAME STREQUAL "DOS")
@@ -340,11 +343,10 @@ function(c_cdd_init_toolchain)
         set(CMAKE_C_FLAGS "${_ow_cflags}" PARENT_SCOPE)
 
         string(REPLACE "-d2" "-d0" _ow_dbg "${CMAKE_C_FLAGS_DEBUG}")
-        string(REPLACE "-od" "-os" _ow_dbg "${_ow_dbg}")
+        if(_is_watcom_16)
+            string(REPLACE "-od" "-os" _ow_dbg "${_ow_dbg}")
+        endif()
         set(CMAKE_C_FLAGS_DEBUG "${_ow_dbg}" PARENT_SCOPE)
-
-        string(REPLACE "debug all" "" _ow_ld_dbg "${CMAKE_EXE_LINKER_FLAGS_DEBUG}")
-        set(CMAKE_EXE_LINKER_FLAGS_DEBUG "${_ow_ld_dbg}" PARENT_SCOPE)
     endif()
 
     # 6. Check LTO / IPO support in isolated check state
@@ -418,12 +420,18 @@ function(c_cdd_init_toolchain)
     elseif(CMAKE_C_COMPILER_ID MATCHES "Watcom")
         target_compile_definitions(c_cdd_abi_flags INTERFACE __inline__=__inline)
         if(CMAKE_SYSTEM_NAME STREQUAL "DOS")
-            target_compile_options(c_cdd_abi_flags INTERFACE -fpi87 -os -d0)
-            target_link_options(c_cdd_abi_flags INTERFACE "SHELL:option eliminate" "SHELL:option map")
+            target_compile_options(c_cdd_abi_flags INTERFACE -fpi87 -d0)
+            target_link_options(c_cdd_abi_flags INTERFACE
+                "SHELL:option symfile"
+                "SHELL:option eliminate"
+                "SHELL:option map"
+            )
         endif()
         if(_is_watcom_16)
             target_compile_options(c_cdd_abi_flags INTERFACE -ml -os -d0 -zm -zt=8)
             target_link_options(c_cdd_abi_flags INTERFACE "SHELL:option nofarcalls")
+        elseif(CMAKE_SYSTEM_NAME STREQUAL "DOS")
+            target_link_options(c_cdd_abi_flags INTERFACE "SHELL:option stack=262144")
         endif()
     endif()
 
@@ -458,10 +466,14 @@ function(c_cdd_init_toolchain)
             -fno-common
             -Wall
             -Wextra
+            -Wpedantic
             -Wformat=2
             -Wcast-align
             -Wcast-qual
             -Wpointer-arith
+            -Wundef
+            -Wwrite-strings
+            -Wshadow
             -Wmissing-prototypes
             -Wstrict-prototypes
             -Wmissing-declarations
@@ -471,10 +483,16 @@ function(c_cdd_init_toolchain)
             -pedantic
             $<$<BOOL:${_is_top}>:-Werror>
         )
-    elseif(CMAKE_C_COMPILER_ID MATCHES "Watcom" AND NOT _is_watcom_16)
-        if(CMAKE_SYSTEM_NAME STREQUAL "DOS")
-            target_compile_options(c_cdd_internal_flags INTERFACE -zc)
-        else()
+        if(CMAKE_C_COMPILER_ID MATCHES "Clang")
+            target_compile_options(c_cdd_internal_flags INTERFACE
+                -Wdocumentation
+                -Wc99-extensions
+                -Wc11-extensions
+            )
+        endif()
+    elseif(CMAKE_C_COMPILER_ID MATCHES "Watcom")
+        target_compile_options(c_cdd_internal_flags INTERFACE -w4 -we)
+        if(NOT _is_watcom_16)
             target_compile_options(c_cdd_internal_flags INTERFACE -zm -zc)
         endif()
     endif()

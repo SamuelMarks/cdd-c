@@ -392,10 +392,10 @@ NO_DISCARD cdd_c_error_t c_lower_array_params(struct c_lowering_ctx_t *ctx) {
   return CDD_C_SUCCESS;
 }
 
-#if defined(_M_I86)
-/** @brief Maximum folded `const` scalar integers per TU (16-bit DOS). */
+#if defined(_M_I86) || defined(__DOS__) || defined(MSDOS)
+/** @brief Maximum folded `const` scalar integers per TU (MS-DOS). */
 #define CDD_MAX_FOLD_CINTS 8
-/** @brief Maximum tracked C11 duplicate typedefs per TU (16-bit DOS). */
+/** @brief Maximum tracked C11 duplicate typedefs per TU (MS-DOS). */
 #define CDD_MAX_SEEN_TDS 16
 #else
 /** @brief Maximum folded `const` scalar integers per TU. */

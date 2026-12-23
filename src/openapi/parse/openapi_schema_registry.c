@@ -706,7 +706,7 @@ cdd_c_error_t build_inline_request_name(const char *op_id, int is_item,
 
 /**
  * @brief Builds a synthetic inline response schema name
- * (`Inline_<op>_Response_<code>`).
+ * (`Inline_{op}_Response_{code}`).
  *
  * @param[in] op_id Operation identifier.
  * @param[in] code HTTP status code string.

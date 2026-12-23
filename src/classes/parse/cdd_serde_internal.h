@@ -162,9 +162,9 @@ extern C_CDD_EXPORT cdd_c_error_t cdd_serde_parse_num_args(const char *val,
                                                            int *out_max);
 
 /**
- * @brief Scans `comment_text` for Doxygen metadata (`@brief`, `@summary`,
- * `@details`, `@description`, `@version`, `@infoVersion`, `@author`,
- * `@contact`) and plain Doxygen docstrings.
+ * @brief Scans `comment_text` for Doxygen metadata (`\@brief`, `\@summary`,
+ * `\@details`, `\@description`, `\@version`, `\@infoVersion`, `\@author`,
+ * `\@contact`) and plain Doxygen docstrings.
  *
  * @param[in] comment_text Raw comment block.
  * @param[out] out_brief Buffer for brief/summary text.

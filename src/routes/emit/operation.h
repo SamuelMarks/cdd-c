@@ -68,13 +68,13 @@ struct OpBuilderContext {
  * 1. Initialize `out_op` with basic metadata (Summary, ID).
  * 2. Analyze the Route path to identify Path Parameters.
  * 3. Iterate signature arguments:
- *    - Match against `@param` docs for explicit overrides (`in: query`,
+ *    - Match against `\@param` docs for explicit overrides (`in: query`,
  * `required`).
  *    - Match against Path Parameters (implicit `in: path`).
  *    - Distinguish Body candidates (Struct pointers) from Inputs.
  *    - Identify Output parameters (pointer-to-pointer or non-const pointer
  * refs).
- * 4. Configure Responses based on `@return` docs and detected outputs.
+ * 4. Configure Responses based on `\@return` docs and detected outputs.
  *
  * @param[in] ctx Context containing the signature and docs.
  * @param[out] out_op The operation structure to populate.

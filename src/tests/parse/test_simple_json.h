@@ -78,10 +78,6 @@ TEST test_simple_cleanup_and_null(void) {
 }
 
 /**
- * @brief Tests foo cleanup.
- * @return TEST
- */
-/**
  * @brief test json serialization
  * @return TEST
  */
