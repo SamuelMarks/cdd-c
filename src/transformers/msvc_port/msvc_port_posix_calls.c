@@ -898,6 +898,191 @@ C_CDD_EXPORT NO_DISCARD cdd_c_error_t msvc_rewrite_posix_stat_fn_ptrs(
   return CDD_C_SUCCESS;
 }
 
+/**
+ * @brief Under `--bsd-compat`, detects intra-TU BSD `funopen(cookie, readfn,
+ * writefn, seekfn, closefn)` 4th-argument seek callbacks and lowers `fpos_t`
+ * in their declarations and definitions to `off_t` (`libfetch/ftp.c`
+ * `ftp_seekfn` returning `-1`, where glibc/musl `fpos_t` is a `struct`).
+ *
+ * @param[in,out] tree Owning CST tree.
+ * @return CDD_C_SUCCESS or error code.
+ */
+static NO_DISCARD cdd_c_error_t
+msvc_rewrite_bsd_funopen_seek_fns(cdd_cst_tree_t *tree) {
+  cdd_token_t *toks = tree->base_tokens->tokens;
+  size_t n = tree->base_tokens->size;
+  char seek_fns[9][64];
+  size_t num_seek_fns = 0;
+  size_t i;
+  cdd_c_error_t rc;
+#ifdef CDD_BUILD_TESTS
+  if (CDD_STEP_FAIL_TRIGGERED())
+    return CDD_C_ERROR_UNKNOWN;
+#endif
+
+  /* 1. Discover 4th-argument seek callback identifiers in `funopen(...)` */
+  for (i = 0; i + 2 < n; i++) {
+    const cdd_token_t *t = &toks[i];
+    if (t->kind == CDD_TOKEN_IDENTIFIER && t->length == 7 &&
+        memcmp(t->start, "funopen", 7) == 0 &&
+        toks[i + 1].kind == CDD_TOKEN_LPAREN &&
+        !(i > 0 && (toks[i - 1].kind == CDD_TOKEN_DOT ||
+                    toks[i - 1].kind == CDD_TOKEN_ARROW))) {
+      size_t commas[6];
+      size_t ncommas = 0;
+      size_t rp = i + 1;
+      size_t ak;
+      int pd = 0;
+      rc = c_low_find_matching_delim(toks, i + 1, n, &rp);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      for (ak = i + 2; ak < rp; ak++) {
+        if (toks[ak].kind == CDD_TOKEN_LPAREN) {
+          pd++;
+        } else if (toks[ak].kind == CDD_TOKEN_RPAREN) {
+          pd--;
+        } else if (pd == 0 && toks[ak].kind == CDD_TOKEN_COMMA) {
+          size_t cslot = ncommas - (ncommas > 5u) * (ncommas - 5u);
+          commas[cslot] = ak;
+          ncommas++;
+        }
+      }
+      if (ncommas == 4) {
+        size_t as = commas[2] + 1;
+        size_t ae = commas[3];
+        while (as < ae &&
+               (toks[as].kind == CDD_TOKEN_LPAREN ||
+                (toks[as].length == 1 && toks[as].start[0] == '&'))) {
+          as++;
+        }
+        while (ae > as && toks[ae - 1].kind == CDD_TOKEN_RPAREN) {
+          ae--;
+        }
+        if (as + 1 == ae && toks[as].kind == CDD_TOKEN_IDENTIFIER &&
+            !(toks[as].length == 4 && memcmp(toks[as].start, "NULL", 4) == 0)) {
+          size_t si;
+          int dup = 0;
+          size_t fcap = sizeof(seek_fns[0]) - 1u;
+          size_t flen = toks[as].length;
+          flen -= (flen > fcap) * (flen - fcap);
+          for (si = 0; si < num_seek_fns; si++) {
+            if (strlen(seek_fns[si]) == flen &&
+                memcmp(seek_fns[si], toks[as].start, flen) == 0) {
+              dup = 1;
+              break;
+            }
+          }
+          if (!dup) {
+            size_t slot = num_seek_fns;
+            memcpy(seek_fns[slot], toks[as].start, flen);
+            seek_fns[slot][flen] = '\0';
+            num_seek_fns += (slot < 8u);
+          }
+        }
+      }
+    }
+  }
+  if (num_seek_fns == 0)
+    return CDD_C_SUCCESS;
+
+  /* 2. Rewrite `fpos_t` -> `off_t` in prototypes and definitions of `seek_fns`
+   */
+  {
+    struct msvc_pp_bd_t pp;
+    int pd = 0;
+    size_t last_top_end = 0;
+    memset(&pp, 0, sizeof(pp));
+    for (i = 0; i < n; i++) {
+      const cdd_token_t *t = &toks[i];
+      int is_pp = 0;
+      int delta;
+      rc = msvc_pp_brace_step(&pp, t);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      if (t->kind == CDD_TOKEN_RBRACE && pp.bd == 0) {
+        pd = 0;
+        last_top_end = i + 1;
+        continue;
+      }
+      if (pp.bd != 0)
+        continue;
+      rc = c_low_is_pp_tok(t, &is_pp);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      if (is_pp) {
+        last_top_end = i + 1;
+        continue;
+      }
+      if (t->kind == CDD_TOKEN_SEMICOLON && pd == 0) {
+        last_top_end = i + 1;
+        continue;
+      }
+      delta = C_LOW_TOK_NEST_DELTA(t->kind);
+      if (delta > 0) {
+        pd++;
+        continue;
+      }
+      if (delta < 0) {
+        pd -= (pd > 0);
+        continue;
+      }
+      if (pd == 0 && i > last_top_end && t->kind == CDD_TOKEN_IDENTIFIER &&
+          i + 2 < n && toks[i + 1].kind == CDD_TOKEN_LPAREN) {
+        size_t si;
+        int matched = 0;
+        for (si = 0; si < num_seek_fns; si++) {
+          if (strlen(seek_fns[si]) == t->length &&
+              memcmp(seek_fns[si], t->start, t->length) == 0) {
+            matched = 1;
+            break;
+          }
+        }
+        if (matched) {
+          size_t rp = i + 1;
+          rc = c_low_find_matching_delim(toks, i + 1, n, &rp);
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          if (rp + 1 < n && (toks[rp + 1].kind == CDD_TOKEN_LBRACE ||
+                             toks[rp + 1].kind == CDD_TOKEN_SEMICOLON)) {
+            size_t rw_end = rp;
+            size_t rk;
+            if (toks[rp + 1].kind == CDD_TOKEN_LBRACE) {
+              struct msvc_pp_bd_t bpp;
+              memset(&bpp, 0, sizeof(bpp));
+              rw_end = rp + 1;
+              for (;;) {
+                rc = msvc_pp_brace_step(&bpp, &toks[rw_end]);
+                if (rc != CDD_C_SUCCESS)
+                  return rc;
+                if (bpp.bd == 0)
+                  break;
+                rw_end++;
+              }
+            }
+            for (rk = last_top_end; rk < rw_end; rk++) {
+              if (toks[rk].kind == CDD_TOKEN_IDENTIFIER &&
+                  toks[rk].length == 6 &&
+                  memcmp(toks[rk].start, "fpos_t", 6) == 0) {
+                rc = replace_token_with_text(tree, &toks[rk],
+                                             CDD_TOKEN_IDENTIFIER, "off_t", 5);
+                if (rc != CDD_C_SUCCESS)
+                  return rc;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  return CDD_C_SUCCESS;
+}
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `msvc_rewrite_bsd_funopen_seek_fns`. */
+#define msvc_rewrite_bsd_funopen_seek_fns(tree)                                \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                msvc_rewrite_bsd_funopen_seek_fns((tree)))
+#endif
+
 /*
  * @brief Lowers `std* = fdopen(...)`, LLP64 `(long)`/`(unsigned long)` pointer
  * casts, BSD `sockaddr`/`dirent`/`tm` fields, and `&tv.tv_sec` calls.
@@ -906,6 +1091,11 @@ NO_DISCARD cdd_c_error_t msvc_ext_rewrite_casts_bsd_and_timep(
     cdd_cst_tree_t *tree, struct msvc_ext_ctx_t *ctx) {
   size_t i;
   cdd_c_error_t rc = CDD_C_SUCCESS;
+  if (ctx->do_bsd) {
+    rc = msvc_rewrite_bsd_funopen_seek_fns(tree);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+  }
   for (i = 0; i < tree->base_tokens->size; i++) {
     cdd_token_t *t = &tree->base_tokens->tokens[i];
     if (t->length == 0)

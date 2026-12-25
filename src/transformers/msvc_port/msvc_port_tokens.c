@@ -948,6 +948,7 @@ NO_DISCARD cdd_c_error_t msvc_extract_fn_param_decls(
       size_t pe = 0;
       int is_reg = 0;
       int is_decayed_fn = 0;
+      int is_restrict = 0;
       int has_type_pfx = 0;
       size_t fptr_name = 0;
       size_t plain_name = 0;
@@ -965,7 +966,10 @@ NO_DISCARD cdd_c_error_t msvc_extract_fn_param_decls(
         continue;
 
       for (sk = ps; sk < pe; sk++) {
+        static const char *const k_rest_kws[] = {"restrict", "__restrict",
+                                                 "__restrict__"};
         int eq_reg = 0;
+        int eq_rest = 0;
         if (toks[sk].length == 0)
           continue;
         nz_cnt++;
@@ -974,6 +978,11 @@ NO_DISCARD cdd_c_error_t msvc_extract_fn_param_decls(
           return rc;
         if (eq_reg)
           is_reg = 1;
+        rc = msvc_tok_in_words(&toks[sk], k_rest_kws, 3, &eq_rest);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        if (eq_rest)
+          is_restrict = 1;
         if (toks[sk].kind == CDD_TOKEN_LPAREN) {
           if (spd == 0) {
             size_t fk = 0;
@@ -1129,6 +1138,7 @@ NO_DISCARD cdd_c_error_t msvc_extract_fn_param_decls(
         out_params[*out_num].name_tok = fptr_name;
         out_params[*out_num].is_reg = is_reg;
         out_params[*out_num].is_decayed_fn = 0;
+        out_params[*out_num].is_restrict = is_restrict;
         (*out_num)++;
       } else if (plain_name != 0 && nz_cnt >= 2) {
         int is_td_only = 0;
@@ -1149,6 +1159,7 @@ NO_DISCARD cdd_c_error_t msvc_extract_fn_param_decls(
           out_params[*out_num].name_tok = plain_name;
           out_params[*out_num].is_reg = is_reg;
           out_params[*out_num].is_decayed_fn = is_decayed_fn;
+          out_params[*out_num].is_restrict = is_restrict;
           (*out_num)++;
         }
       }

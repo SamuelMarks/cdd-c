@@ -62,6 +62,19 @@ static const struct vf_kw_entry_t k_vf_kw_table[] = {
     {"_Bool", 5u, VF_KW_ARITH},
     {"bool", 4u, VF_KW_ARITH},
     {"pid_t", 5u, VF_KW_ARITH},
+    {"size_t", 6u, VF_KW_ARITH},
+    {"ssize_t", 7u, VF_KW_ARITH},
+    {"ptrdiff_t", 9u, VF_KW_ARITH},
+    {"intptr_t", 8u, VF_KW_ARITH},
+    {"uintptr_t", 9u, VF_KW_ARITH},
+    {"sig_atomic_t", 12u, VF_KW_ARITH},
+    {"posix_sig_atomic_t", 18u, VF_KW_ARITH},
+    {"off_t", 5u, VF_KW_ARITH},
+    {"mode_t", 6u, VF_KW_ARITH},
+    {"uid_t", 5u, VF_KW_ARITH},
+    {"gid_t", 5u, VF_KW_ARITH},
+    {"time_t", 6u, VF_KW_ARITH},
+    {"wchar_t", 7u, VF_KW_ARITH},
     {"if", 2u, VF_KW_CTRL},
     {"else", 4u, VF_KW_CTRL},
     {"for", 3u, VF_KW_CTRL},
@@ -1134,10 +1147,16 @@ C_CDD_EXPORT NO_DISCARD cdd_c_error_t vf_collect_vars_from_tokens(
                 if (VF_TOK_EQ(&toks[var_idx], "exitshell")) {
                   *io_has_exitshell = 1;
                 } else if (VF_TOK_EQ(&toks[var_idx], "unwindredir")) {
-                  *io_has_unwindredir = 1;
+                  *io_has_unwindredir |= 1;
+                } else if (VF_TOK_EQ(&toks[var_idx], "pushredir")) {
+                  *io_has_unwindredir |= 2;
                 } else if ((VF_TOK_EQ(&toks[var_idx], "awm_user_flushall") |
                             VF_TOK_EQ(&toks[var_idx], "flushall")) != 0) {
-                  *io_has_flushall = 1;
+                  *io_has_flushall |= 1;
+                } else if (VF_TOK_EQ(&toks[var_idx], "setstackmark")) {
+                  *io_has_flushall |= 2;
+                } else if (VF_TOK_EQ(&toks[var_idx], "popstackmark")) {
+                  *io_has_flushall |= 4;
                 }
               }
             } else {

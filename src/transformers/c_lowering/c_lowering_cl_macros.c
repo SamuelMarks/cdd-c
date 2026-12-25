@@ -940,15 +940,34 @@ NO_DISCARD cdd_c_error_t c_low_emit_agg_leaf_assigns(
           }
         } else {
           char *val_s = NULL;
+          const char *sub_lbr = strchr(arr_elem_ty, '[');
           rc = c_low_slice_text_dup(toks, vs, ve, &val_s);
           if (rc != CDD_C_SUCCESS) {
             return cdd_c_keep_err(rc, c_low_sb_free(&sub_lhs));
           }
-          rc = c_low_emit_const_safe_assign(sb, ctx, NULL, NULL, NULL,
-                                            sub_lhs.data, val_s);
-          if (rc != CDD_C_SUCCESS) {
-            C_CDD_FREE(val_s);
-            return cdd_c_keep_err(rc, c_low_sb_free(&sub_lhs));
+          if (sub_lbr != NULL) {
+            char row_bty[128];
+            CDD_SNPRINTF(row_bty, sizeof(row_bty), "%.*s",
+                         (int)(sub_lbr - arr_elem_ty), arr_elem_ty);
+            rc = c_low_sb_append_n(
+                sb, 11, " { ", row_bty, " __cdd_row", sub_lbr, " = ", val_s,
+                "; unsigned int __cdd_rk; for (__cdd_rk = 0; __cdd_rk < "
+                "(unsigned int)sizeof(",
+                sub_lhs.data, "); __cdd_rk++) ((unsigned char *)(void *)(",
+                sub_lhs.data,
+                "))[__cdd_rk] = ((const unsigned char *)(const void "
+                "*)(__cdd_row))[__cdd_rk]; }");
+            if (rc != CDD_C_SUCCESS) {
+              C_CDD_FREE(val_s);
+              return cdd_c_keep_err(rc, c_low_sb_free(&sub_lhs));
+            }
+          } else {
+            rc = c_low_emit_const_safe_assign(sb, ctx, NULL, NULL, NULL,
+                                              sub_lhs.data, val_s);
+            if (rc != CDD_C_SUCCESS) {
+              C_CDD_FREE(val_s);
+              return cdd_c_keep_err(rc, c_low_sb_free(&sub_lhs));
+            }
           }
           C_CDD_FREE(val_s);
         }

@@ -77,9 +77,9 @@ msvc_sanitize_preproc_defines(cdd_cst_tree_t *tree, int *out_has_compat_macro) {
                      {"getsockopt", 5},  {"setsockopt", 5},  {"closesocket", 1},
                      {"close", 1},       {"ioctl", 3},       {"poll", 3},
                      {"getaddrinfo", 4}, {"freeaddrinfo", 1}};
-  static const char *const k_stdio_defs[9] = {"FILE",   "printf",  "fprintf",
-                                              "putc",   "putchar", "fflush",
-                                              "ferror", "getc",    "clearerr"};
+  static const char *const k_stdio_defs[13] = {
+      "FILE", "printf",   "fprintf", "putc",  "putchar", "fflush", "ferror",
+      "getc", "clearerr", "exit",    "fputs", "fileno",  "getenv"};
   static const char *const k_arity_params[6] = {"_a1",
                                                 "_a1, _a2",
                                                 "_a1, _a2, _a3",
@@ -280,7 +280,7 @@ msvc_sanitize_preproc_defines(cdd_cst_tree_t *tree, int *out_has_compat_macro) {
           }
         }
         if (ws_arity == 0) {
-          for (wi = 0; wi < 9; wi++) {
+          for (wi = 0; wi < 13; wi++) {
             if (strcmp(nm, k_stdio_defs[wi]) == 0) {
               in_stdio = 1;
               break;

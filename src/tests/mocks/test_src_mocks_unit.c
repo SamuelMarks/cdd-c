@@ -26,6 +26,8 @@
 extern CDD_SRC_MOCKS_EXPORT int g_simple_json_fail_alloc;
 /** @brief External test variable `g_simple_json_fail_io`. */
 extern CDD_SRC_MOCKS_EXPORT int g_simple_json_fail_io;
+/** @brief External test variable `g_simple_json_fail_step`. */
+extern CDD_SRC_MOCKS_EXPORT int g_simple_json_fail_step;
 
 /**
  * @brief Opens a scratch file for display/debug serialization tests.
@@ -408,6 +410,28 @@ TEST test_src_mocks_simple_json_exhaustive(void) {
     rc = run_mocks_test();
   }
   g_simple_json_fail_alloc = 0;
+  for (i = 1; i <= 16; i++) {
+    JSON_Value *v = NULL;
+    JSON_Object *vo = NULL;
+    g_simple_json_fail_step = 0;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_json_parse_string("{\"can\":1,\"bar\":\"b\",\"haz\":{"
+                                    "\"tank\":\"BIG\",\"bzr\":\"z\"}}",
+                                    &v));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_json_value_get_object(v, &vo));
+    g_simple_json_fail_step = i;
+    rc = FooE_from_jsonObject(vo, &foo_e2);
+    g_simple_json_fail_step = 0;
+    if (rc == CDD_C_SUCCESS) {
+      rc = FooE_cleanup(foo_e2);
+      foo_e2 = NULL;
+    }
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_json_value_free(v));
+
+    g_simple_json_fail_step = i;
+    rc = run_mocks_test();
+    g_simple_json_fail_step = 0;
+  }
   ASSERT_EQ(CDD_C_SUCCESS, run_mocks_test());
 
   fclose(f);

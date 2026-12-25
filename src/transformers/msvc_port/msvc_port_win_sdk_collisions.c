@@ -1013,6 +1013,7 @@ NO_DISCARD cdd_c_error_t msvc_alpha_rename_shadowed_vars(
     int agg_depth = -1;
     int pd = 0;
     int pp_d = 0;
+    int qmark_d = 0;
     size_t st_s;
     size_t pi;
     size_t i;
@@ -1066,8 +1067,10 @@ NO_DISCARD cdd_c_error_t msvc_alpha_rename_shadowed_vars(
         } else if (t->kind == CDD_TOKEN_PREPROC_ENDIF) {
           pp_d -= (pp_d > 0);
         }
-        if (pd == 0)
+        if (pd == 0) {
           st_s = i + 1;
+          qmark_d = 0;
+        }
         continue;
       }
 
@@ -1132,6 +1135,7 @@ NO_DISCARD cdd_c_error_t msvc_alpha_rename_shadowed_vars(
           }
           i = frp;
           st_s = frp + 1;
+          qmark_d = 0;
           continue;
         }
       }
@@ -1158,10 +1162,12 @@ NO_DISCARD cdd_c_error_t msvc_alpha_rename_shadowed_vars(
             agg_depth = cur_depth;
         }
         st_s = i + 1;
+        qmark_d = 0;
         continue;
       }
       if (t->kind == CDD_TOKEN_RBRACE && pd == 0) {
         st_s = i + 1;
+        qmark_d = 0;
         continue;
       }
       if (C_LOW_TOK_NEST_DELTA(t->kind) > 0) {
@@ -1178,13 +1184,27 @@ NO_DISCARD cdd_c_error_t msvc_alpha_rename_shadowed_vars(
               C_CDD_FREE(locals);
               return rc;
             }
-            if (is_hdr)
+            if (is_hdr) {
               st_s = i + 1;
+              qmark_d = 0;
+            }
           }
         }
         continue;
       }
       if (pd == 0) {
+        if (agg_depth < 0 && t->length == 1 && t->start[0] == '?') {
+          qmark_d++;
+          continue;
+        }
+        if (agg_depth < 0 && t->kind == CDD_TOKEN_COLON) {
+          if (qmark_d > 0) {
+            qmark_d--;
+          } else {
+            st_s = i + 1;
+          }
+          continue;
+        }
         rc = c_low_tok_eq(t, "do", &is_do_kw);
         if (rc != CDD_C_SUCCESS) {
           C_CDD_FREE(locals);
@@ -1192,6 +1212,7 @@ NO_DISCARD cdd_c_error_t msvc_alpha_rename_shadowed_vars(
         }
         if (t->kind == CDD_TOKEN_KEYWORD_ELSE || is_do_kw) {
           st_s = i + 1;
+          qmark_d = 0;
           continue;
         }
       }
@@ -1233,6 +1254,7 @@ NO_DISCARD cdd_c_error_t msvc_alpha_rename_shadowed_vars(
         }
       }
       st_s = i + 1;
+      qmark_d = 0;
     }
     C_CDD_FREE(locals);
   }

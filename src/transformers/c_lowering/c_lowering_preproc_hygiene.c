@@ -797,6 +797,15 @@ c_low_sanitize_msvc_preproc_c4067_c5106(cdd_cst_tree_t *tree) {
         nm_e++;
       if (nm_e > nm_s && nm_e - nm_s < 64) {
         int has_def = 0;
+        if (nm_e - nm_s == 15 && memcmp(s + nm_s, "GLOB_ALTDIRFUNC", 15) == 0 &&
+            !(i >= 1 && tree->base_tokens->tokens[i - 1].kind ==
+                            CDD_TOKEN_PREPROC_ENDIF)) {
+          rc = c_low_prepend_tok(
+              tree, t,
+              "#ifdef GLOB_ALTDIRFUNC\n#undef GLOB_ALTDIRFUNC\n#endif\n");
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+        }
         rc = c_low_body_has_defined_op(s, nm_e, len, &has_def);
         if (rc != CDD_C_SUCCESS)
           return rc;

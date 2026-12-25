@@ -94,8 +94,6 @@ vf_lower_arena_subshell_boundaries(cdd_cst_tree_t *tree, int *out_changed) {
         size_t p_lp;
         size_t p_rp;
         size_t p_semi;
-        size_t arg0_e;
-        size_t off_tok = (size_t)-1;
         size_t call_s;
         size_t call_e;
         size_t pop_s;
@@ -117,20 +115,6 @@ vf_lower_arena_subshell_boundaries(cdd_cst_tree_t *tree, int *out_changed) {
         rc = c_low_find_matching_delim(toks, p_lp, end_incl, &p_rp);
         if (rc != CDD_C_SUCCESS) {
           return cdd_c_keep_err(rc, vf_state_vars_free(statics, num_statics));
-        }
-        rc = c_low_scan_init_item_end(toks, p_lp + 1u, p_rp, 0, &arg0_e);
-        if (rc != CDD_C_SUCCESS) {
-          return cdd_c_keep_err(rc, vf_state_vars_free(statics, num_statics));
-        }
-        if (arg0_e < p_rp) {
-          size_t a1;
-          rc = c_low_next_code_tok(toks, arg0_e + 1u, p_rp, &a1);
-          if (rc != CDD_C_SUCCESS) {
-            return cdd_c_keep_err(rc, vf_state_vars_free(statics, num_statics));
-          }
-          if (a1 < p_rp) {
-            off_tok = a1;
-          }
         }
         rc = c_low_next_code_tok(toks, p_rp + 1u, end_incl, &p_semi);
         if (rc != CDD_C_SUCCESS) {
@@ -165,29 +149,18 @@ vf_lower_arena_subshell_boundaries(cdd_cst_tree_t *tree, int *out_changed) {
 
         {
           char *orig_seq = NULL;
-          char *off_name = NULL;
           struct c_low_strbuf_t wsb;
           size_t vi;
           int has_expdest = 0;
 
-          rc = c_low_slice_text_dup(toks, call_s, pop_e, &orig_seq);
+          rc = c_low_slice_text_dup(toks, k, pop_e, &orig_seq);
           if (rc != CDD_C_SUCCESS) {
             return cdd_c_keep_err(rc, vf_state_vars_free(statics, num_statics));
-          }
-          if (off_tok != (size_t)-1) {
-            rc = vf_strndup((const char *)toks[off_tok].start,
-                            toks[off_tok].length, &off_name);
-            if (rc != CDD_C_SUCCESS) {
-              C_CDD_FREE(orig_seq);
-              return cdd_c_keep_err(rc,
-                                    vf_state_vars_free(statics, num_statics));
-            }
           }
 
           memset(&wsb, 0, sizeof(wsb));
           rc = c_low_sb_append(&wsb, "\n" VF_PLAT_IF "{\n");
           if (rc != CDD_C_SUCCESS) {
-            C_CDD_FREE(off_name);
             C_CDD_FREE(orig_seq);
             return cdd_c_keep_err(
                 rc, cdd_c_keep_err(c_low_sb_free(&wsb),
@@ -202,7 +175,6 @@ vf_lower_arena_subshell_boundaries(cdd_cst_tree_t *tree, int *out_changed) {
                                    " __cdd_sv_", statics[vi].name, " = ",
                                    statics[vi].name);
             if (rc != CDD_C_SUCCESS) {
-              C_CDD_FREE(off_name);
               C_CDD_FREE(orig_seq);
               return cdd_c_keep_err(
                   rc, cdd_c_keep_err(c_low_sb_free(&wsb),
@@ -210,7 +182,17 @@ vf_lower_arena_subshell_boundaries(cdd_cst_tree_t *tree, int *out_changed) {
             }
             rc = c_low_sb_append(&wsb, ";\n");
             if (rc != CDD_C_SUCCESS) {
-              C_CDD_FREE(off_name);
+              C_CDD_FREE(orig_seq);
+              return cdd_c_keep_err(
+                  rc, cdd_c_keep_err(c_low_sb_free(&wsb),
+                                     vf_state_vars_free(statics, num_statics)));
+            }
+          }
+          if (has_expdest && has_stacknxt) {
+            rc = c_low_sb_append(
+                &wsb, "  size_t __cdd_sv_expdest_off = (size_t)(expdest - "
+                      "(char *)((void *)stacknxt));\n");
+            if (rc != CDD_C_SUCCESS) {
               C_CDD_FREE(orig_seq);
               return cdd_c_keep_err(
                   rc, cdd_c_keep_err(c_low_sb_free(&wsb),
@@ -219,7 +201,9 @@ vf_lower_arena_subshell_boundaries(cdd_cst_tree_t *tree, int *out_changed) {
           }
           for (vi = 0u; vi < num_statics; vi++) {
             if (strcmp(statics[vi].name, "expdest") == 0 ||
-                strcmp(statics[vi].name, "argbackq") == 0) {
+                strcmp(statics[vi].name, "argbackq") == 0 ||
+                (strncmp(statics[vi].decl_type, "struct ", 7u) != 0 &&
+                 strncmp(statics[vi].decl_type, "union ", 6u) != 0)) {
               continue;
             }
             rc = c_low_sb_append_n(
@@ -229,7 +213,6 @@ vf_lower_arena_subshell_boundaries(cdd_cst_tree_t *tree, int *out_changed) {
                 statics[vi].is_agg_or_arr ? statics[vi].name : "",
                 statics[vi].is_agg_or_arr ? "));\n" : ";\n");
             if (rc != CDD_C_SUCCESS) {
-              C_CDD_FREE(off_name);
               C_CDD_FREE(orig_seq);
               return cdd_c_keep_err(
                   rc, cdd_c_keep_err(c_low_sb_free(&wsb),
@@ -238,18 +221,16 @@ vf_lower_arena_subshell_boundaries(cdd_cst_tree_t *tree, int *out_changed) {
           }
           rc = c_low_sb_append_n(&wsb, 3u, "  ", orig_seq, "\n");
           if (rc != CDD_C_SUCCESS) {
-            C_CDD_FREE(off_name);
             C_CDD_FREE(orig_seq);
             return cdd_c_keep_err(
                 rc, cdd_c_keep_err(c_low_sb_free(&wsb),
                                    vf_state_vars_free(statics, num_statics)));
           }
-          if (has_expdest && has_stacknxt && off_name) {
-            rc = c_low_sb_append_n(&wsb, 3u,
-                                   "  expdest = (char *)((void *)stacknxt) + ",
-                                   off_name, ";\n");
+          if (has_expdest && has_stacknxt) {
+            rc = c_low_sb_append(&wsb,
+                                 "  expdest = (char *)((void *)stacknxt) + "
+                                 "__cdd_sv_expdest_off;\n");
             if (rc != CDD_C_SUCCESS) {
-              C_CDD_FREE(off_name);
               C_CDD_FREE(orig_seq);
               return cdd_c_keep_err(
                   rc, cdd_c_keep_err(c_low_sb_free(&wsb),
@@ -263,7 +244,6 @@ vf_lower_arena_subshell_boundaries(cdd_cst_tree_t *tree, int *out_changed) {
             rc = c_low_sb_append_n(&wsb, 5u, "  ", statics[vi].name,
                                    " = __cdd_sv_", statics[vi].name, ";\n");
             if (rc != CDD_C_SUCCESS) {
-              C_CDD_FREE(off_name);
               C_CDD_FREE(orig_seq);
               return cdd_c_keep_err(
                   rc, cdd_c_keep_err(c_low_sb_free(&wsb),
@@ -273,16 +253,14 @@ vf_lower_arena_subshell_boundaries(cdd_cst_tree_t *tree, int *out_changed) {
           rc = c_low_sb_append_n(&wsb, 3u, "}\n#else\n  ", orig_seq,
                                  "\n#endif\n");
           if (rc != CDD_C_SUCCESS) {
-            C_CDD_FREE(off_name);
             C_CDD_FREE(orig_seq);
             return cdd_c_keep_err(
                 rc, cdd_c_keep_err(c_low_sb_free(&wsb),
                                    vf_state_vars_free(statics, num_statics)));
           }
-          C_CDD_FREE(off_name);
           C_CDD_FREE(orig_seq);
 
-          rc = c_low_replace_span(tree, call_s, pop_e - 1u, wsb.data);
+          rc = c_low_replace_span(tree, k, pop_e - 1u, wsb.data);
           if (rc != CDD_C_SUCCESS) {
             return cdd_c_keep_err(
                 rc, cdd_c_keep_err(c_low_sb_free(&wsb),
@@ -330,7 +308,9 @@ static NO_DISCARD cdd_c_error_t vf_emit_defining_tu_runtime(
   size_t num_gvars = 0u;
   int has_exitshell = 0;
   int has_unwindredir = 0;
+  int has_pushredir = 0;
   int has_flushall = 0;
+  int has_stackmark = 0;
   int has_vforked = 0;
   int has_redirlist = 0;
   int has_trapcnt = 0;
@@ -348,6 +328,10 @@ static NO_DISCARD cdd_c_error_t vf_emit_defining_tu_runtime(
   if (rc != CDD_C_SUCCESS) {
     return cdd_c_keep_err(rc, vf_state_vars_free(gvars, num_gvars));
   }
+  has_pushredir = ((has_unwindredir & 2) != 0);
+  has_unwindredir = ((has_unwindredir & 1) != 0);
+  has_stackmark = ((has_flushall & 6) == 6);
+  has_flushall = ((has_flushall & 1) != 0);
 
   for (vi = 0u; vi < num_gvars; vi++) {
     if (strcmp(gvars[vi].name, "vforked") == 0) {
@@ -367,6 +351,18 @@ static NO_DISCARD cdd_c_error_t vf_emit_defining_tu_runtime(
                             "  int in_exitshell;\n");
   if (rc != CDD_C_SUCCESS) {
     goto cleanup;
+  }
+  if (has_unwindredir && has_pushredir) {
+    rc = c_low_sb_append(&sb, "  struct redirtab *sv_redirstop;\n");
+    if (rc != CDD_C_SUCCESS) {
+      goto cleanup;
+    }
+  }
+  if (has_stackmark) {
+    rc = c_low_sb_append(&sb, "  struct stackmark sv_stackmark;\n");
+    if (rc != CDD_C_SUCCESS) {
+      goto cleanup;
+    }
   }
 
   for (vi = 0u; vi < num_gvars; vi++) {
@@ -402,6 +398,18 @@ static NO_DISCARD cdd_c_error_t vf_emit_defining_tu_runtime(
     for (vi = 0u; vi < num_gvars; vi++) {
       rc = c_low_sb_append_n(&sb, 5u, "  s->sv_", gvars[vi].name, " = ",
                              gvars[vi].name, ";\n");
+      if (rc != CDD_C_SUCCESS) {
+        goto cleanup;
+      }
+    }
+    if (has_unwindredir && has_pushredir) {
+      rc = c_low_sb_append(&sb, "  s->sv_redirstop = pushredir(0);\n");
+      if (rc != CDD_C_SUCCESS) {
+        goto cleanup;
+      }
+    }
+    if (has_stackmark) {
+      rc = c_low_sb_append(&sb, "  setstackmark(&s->sv_stackmark);\n");
       if (rc != CDD_C_SUCCESS) {
         goto cleanup;
       }
@@ -444,6 +452,12 @@ static NO_DISCARD cdd_c_error_t vf_emit_defining_tu_runtime(
         goto cleanup;
       }
     }
+    if (has_stackmark) {
+      rc = c_low_sb_append(&sb, "  popstackmark(&s->sv_stackmark);\n");
+      if (rc != CDD_C_SUCCESS) {
+        goto cleanup;
+      }
+    }
     rc = c_low_sb_append(
         &sb, "  s->is_subshell = 0;\n"
              "  s->in_exitshell = 0;\n"
@@ -453,14 +467,25 @@ static NO_DISCARD cdd_c_error_t vf_emit_defining_tu_runtime(
     }
   }
 
-  rc = c_low_sb_append(
-      &sb, "void __cdd_awm_subshell_exit(int __cdd_st);\n"
-           "void __cdd_awm_subshell_exit(int __cdd_st) {\n"
-           "  int d = awm_vfork_depth();\n"
-           "  if (d > 0) {\n"
-           "    int idx = ((d - 1) >= 0 && (d - 1) < 18) ? (d - 1) : 17;\n"
-           "    struct __cdd_awm_subshell_slot *s = &__cdd_awm_slots[idx];\n"
-           "    if (s->is_subshell) {\n");
+  rc = c_low_sb_append_n(
+      &sb, 2u,
+      "#if defined(_MSC_VER)\n"
+      "__declspec(noreturn)\n"
+      "#elif defined(__GNUC__) || defined(__clang__)\n"
+      "__attribute__((__noreturn__))\n"
+      "#endif\n"
+      "void __cdd_awm_subshell_exit(int __cdd_st);\n",
+      "#if defined(_MSC_VER)\n"
+      "__declspec(noreturn)\n"
+      "#elif defined(__GNUC__) || defined(__clang__)\n"
+      "__attribute__((__noreturn__))\n"
+      "#endif\n"
+      "void __cdd_awm_subshell_exit(int __cdd_st) {\n"
+      "  int d = awm_vfork_depth();\n"
+      "  if (d > 0) {\n"
+      "    int idx = ((d - 1) >= 0 && (d - 1) < 18) ? (d - 1) : 17;\n"
+      "    struct __cdd_awm_subshell_slot *s = &__cdd_awm_slots[idx];\n"
+      "    if (s->is_subshell) {\n");
   if (rc != CDD_C_SUCCESS) {
     goto cleanup;
   }
@@ -489,14 +514,16 @@ static NO_DISCARD cdd_c_error_t vf_emit_defining_tu_runtime(
       goto cleanup;
     }
   }
-  if (has_unwindredir) {
-    rc = c_low_sb_append(&sb, "      unwindredir(0);\n");
+  if (has_flushall) {
+    rc = c_low_sb_append(&sb, "      awm_user_flushall();\n");
     if (rc != CDD_C_SUCCESS) {
       goto cleanup;
     }
   }
-  if (has_flushall) {
-    rc = c_low_sb_append(&sb, "      awm_user_flushall();\n");
+  if (has_unwindredir) {
+    rc = c_low_sb_append(&sb, has_pushredir
+                                  ? "      unwindredir(s->sv_redirstop);\n"
+                                  : "      unwindredir(0);\n");
     if (rc != CDD_C_SUCCESS) {
       goto cleanup;
     }
@@ -505,6 +532,11 @@ static NO_DISCARD cdd_c_error_t vf_emit_defining_tu_runtime(
                             "    awm_vfork_exit(__cdd_st);\n"
                             "  }\n"
                             "  _exit(__cdd_st);\n"
+                            "#if defined(_MSC_VER)\n"
+                            "  __assume(0);\n"
+                            "#elif defined(__GNUC__) || defined(__clang__)\n"
+                            "  __builtin_unreachable();\n"
+                            "#endif\n"
                             "}\n#endif\n");
   if (rc != CDD_C_SUCCESS) {
     goto cleanup;
@@ -1033,7 +1065,12 @@ cdd_c_error_t cdd_vfork_lowering_apply(cdd_cst_tree_t *tree,
       rc = c_low_sb_append(
           &pre_sb,
           (num_wrappers > 0u)
-              ? "extern void __cdd_awm_subshell_exit(int);\n"
+              ? "#if defined(_MSC_VER)\n"
+                "__declspec(noreturn)\n"
+                "#elif defined(__GNUC__) || defined(__clang__)\n"
+                "__attribute__((__noreturn__))\n"
+                "#endif\n"
+                "extern void __cdd_awm_subshell_exit(int);\n"
                 "#define __CDD_AWM_EXIT_CALL(st) __cdd_awm_subshell_exit(st)\n"
               : "#define __CDD_AWM_EXIT_CALL(st) (awm_vfork_depth() > 0 ? "
                 "awm_vfork_exit(st) : _exit(st))\n");

@@ -410,6 +410,7 @@ TEST test_vfork_lowering_wrappers_and_arena(void) {
       "extern char *stacknxt;\n",
       "static char *expdest;\n",
       "static struct ifsregion { int beg; int end; } ifsfirst;\n",
+      "static union ifs_u { int v; } ifsu;\n",
       "static struct ifsregion *ifslastp;\n",
       "static struct nodelist *argbackq;\n",
       "static exp_td_t st_td_val;\n",
@@ -610,7 +611,12 @@ TEST test_vfork_lowering_wrappers_and_arena(void) {
   ASSERT(strstr(out, "struct ifsregion __cdd_sv_ifsfirst = ifsfirst;") != NULL);
   ASSERT(strstr(out, "memset(&ifsfirst, 0, sizeof(ifsfirst));") != NULL);
   ASSERT(strstr(out, "ifslastp = 0;") != NULL);
-  ASSERT(strstr(out, "expdest = (char *)((void *)stacknxt) + off;") != NULL);
+  ASSERT(strstr(out, "st_td_val = 0;") == NULL);
+  ASSERT(strstr(out, "exp_td_t __cdd_sv_st_td_val = st_td_val;") != NULL);
+  ASSERT(strstr(out, "size_t __cdd_sv_expdest_off = (size_t)(expdest - "
+                     "(char *)((void *)stacknxt));") != NULL);
+  ASSERT(strstr(out, "expdest = (char *)((void *)stacknxt) + "
+                     "__cdd_sv_expdest_off;") != NULL);
   ASSERT(strstr(out, "ifsfirst = __cdd_sv_ifsfirst;") != NULL);
   ASSERT(strstr(out, "__cdd_sv_k_exp_ro") == NULL);
   ASSERT(strstr(out, "__cdd_sv_k_exp_cp") == NULL);
@@ -684,6 +690,22 @@ TEST test_vfork_lowering_oom_sweep(void) {
       "int late_vf(void) { return vfork(); }\n";
   static const char *const k_oom_trap = "#include \"jobs.h\"\n"
                                         "void trap_die(int c) { _exit(c); }\n";
+  static const char *const k_oom_jobs_h[] = {
+      "typedef int oom_td_t;\n",
+      "__attribute__((aligned(8))) extern int exitstatus, trapcnt;\n",
+      "extern struct redirtab { int fd; } *redirlist;\n",
+      "struct stackmark { char *stacknxt; };\n",
+      "extern size_t stacknleft;\n",
+      "extern oom_td_t *td_ptr;\n",
+      "extern int vforked;\n",
+      "extern void exitshell(void);\n",
+      "extern void unwindredir(struct redirtab *);\n",
+      "extern struct redirtab *pushredir(void *);\n",
+      "extern void setstackmark(struct stackmark *);\n",
+      "extern void popstackmark(struct stackmark *);\n",
+      "extern void flushall(void);\n",
+      "int forkshell(void *jp, int mode);\n"};
+  char oom_jobs_h_buf[1024];
   cdd_transform_config_t cfg;
   int step;
   size_t si;
@@ -694,19 +716,13 @@ TEST test_vfork_lowering_oom_sweep(void) {
   oom_cases[1] = k_oom_vf2;
   oom_cases[2] = k_oom_trap;
 
+  ASSERT_EQ(CDD_C_SUCCESS,
+            vf_test_join_lines(k_oom_jobs_h,
+                               sizeof(k_oom_jobs_h) / sizeof(k_oom_jobs_h[0]),
+                               oom_jobs_h_buf, sizeof(oom_jobs_h_buf)));
   ASSERT_EQ(CDD_C_SUCCESS, makedirs("test_vf_oom_tmp"));
   ASSERT_EQ(CDD_C_SUCCESS,
-            fs_write_to_file(
-                "test_vf_oom_tmp/jobs.h",
-                "typedef int oom_td_t;\n"
-                "__attribute__((aligned(8))) extern int exitstatus, trapcnt;\n"
-                "extern struct redirtab { int fd; } *redirlist;\n"
-                "extern oom_td_t *td_ptr;\n"
-                "extern int vforked;\n"
-                "extern void exitshell(void);\n"
-                "extern void unwindredir(struct redirtab *);\n"
-                "extern void flushall(void);\n"
-                "int forkshell(void *jp, int mode);\n"));
+            fs_write_to_file("test_vf_oom_tmp/jobs.h", oom_jobs_h_buf));
   ASSERT_EQ(
       CDD_C_SUCCESS,
       fs_write_to_file("test_vf_oom_tmp/jobs.c",
@@ -763,12 +779,801 @@ TEST test_vfork_lowering_oom_sweep(void) {
 }
 
 /**
+ * @brief Verifies DASH Windows/Watcom CST lowering passes: 1-hop `#define`
+ * macro collection (`#define M 0`, `#define M() var`, `#define USTPUTC`),
+ * ternary/pointer-diff/sig_atomic_t narrowing casts, labeled statements,
+ * conditional/restrict unused parameters, `va_end` noreturn elision, Watcom
+ * `mkinit` block boundary isolation, and `g_cdd_step_fail` OOM sweeps.
+ *
+ * @return Greatest test status.
+ */
+TEST test_dash_windows_cst_lowering_and_oom(void) {
+  static const char *const k_inc_dirs[] = {"", "test_dash_ci_tmp"};
+  static const char *const k_mem_hdr_lines[] = {
+      "#defineX 1\n",
+      "#define EMPTY_OBJ_P (   )\n",
+      "#define EMPTY_FN_P() (   )\n",
+      "#define SUBPUTC(c, p) (*p++ = (c))\n",
+      "#define mflag optlist[4]\n",
+      "#define mflag optlist[4]\n",
+      "#define plain_alias plain_ch\n",
+      "#define dangling_obj undeclared_obj_sym\n",
+      "#define ptr_sub_alias g_char_ptr[1]\n",
+      "#define ptr_arr_alias ptr_arr\n",
+      "#define non_arr_sub_alias plain_int[0]\n",
+      "#define ok_nested_sub optlist[idx_arr[0]]\n",
+      "#define bad_sub optlist[1][2]\n",
+      "#define bad_sub2 optlist[1 +\n",
+      "#define bad_sub3 optlist[[0]\n",
+      "extern char optlist[18];\n",
+      "extern char *ptr_arr[4];\n",
+      "extern int idx_arr[2];\n",
+      "extern char *g_char_ptr;\n",
+      "extern int plain_int;\n",
+      "extern char plain_ch;\n",
+      "   "};
+  static const char *const k_hdr_lines[] = {
+      "  /* header comment */\n",
+      "#pragma once\n",
+      "#include \"../dash_ci_mem.h\"\n",
+      "#include \"\"\n",
+      "#include \"unclosed_inc_hdr\n",
+      "#define FNMATCH_IS_ENABLED ( 0 ) /* zero */\n",
+      "#define FNMATCH_IS_ENABLED 0\n",
+      "#define OTHER_ZERO_MAC 0\n",
+      "#define stackblocksize() ( stacknleft ) \x2f\x2f alias\n",
+      "#define stackblocksize() stacknleft\n",
+      "#define sig_alias0() pending_sig\n",
+      "#define dangling_alias0() undeclared_alias0_sym\n",
+      "#define num_alias0() 123\n",
+      "#define bad_alias() (stacknleft + 1)\n",
+      "#define BAD_NEST(a(b)) 0\n",
+      "#define BAD_COMMA(a b) 0\n",
+      "#define DIV_MAC(a, b) (a / b)\n",
+      "#define TINY2(a, b) a\n",
+      "#define LEAD_EQ(a, b) = abcd\n",
+      "#define CMP_EQ(a, b) (a == b)\n",
+      "#define TRAIL_EQ(a, b) a =\n",
+      "#define BOTH_LHS(a, b) (*a + *b = a)\n",
+      "#define BOTH_RHS(a, b) (*a = a + b)\n",
+      "#define NO_STAR(a, b) (a = b)\n",
+      "#define NO_STAR_P1(a, b) (b = a)\n",
+      "#define P1_NO_RHS0(a, b) (*b = 1)\n",
+      "#define P1_BOTH_RHS(a, b) (*b = a + b)\n",
+      "#define P0_NO_RHS1(a, b) (*a = 1)\n",
+      "#define USTPUTC(c, p) (*p++ = (c)) /* store */\n",
+      "#define USTPUTC(c, p) (*p++ = (c))\n",
+      "#define REVPUTC(p, c) (*p = c)\n",
+      "#define REVPUTC(p, c) (*p = c)\n",
+      "#define NOT_STORE1(a, b) (*a = b;)\n",
+      "#define NOT_STORE2(a, b) (*a += b)\n",
+      "#define NOT_STORE3(a, b) (*a = b = 1)\n",
+      "#define NOT_STORE4(a, b, c) (*a = b)\n",
+      "#define NOT_STORE5(1) 0\n",
+      "extern size_t stacknleft;\n",
+      "extern void *stacknxt;\n",
+      "typedef long long sig_atomic_t;\n",
+      "typedef unsigned short my_wchar_t;\n",
+      "_Noreturn void exverror(int cond, const char *msg, int ap);\n",
+      "  "};
+  static const char *const k_src_lines[] = {
+      "#include \"sub/dash_ci_hdr.h\"\n",
+      "#include \"nonexistent_dash_ci_hdr.h\"\n",
+      "#define GLOB_ALTDIRFUNC 0\n",
+      "#define exit sh_exit\n",
+      "#define KWDOFFSET 8\n",
+      "typedef struct { int x; } my_st_t;\n",
+      "typedef union { int u; } my_un_t;\n",
+      "typedef void *my_vp_t;\n",
+      "typedef int my_arr4_t[4];\n",
+      "typedef unsigned short my_wchar_t;\n",
+      "extern const char *const parsekwd[];\n",
+      "extern sig_atomic_t pending_sig;\n",
+      "int sh_exit(int);\n",
+      "long read(int, void *, unsigned long);\n",
+      "int isatty(int);\n",
+      "void va_end(int);\n",
+      "int sh_error(const char *msg, int bad) {\n",
+      "  int ap = 0;\n",
+      "  if (bad) {\n",
+      "  err:\n",
+      "    exverror(1, msg, ap);\n",
+      "    return 1;\n",
+      "  }\n",
+      "  exverror(1, msg, ap);\n",
+      "  va_end(ap);\n",
+      "}\n",
+      "static int input_get(int *pf, char *__restrict rptr, int u_cond) {\n",
+      "#ifdef SMALL\n",
+      "#ifdef SMALL_INNER\n",
+      "  if (u_cond) return 0;\n",
+      "#endif\n",
+      "#endif\n",
+      "  return (0 ? (1 ? *pf : 2) : 1) + (FNMATCH_IS_ENABLED ? u_cond : 0);\n",
+      "}\n",
+      "int fmt_tern(size_t length, int ret) {\n",
+      "  short sa = 1, sb = 2;\n",
+      "  double dv = 2.0;\n",
+      "  char *pa = 0, *pb = 0;\n",
+      "  int x = (ret ? sa : sb) + (ret ? sa : ret);\n",
+      "  double d2 = (ret ? dv : 1) + (ret ? 1 : dv);\n",
+      "  size_t u2 = (ret ? 1u : length) + (ret ? (size_t)1 : (size_t)2);\n",
+      "  char *pc = (ret ? pa : pb);\n",
+      "  int pdiff = (ret ? pa : 0) - (ret ? 0 : pb);\n",
+      "  int ntern = (ret ? (sa ? length : 1) : 2) + (ret ? sa ? length : 1 : "
+      "2);\n",
+      "  int uk1 = (ret ? 1 : UNK_T1) + (ret ? UNK_T1 : UNK_T2);\n",
+      "  if (pc != 0 && d2 > 0.0 && u2 > 0) ret += x + pdiff + ntern + uk1;\n",
+      "  return ret > (int)length ? length : ret;\n",
+      "}\n",
+      "int dash_cov_fn(char *os, size_t length, long long wide_fd, "
+      "IF_MASK(long mask_p)) {\n",
+      "  char *s = os;\n",
+      "  char arr[16];\n",
+      "  char (*row_ptr)[4] = 0;\n",
+      "  const char *const *pp = parsekwd;\n",
+      "  int t = 0;\n",
+      "  int len = 1;\n",
+      "  unsigned bits = ~0U;\n",
+      "  wchar_t ifs0_std;\n",
+      "  my_wchar_t ifs0;\n",
+      "  my_un_t un_v;\n",
+      "  my_vp_t vp_v = 0;\n",
+      "  my_arr4_t ar_v;\n",
+      "  char *p;\n",
+      "  my_st_t uninit_s;\n",
+      "  arr[0] = 0;\n",
+      "  un_v.u = 0;\n",
+      "  ar_v[0] = (int)(vp_v != 0) + un_v.u;\n",
+      "  if (len) { ifs0_std = 32; ifs0 = 32; }\n",
+      "  if (ifs0_std == 32 && ifs0 == 32) t = ar_v[0];\n",
+      "  switch (t) { default: p = s; uninit_s.x = 1; break; }\n",
+      "  if (p != 0 && uninit_s.x > 0) {\n",
+      "    char *p = (char *)stacknxt;\n",
+      "    p[0] = 1;\n",
+      "  }\n",
+      "  mflag = t = 0;\n",
+      "  t = ((mflag)= 0);\n",
+      "  plain_alias = t;\n",
+      "  ptr_sub_alias = t;\n",
+      "  t = dangling_obj + non_arr_sub_alias + dangling_alias0() + "
+      "unk_fn0();\n",
+      "  t = (int)sig_alias0();\n",
+      "  t = (len <<= 1) + (len >>= 1) + (len <= 1) + (len >= 1) + (len += "
+      "1);\n",
+      "  ret_lbl:\n",
+      "  len ? plain_ch = length : (plain_ch = 0);\n",
+      "  len ? (plain_ch = 0) : (plain_ch = length);\n",
+      "  if (len) t = 1; else plain_ch = length;\n",
+      "  bits = ~(KWDOFFSET | 1);\n",
+      "  bits = ~UNK_RAW_MASK;\n",
+      "  bits = ~sh_exit(0);\n",
+      "  bits = ~mask_p;\n",
+      "  USTPUTC(t, s);\n",
+      "  SUBPUTC(t, s);\n",
+      "  USTPUTC('$', s);\n",
+      "  USTPUTC(length, t);\n",
+      "  USTPUTC(length, arr);\n",
+      "  USTPUTC(length, pp);\n",
+      "  USTPUTC(length, row_ptr);\n",
+      "  USTPUTC(length, vp_v);\n",
+      "  USTPUTC(length, ptr_arr_alias);\n",
+      "  REVPUTC(s, length);\n",
+      "  t = read(0, arr, 4);\n",
+      "  t = pp - parsekwd + KWDOFFSET;\n",
+      "  t = KWDOFFSET + (pp - parsekwd);\n",
+      "  t = s - arr;\n",
+      "  t = 128 + pending_sig;\n",
+      "  t = isatty(wide_fd);\n",
+      "  if (len >= stackblocksize()) t = 1;\n",
+      "out:\n",
+      "  return s - os;\n",
+      "}\n"};
+  static const char *const k_watcom_lines[] = {
+      "#ifdef mkinit\n",    "RESET {\n",
+      "  int r = 0;\n",     "}\n",
+      "#endif\n",           "void outmem(const char *p, size_t n) {\n",
+      "  if (p && n) {}\n", "}\n"};
+  char mem_buf[2048];
+  char hdr_buf[3072];
+  char src_buf[8192];
+  char wat_buf[512];
+  cdd_cst_tree_t *tree = NULL;
+  char *out = NULL;
+  cdd_transform_config_t cfg;
+  cdd_c_error_t rc;
+  int fk;
+
+  ASSERT_EQ(CDD_C_SUCCESS, vf_test_join_lines(k_mem_hdr_lines,
+                                              sizeof(k_mem_hdr_lines) /
+                                                  sizeof(k_mem_hdr_lines[0]),
+                                              mem_buf, sizeof(mem_buf)));
+  ASSERT_EQ(CDD_C_SUCCESS,
+            vf_test_join_lines(k_hdr_lines,
+                               sizeof(k_hdr_lines) / sizeof(k_hdr_lines[0]),
+                               hdr_buf, sizeof(hdr_buf)));
+  ASSERT_EQ(CDD_C_SUCCESS,
+            vf_test_join_lines(k_src_lines,
+                               sizeof(k_src_lines) / sizeof(k_src_lines[0]),
+                               src_buf, sizeof(src_buf)));
+  ASSERT_EQ(CDD_C_SUCCESS, vf_test_join_lines(k_watcom_lines,
+                                              sizeof(k_watcom_lines) /
+                                                  sizeof(k_watcom_lines[0]),
+                                              wat_buf, sizeof(wat_buf)));
+
+  ASSERT_EQ(CDD_C_SUCCESS, makedirs("test_dash_ci_tmp/sub"));
+  ASSERT_EQ(CDD_C_SUCCESS,
+            fs_write_to_file("test_dash_ci_tmp/dash_ci_mem.h", mem_buf));
+  ASSERT_EQ(CDD_C_SUCCESS,
+            fs_write_to_file("test_dash_ci_tmp/sub/dash_ci_hdr.h", hdr_buf));
+
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+  cfg.with_auto_win_msvc = CDD_AWM_FLAG_ACTIVE | CDD_AWM_FLAG_LLP64_SAFE;
+  cfg.include_dirs = k_inc_dirs;
+  cfg.num_include_dirs = 2u;
+
+  /* Direct `cdd_transform_msvc` pass without pre-folding by `c_lowering` */
+  {
+    static const char *const k_direct_msvc =
+        "#include \"sub/dash_ci_hdr.h\"\n"
+        "void lbl_unused_fn(int u_lbl, int u_z) {\n"
+        "  entry_l: if ((OTHER_ZERO_MAC ? 1 : 0) + (SAME_LEN_NOT_ZERO_ ? 1 : 0)"
+        " + (0 ? (1 ? u_z : 2) : 0) + (FNMATCH_IS_ENABLED ? u_z : 0)) return;\n"
+        "}\n"
+        "void attr_decl_fn(int c, size_t sz) {\n"
+        "  char tch = 0;\n"
+        "  int ATTR_WRAP(1) av;\n"
+        "  if (c) { av = 1; }\n"
+        "  c ? 0 : tch = sz;\n"
+        "  if (av && tch) return;\n"
+        "}\n";
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(k_direct_msvc), &tree));
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_pool_string_safe(tree, "test_dash_ci_tmp",
+                                   (const char **)&tree->source_dir));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, &cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+    ASSERT(strstr(out, "__cdd_unused_param(&u_lbl);") != NULL);
+    ASSERT(strstr(out, "__cdd_unused_param(&u_z);") != NULL);
+    free(out);
+    out = NULL;
+    rc = cdd_cst_tree_free(tree);
+    ASSERT_EQ(CDD_C_SUCCESS, rc);
+    tree = NULL;
+  }
+
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(src_buf), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_gnu(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+
+  /* Round-2 reparse + `cdd_transform_msvc` exercises `#undef` idempotency */
+  {
+    char *round1_out = out;
+    out = NULL;
+    rc = cdd_cst_tree_free(tree);
+    ASSERT_EQ(CDD_C_SUCCESS, rc);
+    tree = NULL;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(round1_out), &tree));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, &cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+    free(round1_out);
+  }
+
+  ASSERT(strstr(out, "va_end(ap);") == NULL);
+  ASSERT(strstr(out, "return 1;") == NULL);
+  ASSERT(strstr(out, "#ifdef exit\n#undef exit\n#endif") != NULL);
+  ASSERT(
+      strstr(out, "#ifdef GLOB_ALTDIRFUNC\n#undef GLOB_ALTDIRFUNC\n#endif") !=
+      NULL);
+  ASSERT(strstr(out, "__cdd_unused_param((const volatile void *)&rptr);") !=
+         NULL);
+  ASSERT(strstr(out, "__cdd_unused_param(&pf);") != NULL);
+  ASSERT(strstr(out, "__cdd_unused_param(&u_cond);") != NULL);
+  ASSERT(strstr(out, "p__cdd_shadow_") != NULL);
+  ASSERT(strstr(out, "wchar_t ifs0_std = 0;") != NULL);
+  ASSERT(strstr(out, "my_wchar_t ifs0 = 0;") != NULL);
+  ASSERT(strstr(out, "mflag = (char)(t = 0);") != NULL);
+  ASSERT(strstr(out, "plain_alias = (char)(t);") != NULL);
+  ASSERT(strstr(out, "bits = (unsigned)(~(KWDOFFSET | 1));") != NULL ||
+         strstr(out, "bits = (unsigned int)(~(KWDOFFSET | 1));") != NULL);
+  ASSERT(strstr(out, "USTPUTC((char)(t), s);") != NULL);
+  ASSERT(strstr(out, "SUBPUTC((char)(t), s);") != NULL);
+  ASSERT(strstr(out, "USTPUTC('$', s);") != NULL);
+  ASSERT(strstr(out, "REVPUTC(s, (char)(length));") != NULL);
+  ASSERT(strstr(out, "(size_t)(len) >= stackblocksize()") != NULL);
+  ASSERT(strstr(out, "return (int)(ret > (int)length ? length : ret);") !=
+         NULL);
+  ASSERT(strstr(out, "return (int)(s - os);") != NULL);
+  ASSERT(strstr(out, "isatty((int)(wide_fd))") != NULL);
+
+  free(out);
+  out = NULL;
+  rc = cdd_cst_tree_free(tree);
+  ASSERT_EQ(CDD_C_SUCCESS, rc);
+  tree = NULL;
+
+  /* OpenWatcom DOS C89 `#ifdef mkinit RESET { ... } #endif` isolation */
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_c89 = 1;
+  cfg.target_profile = CDD_TARGET_PROFILE_WATCOM;
+  cfg.with_auto_win_msvc = CDD_AWM_FLAG_ACTIVE;
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(wat_buf), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_gnu(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+  ASSERT(strstr(out, "void outmem(") != NULL);
+  free(out);
+  out = NULL;
+  rc = cdd_cst_tree_free(tree);
+  ASSERT_EQ(CDD_C_SUCCESS, rc);
+  tree = NULL;
+
+#ifdef CDD_BUILD_TESTS
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+  cfg.with_auto_win_msvc = CDD_AWM_FLAG_ACTIVE | CDD_AWM_FLAG_LLP64_SAFE;
+  cfg.include_dirs = k_inc_dirs;
+  cfg.num_include_dirs = 2u;
+  {
+    static const char *const k_msvc_micro =
+        "#include \"nonexistent_dash_ci_hdr.h\"\n"
+        "#include \"sub/dash_ci_hdr.h\"\n"
+        "#define KWDOFFSET 8\n"
+        "static int mini_pp_u(int *pf, int u_c) {\n"
+        "#ifdef SMALL\n"
+        "  if (u_c) return 0;\n"
+        "#endif\n"
+        "  return 0;\n"
+        "}\n"
+        "int mini_sc_fn(char *s, size_t sz) {\n"
+        "  unsigned b = ~(KWDOFFSET | 1);\n"
+        "  char c = plain_alias;\n"
+        "  USTPUTC(sz, s);\n"
+        "  return (int)b + c + ((int)sz >= stackblocksize()) + "
+        "mini_pp_u(0, 0);\n"
+        "}\n";
+    for (fk = 1; fk <= 5000; fk++) {
+      int rem = 0;
+      cdd_c_error_t mrc;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_msvc_micro), &tree));
+      CDD_STEP_FAIL_BEGIN(fk);
+      mrc = cdd_transform_msvc(tree, &cfg);
+      rem = g_cdd_step_fail;
+      g_cdd_step_fail = 0;
+      rc = cdd_cst_tree_free(tree);
+      ASSERT_EQ(CDD_C_SUCCESS, rc);
+      tree = NULL;
+      if (mrc == CDD_C_SUCCESS && rem > 0)
+        break;
+    }
+  }
+  for (fk = 1; fk <= 2000; fk++) {
+    int rem = 0;
+    cdd_c_error_t mrc;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(src_buf), &tree));
+    CDD_STEP_FAIL_BEGIN(fk);
+    mrc = cdd_transform_msvc(tree, &cfg);
+    rem = g_cdd_step_fail;
+    g_cdd_step_fail = 0;
+    rc = cdd_cst_tree_free(tree);
+    ASSERT_EQ(CDD_C_SUCCESS, rc);
+    tree = NULL;
+    if (mrc == CDD_C_SUCCESS && rem > 0)
+      break;
+  }
+  for (fk = 1; fk <= 400; fk++) {
+    int rem = 0;
+    cdd_c_error_t grc;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(src_buf), &tree));
+    CDD_STEP_FAIL_BEGIN(fk);
+    grc = cdd_transform_gnu(tree, &cfg);
+    rem = g_cdd_step_fail;
+    g_cdd_step_fail = 0;
+    rc = cdd_cst_tree_free(tree);
+    ASSERT_EQ(CDD_C_SUCCESS, rc);
+    tree = NULL;
+    if (grc == CDD_C_SUCCESS && rem > 0)
+      break;
+  }
+  for (fk = 1; fk <= 400; fk++) {
+    int rem = 0;
+    cdd_c_error_t clrc;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(src_buf), &tree));
+    CDD_STEP_FAIL_BEGIN(fk);
+    clrc = cdd_transform_c_lowering(tree, &cfg);
+    rem = g_cdd_step_fail;
+    g_cdd_step_fail = 0;
+    rc = cdd_cst_tree_free(tree);
+    ASSERT_EQ(CDD_C_SUCCESS, rc);
+    tree = NULL;
+    if (clrc == CDD_C_SUCCESS && rem > 0)
+      break;
+  }
+#endif
+
+  remove("test_dash_ci_tmp/sub/dash_ci_hdr.h");
+  remove("test_dash_ci_tmp/dash_ci_mem.h");
+  rmdir("test_dash_ci_tmp/sub");
+  rmdir("test_dash_ci_tmp");
+  PASS();
+}
+
+/**
+ * @brief Covers multidimensional compound-literal macro leaf rows, `##`/`#`
+ * function-like macro expansion, `GLOB_ALTDIRFUNC` token-0/idempotency, VLA
+ * `sizeof(vla)` bounds, GNU `noreturn`/`typeof` block edges, and BSD `funopen`
+ * seek callback `fpos_t` -> `off_t` lowering plus step/OOM fault sweeps.
+ *
+ * @return Greatest test status.
+ */
+TEST test_c_lowering_and_bsd_funopen_full_branch_edges(void) {
+  static const char *const k_c89_lines[] = {
+      "#define GLOB_ALTDIRFUNC 0\n",
+      "struct PasteBox { int xy; const char *s; };\n",
+      "#define PASTE_A(a, b) a \t## \tb, # \tb\n",
+      "#define PASTE_LEAD(a) ## \ta, #a\n",
+      "#define PASTE_END(a) a##, #a\n",
+      "#define PASTE_TAIL(a) 1, a##\n",
+      "#define STR_M(ab, z, xy) 1, #xy + 0\n",
+      "#define STR_END(xy) 1, #xy\n",
+      "#define BAD_H1(x) x, #\n",
+      "#define BAD_H2(x) x, #1\n",
+      "#define BAD_H3(ab, z) 1, #zz\n",
+      "#define NO_PARAM_H() 1, #zz\n",
+      "int mat_and_vla(int n, int abcdef, int other_id, int vla99) {\n",
+      "  int xy = 9;\n",
+      "  char m2d[2][4] = { [0] = { (char)n, 0 }, \"lo\" };\n",
+      "  struct PasteBox p1 = (struct PasteBox){ PASTE_A(x, y) };\n",
+      "  struct PasteBox p2 = (struct PasteBox){ PASTE_LEAD(xy) };\n",
+      "  struct PasteBox p3 = (struct PasteBox){ PASTE_END(xy) };\n",
+      "  struct PasteBox p4 = (struct PasteBox){ PASTE_TAIL(\"s\") };\n",
+      "  struct PasteBox p5 = (struct PasteBox){ STR_M(1, 2, \"q\\\\p\") };\n",
+      "  struct PasteBox p6 = (struct PasteBox){ STR_END(ok) };\n",
+      "  struct PasteBox p7 = (struct PasteBox){ BAD_H1(1) };\n",
+      "  struct PasteBox p8 = (struct PasteBox){ BAD_H2(1) };\n",
+      "  struct PasteBox p9 = (struct PasteBox){ BAD_H3(1, 2) };\n",
+      "  struct PasteBox p10 = (struct PasteBox){ NO_PARAM_H() };\n",
+      "  int vla01[n];\n",
+      "  int vla02[n + 1];\n",
+      "  char b1[sizeof(vla01)];\n",
+      "  char b2[sizeof vla02];\n",
+      "  int c1[abcdef];\n",
+      "  int c2[sizeof()];\n",
+      "  int c3[sizeof(int *)];\n",
+      "  int c4[sizeof 4];\n",
+      "  int c5[sizeof(other_id)];\n",
+      "  int c6[sizeof(vla99)];\n",
+      "  vla01[0] = m2d[1][0] + p1.xy + p2.xy + p3.xy + p4.xy + p5.xy + ",
+      "p6.xy + p7.xy + p8.xy + p9.xy + p10.xy;\n",
+      "  vla02[0] = c1[0] + c2[0] + c3[0] + c4[0] + c5[0] + c6[0];\n",
+      "  b1[0] = (char)vla01[0];\n",
+      "  b2[0] = (char)vla02[0];\n",
+      "  return b1[0] + b2[0];\n",
+      "}\n"};
+  static const char *const k_gnu_lines[] = {
+      "RESET { int r = 0; }\n",
+      "struct { int a; } __attribute__((aligned(8))) g_agg_al;\n",
+      "typedef struct { int a; }\n",
+      "#ifdef PP_AGG_GUARD\n",
+      "#endif\n",
+      "__attribute__((aligned(8))) pp_agg_td_t;\n",
+      "_Noreturn void die_nr(int c);\n",
+      "void va_end(int);\n",
+      "void foobar(int);\n",
+      "int nr_no_semi_end(void) { die_nr(1); return 1 }\n",
+      "int nr_edges(int m) {\n",
+      "  int ap = 0;\n",
+      "  if (m == 1) { die_nr(1); __attribute__((unused)) va_end(ap); }\n",
+      "  if (m == 2) { die_nr(1); foobar(ap); }\n",
+      "  if (m == 3) { die_nr(1); va_end + 1; }\n",
+      "  if (m == 4) { die_nr(1); va_end(1); }\n",
+      "  if (m == 5) { die_nr(1); va_end(ap, 1); }\n",
+      "  if (m == 6) { die_nr(1); va_end(ap) + 1; }\n",
+      "  if (m == 7) { die_nr(1); va_end(ap); ap = 1; }\n",
+      "  if (m == 8) { die_nr(1); return __attribute__((unused)) 1; }\n",
+      "  if (m == 9) { die_nr(1); return 1; ap = 2; }\n",
+      "  if (m == 10) { die_nr(1); return ({ 1; }); }\n",
+      "  if (m == 11) { die_nr(1); return\n#ifdef NR_PP_RET\n1\n#endif\n; }\n",
+      "  if (m == 12) { die_nr(1); return 1 }\n",
+      "  return ap;\n",
+      "}\n"};
+  static const char *const k_bsd_no_fun =
+      "int plain_bsd_fn(int x) { return x; }\n";
+  static const char *const k_bsd_eof1 =
+      "void f(void) { funopen(0, 0, 0, sk0, 0); }\nint eof_id";
+  static const char *const k_bsd_eof2 =
+      "void f(void) { funopen(0, 0, 0, sk0, 0); }\nint sk0(int a)";
+  static const char *const k_bsd_lines[] = {
+      "funopen(0, 0, 0, sk0, 0);\n",
+      "#include <stdio.h>\n",
+      "typedef long long fpos_t;\n",
+      "typedef long long off_t;\n",
+      "struct FHolder { int (*funopen)(int); };\n",
+      "int g_bsd_arr[2];\n",
+      "static int gcc_fwd_p(int n; int a);\n",
+      "static fpos_t sk0(void *c, fpos_t p, int w);\n",
+      "static fpos_t sk1(void *c, fpos_t p, int w);\n",
+      "static fpos_t seek(void *c, fpos_t p, int w);\n",
+      "static int not_sk(int x) { return x; }\n",
+      "static fpos_t sk0(void *c, fpos_t p, int w) {\n",
+      "  fpos_t loc = p;\n",
+      "  if (c) { loc = 0; }\n",
+      "  return (c != 0 || w != 0) ? loc : -1;\n",
+      "}\n",
+      "static fpos_t sk1(void *c, fpos_t p, int w) {\n",
+      "  return (c != 0 && w == 0) ? p : 0;\n",
+      "}\n",
+      "static fpos_t seek(void *c, fpos_t p, int w) {\n",
+      "  return (c != 0 || w != 0) ? p : 0;\n",
+      "}\n",
+      "fpos_t g_sk_expr = sk1(0, 0, 0) + 1;\n",
+      "void use_funopen(struct FHolder h, struct FHolder *hp) {\n",
+      "  int funopen_v = 0;\n",
+      "  int q = (int)sk1(0, 0, 0) + 1;\n",
+      "  h.funopen(1);\n",
+      "  hp->funopen(1);\n",
+      "  funopen_v = q;\n",
+      "  funopen(0, (1, 2));\n",
+      "  funopen(0, 0, 0, sk0, 0, 9);\n",
+      "  funopen(0, 0, 0, , 0);\n",
+      "  funopen(0, 0, 0, NULL, 0);\n",
+      "  funopen(0, 0, 0, 0, 0);\n",
+      "  funopen(0, 0, 0, (funopen_v + 1), 0);\n",
+      "  funopen(0, 0, 0, (&sk1), 0);\n",
+      "  funopen(0, 0, 0, sk1, 0);\n",
+      "  funopen(0, 0, 0, seek, 0);\n",
+      "}\n",
+      "int sk0_expr = sizeof(int);\n"};
+  char k_c89_src[3072];
+  char k_gnu_src[3072];
+  char k_bsd_src[3072];
+  cdd_cst_tree_t *tree = NULL;
+  char *out = NULL;
+  char *out2 = NULL;
+  cdd_transform_config_t cfg;
+  cdd_c_error_t rc;
+  int fk;
+
+  ASSERT_EQ(CDD_C_SUCCESS,
+            vf_test_join_lines(k_c89_lines,
+                               sizeof(k_c89_lines) / sizeof(k_c89_lines[0]),
+                               k_c89_src, sizeof(k_c89_src)));
+  ASSERT_EQ(CDD_C_SUCCESS,
+            vf_test_join_lines(k_gnu_lines,
+                               sizeof(k_gnu_lines) / sizeof(k_gnu_lines[0]),
+                               k_gnu_src, sizeof(k_gnu_src)));
+  ASSERT_EQ(CDD_C_SUCCESS,
+            vf_test_join_lines(k_bsd_lines,
+                               sizeof(k_bsd_lines) / sizeof(k_bsd_lines[0]),
+                               k_bsd_src, sizeof(k_bsd_src)));
+
+  /* 1. C89 lowering + idempotent GLOB_ALTDIRFUNC re-run */
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_c89 = 1;
+  cfg.target_profile = CDD_TARGET_PROFILE_MSVC_LEGACY;
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_c89_src), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+  ASSERT(strstr(out, "__cdd_row") != NULL);
+  ASSERT(
+      strstr(out, "#ifdef GLOB_ALTDIRFUNC\n#undef GLOB_ALTDIRFUNC\n#endif") !=
+      NULL);
+  rc = cdd_cst_tree_free(tree);
+  ASSERT_EQ(CDD_C_SUCCESS, rc);
+  tree = NULL;
+
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_parse(az_span_create_from_str(out), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out2));
+  free(out);
+  out = NULL;
+  free(out2);
+  out2 = NULL;
+  rc = cdd_cst_tree_free(tree);
+  ASSERT_EQ(CDD_C_SUCCESS, rc);
+  tree = NULL;
+
+  /* 2. GNU noreturn & typeof aggregate/non-aggregate block edges */
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_c89 = 1;
+  cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+  cfg.with_auto_win_msvc = CDD_AWM_FLAG_ACTIVE;
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_gnu_src), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_gnu(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+  ASSERT(strstr(out, "foobar(ap);") != NULL);
+  free(out);
+  out = NULL;
+  rc = cdd_cst_tree_free(tree);
+  ASSERT_EQ(CDD_C_SUCCESS, rc);
+  tree = NULL;
+
+  /* 3. BSD `funopen` 4th-argument seek callback `fpos_t` -> `off_t` */
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+  cfg.with_auto_win_msvc = CDD_AWM_FLAG_ACTIVE | CDD_AWM_FLAG_BSD_COMPAT;
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_bsd_no_fun), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, &cfg));
+  rc = cdd_cst_tree_free(tree);
+  ASSERT_EQ(CDD_C_SUCCESS, rc);
+  tree = NULL;
+
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_bsd_eof1), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, &cfg));
+  rc = cdd_cst_tree_free(tree);
+  ASSERT_EQ(CDD_C_SUCCESS, rc);
+  tree = NULL;
+
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_bsd_eof2), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, &cfg));
+  rc = cdd_cst_tree_free(tree);
+  ASSERT_EQ(CDD_C_SUCCESS, rc);
+  tree = NULL;
+
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_bsd_src), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+  ASSERT(strstr(out, "static off_t sk0(void *c, off_t p, int w);") != NULL);
+  ASSERT(strstr(out, "static off_t sk1(void *c, off_t p, int w);") != NULL);
+  ASSERT(strstr(out, "off_t loc =") != NULL);
+  free(out);
+  out = NULL;
+  rc = cdd_cst_tree_free(tree);
+  ASSERT_EQ(CDD_C_SUCCESS, rc);
+  tree = NULL;
+
+#ifdef CDD_BUILD_TESTS
+  /* Step-fail and allocation OOM sweeps across micro-fixtures and edge TUs */
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_c89 = 1;
+  cfg.target_profile = CDD_TARGET_PROFILE_MSVC_LEGACY;
+  {
+    static const char *const k_m2d_micro =
+        "struct PasteBox { int xy; const char *s; };\n"
+        "#define PASTE_A(a, b) a \t## \tb, # \tb\n"
+        "#define STR_M(ab, z, xy) 1, #xy + 0\n"
+        "int m2_fn(int n) {\n"
+        "  int xy = 1;\n"
+        "  char m[2][4] = { [0] = { (char)n, 0 }, \"lo\" };\n"
+        "  struct PasteBox p1 = (struct PasteBox){ PASTE_A(x, y) };\n"
+        "  struct PasteBox p2 = (struct PasteBox){ STR_M(1, 2, \"q\\\\p\") };\n"
+        "  return m[1][0] + p1.xy + p2.xy;\n"
+        "}\n";
+    for (fk = 1; fk <= 5000; fk++) {
+      int rem = 0;
+      cdd_c_error_t clrc;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_m2d_micro), &tree));
+      CDD_STEP_FAIL_BEGIN(fk);
+      clrc = cdd_transform_c_lowering(tree, &cfg);
+      rem = g_cdd_step_fail;
+      g_cdd_step_fail = 0;
+      rc = cdd_cst_tree_free(tree);
+      ASSERT_EQ(CDD_C_SUCCESS, rc);
+      tree = NULL;
+      if (clrc == CDD_C_SUCCESS && rem > 0)
+        break;
+    }
+  }
+  for (fk = 1; fk <= 600; fk++) {
+    int rem = 0;
+    cdd_c_error_t clrc;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(k_c89_src), &tree));
+    CDD_STEP_FAIL_BEGIN(fk);
+    clrc = cdd_transform_c_lowering(tree, &cfg);
+    rem = g_cdd_step_fail;
+    g_cdd_step_fail = 0;
+    rc = cdd_cst_tree_free(tree);
+    ASSERT_EQ(CDD_C_SUCCESS, rc);
+    tree = NULL;
+    if (clrc == CDD_C_SUCCESS && rem > 0)
+      break;
+  }
+  for (fk = 1; fk <= 300; fk++) {
+    int rem = 0;
+    cdd_c_error_t clrc;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(k_c89_src), &tree));
+    g_cdd_alloc_fail = fk;
+    clrc = cdd_transform_c_lowering(tree, &cfg);
+    rem = g_cdd_alloc_fail;
+    g_cdd_alloc_fail = 0;
+    rc = cdd_cst_tree_free(tree);
+    ASSERT_EQ(CDD_C_SUCCESS, rc);
+    tree = NULL;
+    if (clrc == CDD_C_SUCCESS && rem > 0)
+      break;
+  }
+
+  cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+  cfg.with_auto_win_msvc = CDD_AWM_FLAG_ACTIVE;
+  {
+    static const char *const k_gnu_nr_micro =
+        "_Noreturn void die_nr(int c);\n"
+        "void va_end(int);\n"
+        "int nr_va_m(int ap) { die_nr(1); va_end(ap); }\n";
+    for (fk = 1; fk <= 500; fk++) {
+      int rem = 0;
+      cdd_c_error_t grc;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_gnu_nr_micro), &tree));
+      g_cdd_alloc_fail = fk;
+      grc = cdd_transform_gnu(tree, &cfg);
+      rem = g_cdd_alloc_fail;
+      g_cdd_alloc_fail = 0;
+      rc = cdd_cst_tree_free(tree);
+      ASSERT_EQ(CDD_C_SUCCESS, rc);
+      tree = NULL;
+      if (grc == CDD_C_SUCCESS && rem > 0)
+        break;
+    }
+  }
+  for (fk = 1; fk <= 400; fk++) {
+    int rem = 0;
+    cdd_c_error_t grc;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(k_gnu_src), &tree));
+    CDD_STEP_FAIL_BEGIN(fk);
+    grc = cdd_transform_gnu(tree, &cfg);
+    rem = g_cdd_step_fail;
+    g_cdd_step_fail = 0;
+    rc = cdd_cst_tree_free(tree);
+    ASSERT_EQ(CDD_C_SUCCESS, rc);
+    tree = NULL;
+    if (grc == CDD_C_SUCCESS && rem > 0)
+      break;
+  }
+
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+  cfg.with_auto_win_msvc = CDD_AWM_FLAG_ACTIVE | CDD_AWM_FLAG_BSD_COMPAT;
+  for (fk = 1; fk <= 600; fk++) {
+    int rem = 0;
+    cdd_c_error_t mrc;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(k_bsd_src), &tree));
+    CDD_STEP_FAIL_BEGIN(fk);
+    mrc = cdd_transform_msvc(tree, &cfg);
+    rem = g_cdd_step_fail;
+    g_cdd_step_fail = 0;
+    rc = cdd_cst_tree_free(tree);
+    ASSERT_EQ(CDD_C_SUCCESS, rc);
+    tree = NULL;
+    if (mrc == CDD_C_SUCCESS && rem > 0)
+      break;
+  }
+#endif
+  PASS();
+}
+
+/**
  * @brief Suite runner for Win32/DOS `vfork()` and `fork()` wrapper lowering.
  */
 SUITE(transformer_vfork_lowering_suite) {
   RUN_TEST(test_vfork_lowering_guards_and_standalone);
   RUN_TEST(test_vfork_lowering_wrappers_and_arena);
   RUN_TEST(test_vfork_lowering_oom_sweep);
+  RUN_TEST(test_dash_windows_cst_lowering_and_oom);
+  RUN_TEST(test_c_lowering_and_bsd_funopen_full_branch_edges);
 }
 
 #ifdef __cplusplus

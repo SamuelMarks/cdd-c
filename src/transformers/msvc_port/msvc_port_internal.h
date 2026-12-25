@@ -91,6 +91,24 @@ struct msvc_fn_param_decl_t {
   int is_reg;        /**< 1 if declared with `register` storage class */
   int is_decayed_fn; /**< 1 if function-type param `int fn(int)` without `(*)`
                       */
+  int is_restrict;   /**< 1 if declared with `restrict` / `__restrict` */
+};
+/** @brief Collected `#define` macro metadata across TU and `-I` headers. */
+struct msvc_tu_macro_info_t {
+  char zero_macros[33][64];        /**< Object-like `#define M 0` identifiers */
+  size_t num_zero_macros;          /**< Active `zero_macros` count */
+  char alias0_names[33][64];       /**< 0-arg `#define M() ident` macro names */
+  char alias0_targets[33][64];     /**< Target variable identifiers of `M()` */
+  size_t num_alias0;               /**< Active `alias0_names` count */
+  char obj_alias_names[33][64];    /**< Object-like `#define M ident([i])` */
+  char obj_alias_targets[33][64];  /**< Target variable/array identifiers */
+  unsigned char obj_alias_sub[33]; /**< 1 if `#define M ident[i]` subscript */
+  size_t num_obj_alias;            /**< Active `obj_alias_names` count */
+  char pstore_names[17][64];       /**< 2-arg `#define M(c, p) (*p++ = (c))` */
+  size_t pstore_val_idx[17];       /**< 0 or 1: value argument index */
+  size_t pstore_ptr_idx[17];       /**< 0 or 1: destination pointer arg index */
+  size_t num_pstore;               /**< Active `pstore_names` count */
+  int with_awm;                    /**< Non-zero when `CDD_AWM_FLAG_ACTIVE` */
 };
 /** @brief Descriptor for a single variable declarator parsed from a C. */
 struct msvc_local_var_decl_t {
@@ -539,6 +557,32 @@ NO_DISCARD cdd_c_error_t msvc_parse_stmt_var_decls(
 NO_DISCARD cdd_c_error_t msvc_alpha_rename_shadowed_vars(
     cdd_cst_tree_t *tree, const struct msvc_fn_range_t *fn_ranges,
     size_t num_fns, cdd_cst_scope_env_t *sem_env);
+/** @brief Classifies a raw type string into scalar/pointer rank & signedness.
+ * @param[in] scope Active lexical scope.
+ * @param[in] raw_ty Raw type string from `sem_env` or `cdd_cst_eval_*`.
+ * @param[out] out_info Populated scalar/pointer type classification.
+ * @return CDD_C_SUCCESS or error code. */
+NO_DISCARD cdd_c_error_t
+msvc_classify_type_str(const cdd_cst_scope_t *scope, const char *raw_ty,
+                       struct msvc_scalar_type_t *out_info);
+/** @brief Macro-aware scalar/pointer classification of expression span.
+ * @param[in] toks Base token array.
+ * @param[in] fn_ranges Indexed top-level function definitions.
+ * @param[in] num_fns Number of indexed functions.
+ * @param[in] sem_env Active semantic scope environment.
+ * @param[in] minfo Optional collected `#define` macro metadata (or NULL).
+ * @param[in] es Inclusive start token index of expression.
+ * @param[in] ee Exclusive end token index of expression.
+ * @param[out] out_info Populated scalar/pointer type classification.
+ * @param[out] out_is_const_nonneg Set to 1 if non-negative literal/boolean.
+ * @param[out] out_is_neg_lit Set to 1 if negative integer literal (`-1`).
+ * @return CDD_C_SUCCESS or error code. */
+NO_DISCARD cdd_c_error_t msvc_eval_span_scalar_type_ex(
+    const cdd_token_t *toks, const struct msvc_fn_range_t *fn_ranges,
+    size_t num_fns, const cdd_cst_scope_env_t *sem_env,
+    const struct msvc_tu_macro_info_t *minfo, size_t es, size_t ee,
+    struct msvc_scalar_type_t *out_info, int *out_is_const_nonneg,
+    int *out_is_neg_lit);
 /** @brief Evaluates the scalar/pointer classification of expression span.
  * @param[in] toks Base token array.
  * @param[in] fn_ranges Indexed top-level function definitions.
@@ -574,24 +618,36 @@ NO_DISCARD cdd_c_error_t msvc_is_expr_prec_bound(const cdd_token_t *toks,
 NO_DISCARD cdd_c_error_t msvc_rewrite_unsigned_unary_neg(
     cdd_cst_tree_t *tree, const struct msvc_fn_range_t *fn_ranges,
     size_t num_fns, const cdd_cst_scope_env_t *sem_env);
+/** @brief Collects `#define` macro metadata across `tree` and 1-hop headers.
+ * @param[in] tree Owning CST tree.
+ * @param[in] config Optional transformation configuration.
+ * @param[out] out_info Populated `#define` macro table.
+ * @return CDD_C_SUCCESS or error code. */
+NO_DISCARD cdd_c_error_t msvc_collect_tu_macro_defs(
+    const cdd_cst_tree_t *tree, const cdd_transform_config_t *config,
+    struct msvc_tu_macro_info_t *out_info);
 /** @brief Eliminates `C4018` / `C4389` / `-Wsign-compare` signed/unsigned.
  * @param[in,out] tree Owning CST tree.
  * @param[in] fn_ranges Indexed top-level function definitions.
  * @param[in] num_fns Number of indexed functions.
  * @param[in] sem_env Semantic scope environment.
+ * @param[in] minfo Optional collected `#define` macro metadata (or NULL).
  * @return CDD_C_SUCCESS or error code. */
 NO_DISCARD cdd_c_error_t msvc_fix_signed_unsigned_comparisons(
     cdd_cst_tree_t *tree, const struct msvc_fn_range_t *fn_ranges,
-    size_t num_fns, const cdd_cst_scope_env_t *sem_env);
+    size_t num_fns, const cdd_cst_scope_env_t *sem_env,
+    const struct msvc_tu_macro_info_t *minfo);
 /** @brief Inserts explicit `(TargetType)(expr)` casts on narrowing scalar.
  * @param[in,out] tree Owning CST tree.
  * @param[in] fn_ranges Indexed top-level function definitions.
  * @param[in] num_fns Number of indexed functions.
  * @param[in] sem_env Semantic scope environment.
+ * @param[in] minfo Optional collected `#define` macro metadata (or NULL).
  * @return CDD_C_SUCCESS or error code. */
 NO_DISCARD cdd_c_error_t msvc_cast_narrowing_conversions(
     cdd_cst_tree_t *tree, const struct msvc_fn_range_t *fn_ranges,
-    size_t num_fns, const cdd_cst_scope_env_t *sem_env);
+    size_t num_fns, const cdd_cst_scope_env_t *sem_env,
+    const struct msvc_tu_macro_info_t *minfo);
 /** @brief Executes Section 7.6 `/W4 /WX` & `-w4 -wx -we` warning-clean.
  * @param[in,out] tree Owning CST tree.
  * @param[in] config Active transformation configuration.

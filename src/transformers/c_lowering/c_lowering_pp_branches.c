@@ -677,9 +677,6 @@ NO_DISCARD cdd_c_error_t c_low_expand_func_macro_call(
 
   *out_expanded = NULL;
   memset(&sb, 0, sizeof(sb));
-  /* Skip token-pasting `##` or stringification `#` macros cleanly */
-  if (strstr(mac->body, "#") != NULL)
-    return CDD_C_SUCCESS;
 
   while (ak < rp_idx) {
     size_t ae = 0;
@@ -718,6 +715,58 @@ NO_DISCARD cdd_c_error_t c_low_expand_func_macro_call(
         goto cleanup;
       rc = c_low_sb_append_len(&sb, b + qs, bp - qs);
       if (rc != CDD_C_SUCCESS)
+        goto cleanup;
+      continue;
+    }
+    if (bp + 1 < blen && b[bp] == '#' && b[bp + 1] == '#') {
+      while (sb.len > 0 &&
+             (sb.data[sb.len - 1] == ' ' || sb.data[sb.len - 1] == '\t')) {
+        sb.len--;
+        sb.data[sb.len] = '\0';
+      }
+      bp += 2;
+      while (bp < blen && (b[bp] == ' ' || b[bp] == '\t'))
+        bp++;
+      continue;
+    }
+    if (b[bp] == '#') {
+      size_t sp = bp + 1;
+      int smatched = 0;
+      while (sp < blen && (b[sp] == ' ' || b[sp] == '\t'))
+        sp++;
+      if (sp < blen && C_LOW_IS_ID_START(b[sp])) {
+        size_t sis = sp++;
+        size_t sie, spi;
+        while (sp < blen && C_LOW_IS_ID_CHAR(b[sp]))
+          sp++;
+        sie = sp;
+        for (spi = 0; spi < mac->num_params; spi++) {
+          if (strlen(mac->params[spi]) == sie - sis &&
+              memcmp(mac->params[spi], b + sis, sie - sis) == 0) {
+            const char *ap;
+            rc = c_low_sb_append_len(&sb, "\"", 1);
+            if (rc != CDD_C_SUCCESS)
+              goto cleanup;
+            for (ap = args[spi]; *ap != '\0'; ap++) {
+              char esc[2];
+              size_t elen = 0;
+              if (*ap == '"' || *ap == '\\')
+                esc[elen++] = '\\';
+              esc[elen++] = *ap;
+              rc = c_low_sb_append_len(&sb, esc, elen);
+              if (rc != CDD_C_SUCCESS)
+                goto cleanup;
+            }
+            rc = c_low_sb_append_len(&sb, "\"", 1);
+            if (rc != CDD_C_SUCCESS)
+              goto cleanup;
+            bp = sie;
+            smatched = 1;
+            break;
+          }
+        }
+      }
+      if (!smatched)
         goto cleanup;
       continue;
     }

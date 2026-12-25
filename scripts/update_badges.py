@@ -19,7 +19,7 @@ def get_color(pct):
 
 
 def get_doc_coverage():
-    repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    repo_root = os.path.realpath(os.path.join(os.path.dirname(__file__), ".."))
     include_dir = os.path.join(repo_root, "include")
     src_dir = os.path.join(repo_root, "src")
 
@@ -109,7 +109,7 @@ def get_doc_coverage():
 
 
 def get_test_coverage():
-    repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    repo_root = os.path.realpath(os.path.join(os.path.dirname(__file__), ".."))
     import shutil
 
     if not shutil.which("gcovr"):

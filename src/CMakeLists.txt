@@ -113,6 +113,7 @@ function(_c_cdd_setup_library_and_cli)
         "transformers/macros/macros_rewrite.c"
         "transformers/msvc_port/msvc_port.c"
         "transformers/msvc_port/msvc_port_float_math.c"
+        "transformers/msvc_port/msvc_port_scalar_eval.c"
         "transformers/msvc_port/msvc_port_llp64_arith.c"
         "transformers/msvc_port/msvc_port_llp64_casts.c"
         "transformers/msvc_port/msvc_port_llp64_taint.c"

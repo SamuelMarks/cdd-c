@@ -1504,16 +1504,8 @@ static NO_DISCARD cdd_c_error_t msvc_zero_init_read_before_init_structs(
               }
             }
             if (need_zero) {
-              char zbuf[128];
-              const char *pz = NULL;
-              CDD_SNPRINTF(zbuf, sizeof(zbuf), "%.*s = {0}", (int)vt->length,
-                           (const char *)vt->start);
-              rc = cdd_pool_string_safe(tree, zbuf, &pz);
-              if (rc != CDD_C_SUCCESS)
-                return rc;
-              rc =
-                  replace_token_with_text(tree, &tree->base_tokens->tokens[dk],
-                                          CDD_TOKEN_IDENTIFIER, pz, strlen(pz));
+              rc = c_low_prepend_tok(tree, &tree->base_tokens->tokens[dk + 1],
+                                     " = {0}");
               if (rc != CDD_C_SUCCESS)
                 return rc;
               toks = tree->base_tokens->tokens;
@@ -1631,9 +1623,51 @@ static NO_DISCARD cdd_c_error_t msvc_zero_init_cond_assigned_ptrs(
           }
         }
         if (!is_bad) {
+          static const char *const k_scalar_decl_kws[] = {
+              "char",     "short",     "int",      "long",    "signed",
+              "unsigned", "float",     "double",   "_Bool",   "bool",
+              "wchar_t",  "wint_t",    "size_t",   "ssize_t", "ptrdiff_t",
+              "intptr_t", "uintptr_t", "int8_t",   "uint8_t", "int16_t",
+              "uint16_t", "int32_t",   "uint32_t", "int64_t", "uint64_t",
+              "intmax_t", "uintmax_t", "off_t",    "pid_t",   "mode_t",
+              "time_t"};
+          size_t ths = hs;
+          int is_scalar_head = 0;
           size_t dk;
           int in_rhs = 0;
           int dpd = 0;
+          while (ths + 1 < i &&
+                 ((toks[ths].length == 5 &&
+                   memcmp(toks[ths].start, "const", 5) == 0) ||
+                  (toks[ths].length == 8 &&
+                   memcmp(toks[ths].start, "volatile", 8) == 0))) {
+            ths++;
+          }
+          if (ths + 1 < i) {
+            rc = msvc_tok_in_words(&toks[ths], k_scalar_decl_kws,
+                                   sizeof(k_scalar_decl_kws) /
+                                       sizeof(k_scalar_decl_kws[0]),
+                                   &is_scalar_head);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+            if (!is_scalar_head && toks[ths].kind == CDD_TOKEN_IDENTIFIER &&
+                toks[ths].length < 64) {
+              cdd_cst_symbol_t *tsym = NULL;
+              char tnm2[64];
+              memcpy(tnm2, toks[ths].start, toks[ths].length);
+              tnm2[toks[ths].length] = '\0';
+              rc = msvc_lookup_exact_sym(sem_env->global_scope, tnm2,
+                                         CDD_CST_SYMBOL_TYPEDEF, &tsym);
+              if (rc != CDD_C_SUCCESS)
+                return rc;
+              if (tsym != NULL && strstr(tsym->type_str, "struct") == NULL &&
+                  strstr(tsym->type_str, "union") == NULL &&
+                  strstr(tsym->type_str, "void") == NULL &&
+                  strchr(tsym->type_str, '[') == NULL) {
+                is_scalar_head = 1;
+              }
+            }
+          }
           for (dk = hs + 1; dk < i; dk++) {
             if (C_LOW_TOK_NEST_DELTA(toks[dk].kind) > 0) {
               dpd++;
@@ -1651,7 +1685,9 @@ static NO_DISCARD cdd_c_error_t msvc_zero_init_cond_assigned_ptrs(
               in_rhs = 0;
               continue;
             }
-            if (!in_rhs && dpd == 0 && toks[dk - 1].kind == CDD_TOKEN_STAR &&
+            if (!in_rhs && dpd == 0 &&
+                (toks[dk - 1].kind == CDD_TOKEN_STAR ||
+                 (is_scalar_head && toks[dk - 1].kind != CDD_TOKEN_RPAREN)) &&
                 toks[dk].kind == CDD_TOKEN_IDENTIFIER && toks[dk].length < 64 &&
                 (toks[dk + 1].kind == CDD_TOKEN_SEMICOLON ||
                  toks[dk + 1].kind == CDD_TOKEN_COMMA)) {
@@ -1694,16 +1730,8 @@ static NO_DISCARD cdd_c_error_t msvc_zero_init_cond_assigned_ptrs(
                 }
               }
               if (need_z) {
-                char zbuf[80];
-                const char *pz = NULL;
-                CDD_SNPRINTF(zbuf, sizeof(zbuf), "%.*s = 0", (int)vt->length,
-                             (const char *)vt->start);
-                rc = cdd_pool_string_safe(tree, zbuf, &pz);
-                if (rc != CDD_C_SUCCESS)
-                  return rc;
-                rc = replace_token_with_text(
-                    tree, &tree->base_tokens->tokens[dk], CDD_TOKEN_IDENTIFIER,
-                    pz, strlen(pz));
+                rc = c_low_prepend_tok(tree, &tree->base_tokens->tokens[dk + 1],
+                                       " = 0");
                 if (rc != CDD_C_SUCCESS)
                   return rc;
                 toks = tree->base_tokens->tokens;

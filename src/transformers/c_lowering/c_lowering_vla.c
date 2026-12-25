@@ -797,10 +797,55 @@ NO_DISCARD cdd_c_error_t c_lower_vlas(struct c_lowering_ctx_t *ctx) {
                   dims = 0;
                   break;
                 }
-                rc = c_low_is_vla_bound(ctx, tree->base_tokens->tokens, k + 1,
-                                        rb, &dim_vla);
-                if (rc != CDD_C_SUCCESS)
-                  return rc;
+                if (num_vlas > 0) {
+                  size_t vsk;
+                  for (vsk = k + 1; vsk < rb; vsk++) {
+                    const cdd_token_t *stk = &tree->base_tokens->tokens[vsk];
+                    if (stk->kind == CDD_TOKEN_IDENTIFIER && stk->length == 6 &&
+                        memcmp(stk->start, "sizeof", 6) == 0) {
+                      size_t id_vs = vsk + 1;
+                      size_t end_vs = vsk + 1;
+                      if (tree->base_tokens->tokens[id_vs].kind ==
+                              CDD_TOKEN_LPAREN &&
+                          vsk + 3 < rb &&
+                          tree->base_tokens->tokens[vsk + 3].kind ==
+                              CDD_TOKEN_RPAREN) {
+                        id_vs = vsk + 2;
+                        end_vs = vsk + 3;
+                      }
+                      if (tree->base_tokens->tokens[id_vs].kind ==
+                          CDD_TOKEN_IDENTIFIER) {
+                        const cdd_token_t *vtok =
+                            &tree->base_tokens->tokens[id_vs];
+                        size_t vvi;
+                        for (vvi = num_vlas; vvi-- > 0;) {
+                          if (strlen(active_vlas[vvi].name) == vtok->length &&
+                              memcmp(active_vlas[vvi].name, vtok->start,
+                                     vtok->length) == 0) {
+                            char vsz_repl[384];
+                            CDD_SNPRINTF(vsz_repl, sizeof(vsz_repl),
+                                         "((%.255s) * sizeof(*%.95s))",
+                                         active_vlas[vvi].elems_expr,
+                                         active_vlas[vvi].name);
+                            rc =
+                                c_low_replace_span(tree, vsk, end_vs, vsz_repl);
+                            if (rc != CDD_C_SUCCESS)
+                              return rc;
+                            dim_vla = 1;
+                            vsk = end_vs;
+                            break;
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                if (!dim_vla) {
+                  rc = c_low_is_vla_bound(ctx, tree->base_tokens->tokens, k + 1,
+                                          rb, &dim_vla);
+                  if (rc != CDD_C_SUCCESS)
+                    return rc;
+                }
                 if (dim_vla)
                   any_vla_dim = 1;
                 if (dims < 4)

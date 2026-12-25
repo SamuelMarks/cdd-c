@@ -50,6 +50,8 @@
 CDD_SRC_MOCKS_EXPORT int g_simple_json_fail_alloc = 0;
 /** @brief Fault-injection counter for simple_json stream output. */
 CDD_SRC_MOCKS_EXPORT int g_simple_json_fail_io = 0;
+/** @brief Fault-injection counter for simple_json error-percolation steps. */
+CDD_SRC_MOCKS_EXPORT int g_simple_json_fail_step = 0;
 
 /**
  * @brief Fault-injecting wrapper around `malloc`.
@@ -264,6 +266,10 @@ cdd_c_error_t Tank_to_str(const enum Tank tank, char **str) {
  * @brief Parses a Tank enum value from a string.
  */
 cdd_c_error_t Tank_from_str(const char *str, enum Tank *val) {
+#ifdef CDD_BUILD_TESTS
+  if (g_simple_json_fail_step > 0 && --g_simple_json_fail_step == 0)
+    return CDD_C_ERROR_UNKNOWN;
+#endif
   if (val == NULL)
     return CDD_C_ERROR_INVALID_ARGUMENT;
   else if (str == NULL)
@@ -288,6 +294,10 @@ cdd_c_error_t HazE_cleanup(struct HazE *haz_e) {
 
   free(haz_e->bzr);
   free(haz_e);
+#ifdef CDD_BUILD_TESTS
+  if (g_simple_json_fail_step > 0 && --g_simple_json_fail_step == 0)
+    return CDD_C_ERROR_UNKNOWN;
+#endif
   return CDD_C_SUCCESS;
 }
 
@@ -386,7 +396,10 @@ cdd_c_error_t HazE_eq(const struct HazE *haz_e0, const struct HazE *haz_e1) {
 
   if (haz_e0->tank != haz_e1->tank)
     return CDD_C_ERROR_UNKNOWN;
-
+#ifdef CDD_BUILD_TESTS
+  if (g_simple_json_fail_step > 0 && --g_simple_json_fail_step == 0)
+    return CDD_C_ERROR_UNKNOWN;
+#endif
   return c_str_eq(haz_e0->bzr, haz_e1->bzr);
 }
 
@@ -658,6 +671,9 @@ cdd_c_error_t FooE_eq(const struct FooE *foo_e0, const struct FooE *foo_e1) {
     return foo_e0 == foo_e1 ? CDD_C_SUCCESS : CDD_C_ERROR_MEMORY;
 
   return (foo_e0->can == foo_e1->can &&
+#ifdef CDD_BUILD_TESTS
+          !(g_simple_json_fail_step > 0 && --g_simple_json_fail_step == 0) &&
+#endif
           c_str_eq(foo_e0->bar, foo_e1->bar) == CDD_C_SUCCESS &&
           HazE_eq(foo_e0->haz, foo_e1->haz) == CDD_C_SUCCESS)
              ? CDD_C_SUCCESS
@@ -759,7 +775,12 @@ static cdd_c_error_t FooE_load_bar_opt(const JSON_Object *jsonObject,
 static cdd_c_error_t FooE_load_can_opt(const JSON_Object *jsonObject,
                                        struct FooE *new_foo) {
   double can_num = 0.0;
-  cdd_c_error_t rc = cdd_json_object_get_number(jsonObject, "can", &can_num);
+  cdd_c_error_t rc;
+#ifdef CDD_BUILD_TESTS
+  if (g_simple_json_fail_step > 0 && --g_simple_json_fail_step == 0)
+    return CDD_C_ERROR_UNKNOWN;
+#endif
+  rc = cdd_json_object_get_number(jsonObject, "can", &can_num);
   if (rc == CDD_C_SUCCESS) {
     new_foo->can = (int)can_num;
     return rc;

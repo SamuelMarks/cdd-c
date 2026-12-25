@@ -30,6 +30,44 @@ NO_DISCARD cdd_c_error_t gnu_trivia_has_newline(const cdd_trivia_t *tr,
   return CDD_C_SUCCESS;
 }
 
+/**
+ * @brief Checks whether `toks[lb_idx]` (`{`) opens a `struct`, `union`, or
+ * `enum` body (preceded within 1-2 non-empty tokens by `struct`, `union`, or
+ * `enum`).
+ *
+ * @param[in] toks Base token array.
+ * @param[in] lb_idx Index of `{` token.
+ * @param[out] out_is_agg Receives 1 if aggregate/enum body `{`, 0 otherwise.
+ * @return CDD_C_SUCCESS or fault-injection error.
+ */
+static NO_DISCARD cdd_c_error_t gnu_lbrace_is_agg_def(const cdd_token_t *toks,
+                                                      size_t lb_idx,
+                                                      int *out_is_agg) {
+  size_t pk = lb_idx;
+  int step;
+#ifdef CDD_BUILD_TESTS
+  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+    return CDD_C_ERROR_UNKNOWN;
+#endif
+  *out_is_agg = 0;
+  for (step = 0; step < 2; step++) {
+    const cdd_token_t *pt;
+    while (pk > 0 && toks[pk - 1].length == 0)
+      pk--;
+    if (pk == 0)
+      break;
+    pk--;
+    pt = &toks[pk];
+    if (pt->kind == CDD_TOKEN_KEYWORD_STRUCT ||
+        (pt->length == 5 && memcmp(pt->start, "union", 5) == 0) ||
+        (pt->length == 4 && memcmp(pt->start, "enum", 4) == 0)) {
+      *out_is_agg = 1;
+      return CDD_C_SUCCESS;
+    }
+  }
+  return CDD_C_SUCCESS;
+}
+
 /*
  * @brief Checks whether `tok` is immediately preceded by a preprocessor
  * directive token with no intervening newline.
@@ -156,13 +194,11 @@ gnu_inspect_decl_context(const cdd_token_t *toks, size_t total, size_t decl_idx,
         if (b_bd > 0) {
           b_bd--;
           if (b_bd == 0) {
-            size_t pv_b = bk;
-            while (pv_b > 0 && toks[pv_b - 1].length == 0)
-              pv_b--;
-            if (pv_b == 0 || toks[pv_b - 1].kind == CDD_TOKEN_RPAREN ||
-                toks[pv_b - 1].kind == CDD_TOKEN_SEMICOLON ||
-                toks[pv_b - 1].kind == CDD_TOKEN_LBRACE ||
-                toks[pv_b - 1].kind == CDD_TOKEN_RBRACE) {
+            int is_agg_b = 0;
+            rc = gnu_lbrace_is_agg_def(toks, bk, &is_agg_b);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+            if (!is_agg_b) {
               break;
             }
           }
@@ -514,13 +550,11 @@ NO_DISCARD cdd_c_error_t gnu_find_decl_start(const cdd_token_t *toks,
       if (brace_d > 0) {
         brace_d--;
         if (brace_d == 0) {
-          size_t pv_k = k;
-          while (pv_k > 0 && toks[pv_k - 1].length == 0)
-            pv_k--;
-          if (pv_k == 0 || toks[pv_k - 1].kind == CDD_TOKEN_RPAREN ||
-              toks[pv_k - 1].kind == CDD_TOKEN_SEMICOLON ||
-              toks[pv_k - 1].kind == CDD_TOKEN_LBRACE ||
-              toks[pv_k - 1].kind == CDD_TOKEN_RBRACE) {
+          int is_agg_k = 0;
+          rc = gnu_lbrace_is_agg_def(toks, k, &is_agg_k);
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          if (!is_agg_k) {
             /* Preceding `{ ... }` was a function body or block, not a struct */
             break;
           }

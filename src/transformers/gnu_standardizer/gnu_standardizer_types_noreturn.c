@@ -429,7 +429,133 @@ NO_DISCARD cdd_c_error_t gnu_normalize_noreturn_and_callers(
         break;
       body_rb++;
     }
-    if (body_rb >= total || fn_info.is_void_fn) {
+    if (body_rb >= total) {
+      i = body_rb;
+      continue;
+    }
+
+    /* Elide unreachable `va_end(ap);` or `return ...;` statements immediately
+       following a standalone call to a tracked `noreturn` function before `}`
+       (`C4702`) */
+    for (k = body_lb + 1; k + 3 < body_rb; k++) {
+      cdd_token_t *ct = &tree->base_tokens->tokens[k];
+      int nr_found = 0;
+      int nr_active = 0;
+      size_t prev_k;
+      size_t crp;
+      int cpd;
+      size_t semi_k;
+      size_t va_k;
+
+      if (ct->kind != CDD_TOKEN_IDENTIFIER || ct->length == 0 ||
+          tree->base_tokens->tokens[k + 1].kind != CDD_TOKEN_LPAREN) {
+        continue;
+      }
+      rc = gnu_nr_lookup(tbl, (const char *)ct->start, ct->length, &nr_found,
+                         &nr_active);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      if (!nr_found)
+        continue;
+
+      prev_k = k;
+      for (;;) {
+        int is_pp = 0;
+        prev_k--;
+        if (tree->base_tokens->tokens[prev_k].length == 0)
+          continue;
+        rc = gnu_is_preproc_tok(&tree->base_tokens->tokens[prev_k], &is_pp);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        if (!is_pp)
+          break;
+      }
+      if (tree->base_tokens->tokens[prev_k].kind != CDD_TOKEN_SEMICOLON &&
+          tree->base_tokens->tokens[prev_k].kind != CDD_TOKEN_LBRACE &&
+          tree->base_tokens->tokens[prev_k].kind != CDD_TOKEN_RBRACE &&
+          tree->base_tokens->tokens[prev_k].kind != CDD_TOKEN_COLON) {
+        continue;
+      }
+
+      cpd = 1;
+      crp = k + 2;
+      while (crp < body_rb) {
+        if (tree->base_tokens->tokens[crp].kind == CDD_TOKEN_LPAREN)
+          cpd++;
+        else if (tree->base_tokens->tokens[crp].kind == CDD_TOKEN_RPAREN)
+          cpd--;
+        if (cpd == 0)
+          break;
+        crp++;
+      }
+      if (crp + 4 > body_rb ||
+          tree->base_tokens->tokens[crp + 1].kind != CDD_TOKEN_SEMICOLON) {
+        continue;
+      }
+      semi_k = crp + 1;
+      va_k = semi_k + 1;
+      while (tree->base_tokens->tokens[va_k].length == 0)
+        va_k++;
+      if (va_k + 4 < body_rb &&
+          tree->base_tokens->tokens[va_k].kind == CDD_TOKEN_IDENTIFIER &&
+          tree->base_tokens->tokens[va_k].length == 6 &&
+          memcmp(tree->base_tokens->tokens[va_k].start, "va_end", 6) == 0 &&
+          tree->base_tokens->tokens[va_k + 1].kind == CDD_TOKEN_LPAREN &&
+          tree->base_tokens->tokens[va_k + 2].kind == CDD_TOKEN_IDENTIFIER &&
+          tree->base_tokens->tokens[va_k + 3].kind == CDD_TOKEN_RPAREN &&
+          tree->base_tokens->tokens[va_k + 4].kind == CDD_TOKEN_SEMICOLON) {
+        size_t aft_k = va_k + 5;
+        if (tree->base_tokens->tokens[aft_k].kind == CDD_TOKEN_RBRACE) {
+          size_t ek;
+          for (ek = va_k; ek <= va_k + 4; ek++) {
+            rc = replace_token_with_text(tree, &tree->base_tokens->tokens[ek],
+                                         CDD_TOKEN_OTHER, "", 0);
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+          }
+          k = va_k + 4;
+        }
+      } else if (nr_active && tree->base_tokens->tokens[va_k].kind ==
+                                  CDD_TOKEN_KEYWORD_RETURN) {
+        size_t rk = va_k + 1;
+        int ok_ret = 0;
+        while (rk < body_rb) {
+          const cdd_token_t *rtk = &tree->base_tokens->tokens[rk];
+          int is_pp = 0;
+          if (rtk->length == 0) {
+            rk++;
+            continue;
+          }
+          rc = gnu_is_preproc_tok(rtk, &is_pp);
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          if (is_pp || rtk->kind == CDD_TOKEN_LBRACE ||
+              rtk->kind == CDD_TOKEN_RBRACE) {
+            break;
+          }
+          if (rtk->kind == CDD_TOKEN_SEMICOLON) {
+            ok_ret = 1;
+            break;
+          }
+          rk++;
+        }
+        if (ok_ret) {
+          size_t aft_k = rk + 1;
+          if (tree->base_tokens->tokens[aft_k].kind == CDD_TOKEN_RBRACE) {
+            size_t ek;
+            for (ek = va_k; ek <= rk; ek++) {
+              rc = replace_token_with_text(tree, &tree->base_tokens->tokens[ek],
+                                           CDD_TOKEN_OTHER, "", 0);
+              if (rc != CDD_C_SUCCESS)
+                return rc;
+            }
+            k = rk;
+          }
+        }
+      }
+    }
+
+    if (fn_info.is_void_fn) {
       i = body_rb;
       continue;
     }

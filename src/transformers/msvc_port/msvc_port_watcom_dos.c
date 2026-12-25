@@ -1330,11 +1330,13 @@ static NO_DISCARD cdd_c_error_t msvc_fix_assignment_in_conditional(
  * @param[in] fn_ranges Indexed top-level function definitions.
  * @param[in] num_fns Number of indexed functions.
  * @param[in] sem_env Semantic scope environment.
+ * @param[in] minfo Optional collected `#define` macro metadata (or NULL).
  * @return CDD_C_SUCCESS or error code.
  */
 static NO_DISCARD cdd_c_error_t msvc_silence_unused_params(
     cdd_cst_tree_t *tree, const struct msvc_fn_range_t *fn_ranges,
-    size_t num_fns, const cdd_cst_scope_env_t *sem_env) {
+    size_t num_fns, const cdd_cst_scope_env_t *sem_env,
+    const struct msvc_tu_macro_info_t *minfo) {
   static const char k_unused_helper[] =
       "#ifndef __CDD_UNUSED_PARAM_DEFINED\n"
       "#define __CDD_UNUSED_PARAM_DEFINED\n"
@@ -1449,35 +1451,95 @@ static NO_DISCARD cdd_c_error_t msvc_silence_unused_params(
       memcpy(pnm, pt->start, plen);
       pnm[plen] = '\0';
 
-      for (k = fn->body_lb_tok + 1; k < fn->end_tok && !used; k++) {
-        if (toks[k].length == 0)
-          continue;
-        if (toks[k].kind == CDD_TOKEN_IDENTIFIER && toks[k].length == plen &&
-            memcmp(toks[k].start, pnm, plen) == 0) {
-          size_t pk = 0;
-          rc = c_low_prev_nz(toks, k, &pk);
-          if (rc != CDD_C_SUCCESS) {
-            return cdd_c_keep_err(rc, c_low_sb_free(&sb));
+      {
+        int u_pp_d = 0;
+        int dead_tern_d = 0;
+        int dead_tern_pd[9];
+        int cur_pd = 0;
+        for (k = fn->body_lb_tok + 1; k < fn->end_tok && !used; k++) {
+          if (toks[k].length == 0)
+            continue;
+          if (toks[k].kind == CDD_TOKEN_PREPROC_ENDIF) {
+            u_pp_d -= (u_pp_d > 0);
+            continue;
           }
-          if (toks[pk - 1].kind != CDD_TOKEN_DOT &&
-              toks[pk - 1].kind != CDD_TOKEN_ARROW) {
-            used = 1;
+          if (toks[k].kind == CDD_TOKEN_PREPROC_IFDEF ||
+              toks[k].kind == CDD_TOKEN_PREPROC_IFNDEF) {
+            u_pp_d++;
+          } else if (u_pp_d > 0) {
+            continue;
           }
-        } else if (toks[k].kind != CDD_TOKEN_STRING &&
-                   toks[k].kind != CDD_TOKEN_CHAR && toks[k].length > plen) {
-          const char *ts = (const char *)toks[k].start;
-          size_t tlen = toks[k].length;
-          size_t sp;
-          for (sp = 0; sp + plen <= tlen && !used; sp++) {
-            int hw = 0;
-            rc = c_low_has_word_at(ts, tlen, sp, pnm, &hw);
+          if (C_LOW_TOK_NEST_DELTA(toks[k].kind) > 0) {
+            cur_pd++;
+            continue;
+          }
+          if (C_LOW_TOK_NEST_DELTA(toks[k].kind) < 0) {
+            cur_pd -= (cur_pd > 0);
+            continue;
+          }
+          if (toks[k].length == 1 && toks[k].start[0] == '?') {
+            size_t pk_q = 0;
+            int cond_zero = 0;
+            const cdd_token_t *ct;
+            rc = c_low_prev_nz(toks, k, &pk_q);
             if (rc != CDD_C_SUCCESS) {
               return cdd_c_keep_err(rc, c_low_sb_free(&sb));
             }
-            if (hw &&
-                (((int)(sp > 0 && ts[sp - 1] == '.') |
-                  (int)(sp > 1 && memcmp(ts + sp - 2, "->", 2) == 0)) == 0)) {
+            ct = &toks[pk_q - 1];
+            if (ct->kind == CDD_TOKEN_NUMBER && ct->length == 1 &&
+                ct->start[0] == '0') {
+              cond_zero = 1;
+            } else if (ct->kind == CDD_TOKEN_IDENTIFIER) {
+              size_t zi;
+              for (zi = 0; zi < minfo->num_zero_macros; zi++) {
+                if (strlen(minfo->zero_macros[zi]) == ct->length &&
+                    memcmp(minfo->zero_macros[zi], ct->start, ct->length) ==
+                        0) {
+                  cond_zero = 1;
+                  break;
+                }
+              }
+            }
+            if (cond_zero) {
+              dead_tern_pd[dead_tern_d] = cur_pd;
+              dead_tern_d += (dead_tern_d < 8);
+            }
+            continue;
+          }
+          if (toks[k].kind == CDD_TOKEN_COLON && dead_tern_d > 0 &&
+              cur_pd == dead_tern_pd[dead_tern_d - 1]) {
+            dead_tern_d--;
+            continue;
+          }
+          if (dead_tern_d > 0)
+            continue;
+          if (toks[k].kind == CDD_TOKEN_IDENTIFIER && toks[k].length == plen &&
+              memcmp(toks[k].start, pnm, plen) == 0) {
+            size_t pk = 0;
+            rc = c_low_prev_nz(toks, k, &pk);
+            if (rc != CDD_C_SUCCESS) {
+              return cdd_c_keep_err(rc, c_low_sb_free(&sb));
+            }
+            if (toks[pk - 1].kind != CDD_TOKEN_DOT &&
+                toks[pk - 1].kind != CDD_TOKEN_ARROW) {
               used = 1;
+            }
+          } else if (toks[k].kind != CDD_TOKEN_STRING &&
+                     toks[k].kind != CDD_TOKEN_CHAR && toks[k].length > plen) {
+            const char *ts = (const char *)toks[k].start;
+            size_t tlen = toks[k].length;
+            size_t sp;
+            for (sp = 0; sp + plen <= tlen && !used; sp++) {
+              int hw = 0;
+              rc = c_low_has_word_at(ts, tlen, sp, pnm, &hw);
+              if (rc != CDD_C_SUCCESS) {
+                return cdd_c_keep_err(rc, c_low_sb_free(&sb));
+              }
+              if (hw &&
+                  (((int)(sp > 0 && ts[sp - 1] == '.') |
+                    (int)(sp > 1 && memcmp(ts + sp - 2, "->", 2) == 0)) == 0)) {
+                used = 1;
+              }
             }
           }
         }
@@ -1485,10 +1547,14 @@ static NO_DISCARD cdd_c_error_t msvc_silence_unused_params(
 
       if (!used) {
         int by_val = (params[pi].is_reg || params[pi].is_decayed_fn);
+        const char *pfx =
+            by_val ? "if ("
+                   : (params[pi].is_restrict
+                          ? "__cdd_unused_param((const volatile void *)&"
+                          : "__cdd_unused_param(&");
         if (!by_val)
           need_helper = 1;
-        rc = c_low_sb_append_n(&sb, 3, by_val ? "if (" : "__cdd_unused_param(&",
-                               pnm, by_val ? " != 0) {} " : "); ");
+        rc = c_low_sb_append_n(&sb, 3, pfx, pnm, by_val ? " != 0) {} " : "); ");
         if (rc != CDD_C_SUCCESS) {
           return cdd_c_keep_err(rc, c_low_sb_free(&sb));
         }
@@ -1498,6 +1564,8 @@ static NO_DISCARD cdd_c_error_t msvc_silence_unused_params(
     if (sb.len > 0) {
       size_t cur = fn->body_lb_tok + 1;
       size_t ins_tok = fn->end_tok;
+      size_t first_outer_pp_tok = 0;
+      int ins_before_pp = 0;
       int pp_d = 0;
 
       rc = c_low_next_nz(toks, cur, fn->end_tok, &cur);
@@ -1519,6 +1587,9 @@ static NO_DISCARD cdd_c_error_t msvc_silence_unused_params(
 
         if (toks[s0].kind == CDD_TOKEN_PREPROC_IFDEF ||
             toks[s0].kind == CDD_TOKEN_PREPROC_IFNDEF) {
+          if (pp_d == 0) {
+            first_outer_pp_tok = s0;
+          }
           pp_d++;
           rc = c_low_next_nz(toks, s0 + 1, fn->end_tok, &cur);
           if (rc != CDD_C_SUCCESS) {
@@ -1598,6 +1669,19 @@ static NO_DISCARD cdd_c_error_t msvc_silence_unused_params(
           }
         }
       }
+      if (pp_d > 0) {
+        ins_tok = first_outer_pp_tok;
+      }
+      rc = c_low_is_pp_tok(&toks[ins_tok], &ins_before_pp);
+      if (rc != CDD_C_SUCCESS) {
+        return cdd_c_keep_err(rc, c_low_sb_free(&sb));
+      }
+      if (ins_before_pp) {
+        rc = c_low_sb_append(&sb, "\n");
+        if (rc != CDD_C_SUCCESS) {
+          return cdd_c_keep_err(rc, c_low_sb_free(&sb));
+        }
+      }
 
       rc = c_low_prepend_tok(tree, &toks[ins_tok], sb.data);
       if (rc != CDD_C_SUCCESS) {
@@ -1673,7 +1757,12 @@ NO_DISCARD cdd_c_error_t msvc_run_w4_clean_passes(
     cdd_cst_tree_t *tree, const cdd_transform_config_t *config, int do_llp64,
     cdd_cst_scope_env_t *sem_env, const struct msvc_fn_range_t *fn_ranges,
     size_t num_fns) {
+  struct msvc_tu_macro_info_t minfo;
   cdd_c_error_t rc;
+
+  rc = msvc_collect_tu_macro_defs(tree, config, &minfo);
+  if (rc != CDD_C_SUCCESS)
+    return rc;
 
   rc = msvc_alpha_rename_shadowed_vars(tree, fn_ranges, num_fns, sem_env);
   if (rc != CDD_C_SUCCESS)
@@ -1687,7 +1776,8 @@ NO_DISCARD cdd_c_error_t msvc_run_w4_clean_passes(
   if (rc != CDD_C_SUCCESS)
     return rc;
 
-  rc = msvc_fix_signed_unsigned_comparisons(tree, fn_ranges, num_fns, sem_env);
+  rc = msvc_fix_signed_unsigned_comparisons(tree, fn_ranges, num_fns, sem_env,
+                                            &minfo);
   if (rc != CDD_C_SUCCESS)
     return rc;
 
@@ -1696,7 +1786,8 @@ NO_DISCARD cdd_c_error_t msvc_run_w4_clean_passes(
     return rc;
 
   if (do_llp64) {
-    rc = msvc_cast_narrowing_conversions(tree, fn_ranges, num_fns, sem_env);
+    rc = msvc_cast_narrowing_conversions(tree, fn_ranges, num_fns, sem_env,
+                                         &minfo);
     if (rc != CDD_C_SUCCESS)
       return rc;
   }
@@ -1705,5 +1796,5 @@ NO_DISCARD cdd_c_error_t msvc_run_w4_clean_passes(
   if (rc != CDD_C_SUCCESS)
     return rc;
 
-  return msvc_silence_unused_params(tree, fn_ranges, num_fns, sem_env);
+  return msvc_silence_unused_params(tree, fn_ranges, num_fns, sem_env, &minfo);
 }
