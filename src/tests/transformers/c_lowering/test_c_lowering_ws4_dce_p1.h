@@ -629,10 +629,10 @@ TEST test_c_lowering_ws4_61_64_hoisting_const_and_str_arrays(void) {
           ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_build_semantic_info_ex(
                                        tree, fsi == 0 ? inc_d : NULL,
                                        fsi == 0 ? 1 : 0, &lctx.sem_env));
-          g_cdd_step_fail = fk;
+          CDD_STEP_FAIL_BEGIN(fk);
           frc = c_lower_legacy_passes(&lctx);
           rem = g_cdd_step_fail;
-          g_cdd_step_fail = 0;
+          CDD_STEP_FAIL_BEGIN(0);
           ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_scope_env_free(lctx.sem_env));
           ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
           tree = NULL;
@@ -1242,12 +1242,14 @@ TEST test_c_lowering_ws4_65_compound_literals_and_desig_inits(void) {
         int cfk;
         for (cfk = 1; cfk <= 80; cfk++) {
           cdd_c_error_t crc;
-          g_cdd_step_fail = cfk;
+          int crem;
+          CDD_STEP_FAIL_BEGIN(cfk);
           crc = c_low_eval_const_int_expr(
               &dctx, NULL, NULL, tree->base_tokens->tokens, 11,
               tree->base_tokens->size - 1, 0, &ev, &eok);
-          g_cdd_step_fail = 0;
-          if (crc == CDD_C_SUCCESS)
+          crem = g_cdd_step_fail;
+          CDD_STEP_FAIL_BEGIN(0);
+          if (crc == CDD_C_SUCCESS && crem > 0)
             break;
         }
       }

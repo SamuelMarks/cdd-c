@@ -28,9 +28,9 @@
  * `"_Noreturn"`, or `""`).
  * @return CDD_C_SUCCESS or error code.
  */
-cdd_c_error_t c_low_apply_noreturn_span(struct c_lowering_ctx_t *ctx,
-                                        size_t start_idx, size_t end_idx,
-                                        const char *lead_kw) {
+cdd_c_error_t(c_low_apply_noreturn_span)(struct c_lowering_ctx_t *ctx,
+                                         size_t start_idx, size_t end_idx,
+                                         const char *lead_kw) {
   cdd_cst_tree_t *tree = ctx->tree;
   size_t decl_start = start_idx;
   size_t fn_lparen = (size_t)-1;
@@ -41,7 +41,7 @@ cdd_c_error_t c_low_apply_noreturn_span(struct c_lowering_ctx_t *ctx,
   int is_postfix = 0;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   while (decl_start > 0) {
@@ -418,13 +418,28 @@ NO_DISCARD cdd_c_error_t c_lower_array_params(struct c_lowering_ctx_t *ctx) {
  * @param[in,out] io_is_inl Set to 1 if `#define` body contains an inline kw.
  * @return CDD_C_SUCCESS or error code.
  */
-static cdd_c_error_t
-c_low_scan_define_spec_body(const char *txt, size_t txt_len, const char *mname,
-                            size_t mlen, int *io_is_st, int *io_is_inl) {
+static cdd_c_error_t c_low_scan_define_spec_body(const char *txt,
+                                                 size_t txt_len,
+                                                 const char *mname, size_t mlen,
+                                                 int *io_is_st, int *io_is_inl);
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_scan_define_spec_body`. */
+#define c_low_scan_define_spec_body(txt, tl, mn, ml, st, inl)                  \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      c_low_scan_define_spec_body((txt), (tl), (mn), (ml), (st), (inl)))
+#endif
+
+/* Scans `#define` bodies in `txt[0..txt_len)` for storage/inline specifiers. */
+static cdd_c_error_t(c_low_scan_define_spec_body)(const char *txt,
+                                                  size_t txt_len,
+                                                  const char *mname,
+                                                  size_t mlen, int *io_is_st,
+                                                  int *io_is_inl) {
   size_t pos = 0;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   while (pos < txt_len) {

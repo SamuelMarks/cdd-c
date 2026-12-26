@@ -30,7 +30,7 @@ msvc_is_block_safe_crt_fn(const cdd_token_t *tok, int *out_match) {
       "strerror", "_strerror", "_wcserror", "__wcserror", "strtok",  "wcstok",
       "_mbstok",  "_ecvt",     "_fcvt",     "getenv",     "_wgetenv"};
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_match = 0;
@@ -39,6 +39,12 @@ msvc_is_block_safe_crt_fn(const cdd_token_t *tok, int *out_match) {
   return msvc_tok_in_words(tok, k_sc_fns,
                            sizeof(k_sc_fns) / sizeof(k_sc_fns[0]), out_match);
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `msvc_is_block_safe_crt_fn`. */
+#define msvc_is_block_safe_crt_fn(tok, out_match)                              \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                msvc_is_block_safe_crt_fn((tok), (out_match)))
+#endif
 
 /**
  * @brief Wraps unbraced `if`/`else`/`while`/`for`/`do` single-statement

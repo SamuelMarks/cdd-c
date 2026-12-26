@@ -407,10 +407,10 @@ TEST test_msvc_port_ws5_7_1_scoped_and_addr_taint(void) {
           ASSERT_EQ(
               CDD_C_SUCCESS,
               cdd_cst_parse(az_span_create_from_str(k_71_faults[fti]), &tree));
-          g_cdd_step_fail = fk;
+          CDD_STEP_FAIL_BEGIN(fk);
           mrc = cdd_transform_msvc(tree, &cfg);
           rem = g_cdd_step_fail;
-          g_cdd_step_fail = 0;
+          CDD_STEP_FAIL_BEGIN(0);
           ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
           tree = NULL;
           if (mrc == CDD_C_SUCCESS && rem > 0)
@@ -1624,10 +1624,10 @@ TEST test_msvc_port_ws5_7_2_llp64_casts_masks_fmt_shifts(void) {
           ASSERT_EQ(
               CDD_C_SUCCESS,
               cdd_cst_parse(az_span_create_from_str(k_fault_tus[fti]), &tree));
-          g_cdd_step_fail = fk;
+          CDD_STEP_FAIL_BEGIN(fk);
           mrc = cdd_transform_msvc(tree, &cfg);
           rem = g_cdd_step_fail;
-          g_cdd_step_fail = 0;
+          CDD_STEP_FAIL_BEGIN(0);
           ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
           tree = NULL;
           if (mrc == CDD_C_SUCCESS && rem > 0)

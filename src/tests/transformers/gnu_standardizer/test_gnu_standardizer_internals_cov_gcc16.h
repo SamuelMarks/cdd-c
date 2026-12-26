@@ -1422,9 +1422,9 @@ TEST test_gnu_standardizer_unroll_100_branch_coverage(void) {
                     "void f_wh_se(int c) { int x = 0; "
                     "while (c) x = ({ int t = 1; t + 2; }); (void)x; }\n"),
                 &tree));
-        g_cdd_step_fail = wh_step;
+        CDD_STEP_FAIL_BEGIN(wh_step);
         wh_rc = gnu_standardize_unroll(tree, &cfg);
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
         tree = NULL;
         if (wh_rc == CDD_C_SUCCESS)
@@ -1438,9 +1438,9 @@ TEST test_gnu_standardizer_unroll_100_branch_coverage(void) {
                               "void f_cg_sf(void) { void *p = &&L; goto *p; L: "
                               "return; }\n"),
                           &tree));
-        g_cdd_step_fail = wh_step;
+        CDD_STEP_FAIL_BEGIN(wh_step);
         wh_rc = gnu_standardize_unroll(tree, &cfg);
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
         tree = NULL;
         if (wh_rc == CDD_C_SUCCESS)

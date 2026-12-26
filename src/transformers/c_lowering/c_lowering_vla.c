@@ -28,13 +28,25 @@
  */
 static cdd_c_error_t c_low_is_const_tu_macro(struct c_lowering_ctx_t *ctx,
                                              const char *nm, int depth,
-                                             int *out_const) {
+                                             int *out_const);
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_is_const_tu_macro`. */
+#define c_low_is_const_tu_macro(ctx, nm, depth, out_const)                     \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_is_const_tu_macro((ctx), (nm), (depth), (out_const)))
+#endif
+
+/* Checks if `nm` is defined by `#define nm ...` in `tree` with a constant
+   body. */
+static cdd_c_error_t(c_low_is_const_tu_macro)(struct c_lowering_ctx_t *ctx,
+                                              const char *nm, int depth,
+                                              int *out_const) {
   size_t nlen = strlen(nm);
   size_t ti;
   cdd_c_error_t rc;
   *out_const = 0;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   if (depth > 8)
@@ -207,13 +219,13 @@ NO_DISCARD cdd_c_error_t(c_low_is_builtin_type_or_qual)(const cdd_token_t *tok,
  * @param[out] out_is_vla Set to 1 if runtime VLA bound.
  * @return CDD_C_SUCCESS.
  */
-NO_DISCARD cdd_c_error_t c_low_is_vla_bound(struct c_lowering_ctx_t *ctx,
-                                            const cdd_token_t *toks, size_t s,
-                                            size_t e_excl, int *out_is_vla) {
+NO_DISCARD cdd_c_error_t(c_low_is_vla_bound)(struct c_lowering_ctx_t *ctx,
+                                             const cdd_token_t *toks, size_t s,
+                                             size_t e_excl, int *out_is_vla) {
   size_t k;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_vla = 0;
@@ -1150,12 +1162,24 @@ c_lower_fam_member_decls(struct c_lowering_ctx_t *ctx) {
  */
 static NO_DISCARD cdd_c_error_t
 c_low_scope_has_fam(const struct c_lowering_ctx_t *ctx,
-                    const cdd_cst_scope_t *scope, int *out_any) {
+                    const cdd_cst_scope_t *scope, int *out_any);
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_scope_has_fam`. */
+#define c_low_scope_has_fam(ctx, scope, out_any)                               \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_scope_has_fam((ctx), (scope), (out_any)))
+#endif
+
+/* Checks recursively whether `scope` contains any `struct`/`union` tag symbol
+   with an active flexible array member. */
+static NO_DISCARD
+cdd_c_error_t(c_low_scope_has_fam)(const struct c_lowering_ctx_t *ctx,
+                                   const cdd_cst_scope_t *scope, int *out_any) {
   const cdd_cst_symbol_t *sym;
   size_t ci;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_any = 0;

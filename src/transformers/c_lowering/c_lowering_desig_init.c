@@ -17,14 +17,14 @@
 
 /* See c_lowering_legacy_internal.h for `c_low_is_zero_brace_init`
  * documentation. */
-NO_DISCARD cdd_c_error_t c_low_is_zero_brace_init(const cdd_token_t *toks,
-                                                  size_t s, size_t e_excl,
-                                                  int *out_is_zero) {
+NO_DISCARD cdd_c_error_t(c_low_is_zero_brace_init)(const cdd_token_t *toks,
+                                                   size_t s, size_t e_excl,
+                                                   int *out_is_zero) {
   size_t k = 0;
   cdd_c_error_t rc;
   *out_is_zero = 0;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   rc = c_low_next_nz(toks, s + 1, e_excl - 1, &k);
@@ -47,14 +47,14 @@ NO_DISCARD cdd_c_error_t c_low_is_zero_brace_init(const cdd_token_t *toks,
 
 /* See c_lowering_legacy_internal.h for `c_low_is_single_brace_group`
  * documentation. */
-NO_DISCARD cdd_c_error_t c_low_is_single_brace_group(const cdd_token_t *toks,
-                                                     size_t vs, size_t ve,
-                                                     int *out_is_grp) {
+NO_DISCARD cdd_c_error_t(c_low_is_single_brace_group)(const cdd_token_t *toks,
+                                                      size_t vs, size_t ve,
+                                                      int *out_is_grp) {
   size_t k;
   int bd = 0;
   *out_is_grp = 0;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   if (vs + 2 > ve || toks[vs].kind != CDD_TOKEN_LBRACE ||
@@ -88,7 +88,21 @@ NO_DISCARD cdd_c_error_t c_low_is_single_brace_group(const cdd_token_t *toks,
  */
 static NO_DISCARD cdd_c_error_t
 c_low_inspect_brace_level(const cdd_token_t *toks, size_t lb, size_t rb,
-                          int *out_has_pos, int *out_has_dot) {
+                          int *out_has_pos, int *out_has_dot);
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_inspect_brace_level`. */
+#define c_low_inspect_brace_level(toks, lb, rb, out_has_pos, out_has_dot)      \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_inspect_brace_level((toks), (lb), (rb), (out_has_pos),   \
+                                          (out_has_dot)))
+#endif
+
+/* Checks if brace group `toks[lb..rb]` has both positional and designated
+   elements at `bd == 1`. */
+static NO_DISCARD
+cdd_c_error_t(c_low_inspect_brace_level)(const cdd_token_t *toks, size_t lb,
+                                         size_t rb, int *out_has_pos,
+                                         int *out_has_dot) {
   size_t k = 0;
   int bd = 1, pd = 0;
   int at_start = 1;
@@ -96,7 +110,7 @@ c_low_inspect_brace_level(const cdd_token_t *toks, size_t lb, size_t rb,
   *out_has_pos = 0;
   *out_has_dot = 0;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   rc = c_low_next_code_tok(toks, lb + 1, rb, &k);

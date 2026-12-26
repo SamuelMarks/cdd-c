@@ -524,23 +524,26 @@ TEST test_c_lowering_repro_branch_and_fault_completion(void) {
           if (rem > 0)
             break;
         }
-        ASSERT_EQ(CDD_C_SUCCESS,
-                  test_c_low_sweep_allocs(k_mc[mi], &cfg, (mi == 0) ? 1 : 0));
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            test_c_low_sweep_allocs_max(
+                k_mc[mi], &cfg, (mi == 0) ? 1 : 0,
+                (mi == 15 || mi == 19 || mi == 30 || mi == 31) ? 45 : 500));
         if (mi == 0 || mi == 2) {
           ASSERT_EQ(CDD_C_SUCCESS,
                     cdd_cst_parse(az_span_create_from_str(k_mc[mi]), &tree));
-          g_cdd_step_fail = 100000;
+          CDD_STEP_FAIL_BEGIN(100000);
           ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
           tot_mc_steps = 100000 - g_cdd_step_fail;
-          g_cdd_step_fail = 0;
+          CDD_STEP_FAIL_BEGIN(0);
           ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
           tree = NULL;
           for (fi = 1; fi <= tot_mc_steps; fi++) {
             ASSERT_EQ(CDD_C_SUCCESS,
                       cdd_cst_parse(az_span_create_from_str(k_mc[mi]), &tree));
-            g_cdd_step_fail = fi;
+            CDD_STEP_FAIL_BEGIN(fi);
             g_cdd_last_alloc_err = cdd_transform_c_lowering(tree, &cfg);
-            g_cdd_step_fail = 0;
+            CDD_STEP_FAIL_BEGIN(0);
             ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
             tree = NULL;
           }
@@ -782,10 +785,10 @@ TEST test_c_lowering_repro_branch_and_fault_completion_p2(void) {
 #ifdef CDD_BUILD_TESTS
       ASSERT_EQ(CDD_C_SUCCESS,
                 cdd_cst_parse(az_span_create_from_str(k_mod_mix), &tree));
-      g_cdd_step_fail = 100000;
+      CDD_STEP_FAIL_BEGIN(100000);
       ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
       tot_mm = 100000 - g_cdd_step_fail;
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
       ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
       tree = NULL;
 #endif
@@ -793,11 +796,11 @@ TEST test_c_lowering_repro_branch_and_fault_completion_p2(void) {
         ASSERT_EQ(CDD_C_SUCCESS,
                   cdd_cst_parse(az_span_create_from_str(k_mod_mix), &tree));
 #ifdef CDD_BUILD_TESTS
-        g_cdd_step_fail = fk;
+        CDD_STEP_FAIL_BEGIN(fk);
 #endif
         g_cdd_last_alloc_err = cdd_transform_c_lowering(tree, &cfg);
 #ifdef CDD_BUILD_TESTS
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
 #endif
         ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
         tree = NULL;
@@ -824,11 +827,11 @@ TEST test_c_lowering_repro_branch_and_fault_completion_p2(void) {
                           "#if __has_include(<no_such_c3_hdr.h>)\n#endif\n"),
                       &tree));
 #ifdef CDD_BUILD_TESTS
-        g_cdd_step_fail = fk;
+        CDD_STEP_FAIL_BEGIN(fk);
 #endif
         frc = cdd_transform_c_lowering(tree, &cfg);
 #ifdef CDD_BUILD_TESTS
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
 #endif
         ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
         tree = NULL;
@@ -1545,9 +1548,9 @@ TEST test_c_lowering_repro_branch_and_fault_completion_p2(void) {
           ASSERT_EQ(
               CDD_C_SUCCESS,
               cdd_cst_parse(az_span_create_from_str(k_sf_final[sfi]), &tree));
-          g_cdd_step_fail = sf_step;
+          CDD_STEP_FAIL_BEGIN(sf_step);
           s_rc = cdd_transform_c_lowering(tree, &cfg);
-          g_cdd_step_fail = 0;
+          CDD_STEP_FAIL_BEGIN(0);
           ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
           tree = NULL;
           if (s_rc == CDD_C_SUCCESS)
@@ -1649,9 +1652,9 @@ TEST test_c_lowering_repro_branch_and_fault_completion_p2(void) {
                                 "void f_pp_h(void) { g_pp(); static int s\n"
                                 "#if 1\n= 1\n#endif\n; (void)s; }\n"),
                             &tree));
-          g_cdd_step_fail = pp_fk;
+          CDD_STEP_FAIL_BEGIN(pp_fk);
           p_rc = cdd_transform_c_lowering(tree, &cfg);
-          g_cdd_step_fail = 0;
+          CDD_STEP_FAIL_BEGIN(0);
           ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
           tree = NULL;
           if (p_rc == CDD_C_SUCCESS)

@@ -434,11 +434,11 @@ TEST test_gnu_standardizer_reach_100_percent_coverage(void) {
       int done_step = 0;
       if (cdd_cst_parse(az_span_create_from_str(snippets[i]), &tree) == 0 &&
           tree) {
-        g_cdd_step_fail = k;
+        CDD_STEP_FAIL_BEGIN(k);
         g_cdd_last_alloc_err = cdd_transform_gnu(tree, &config);
         if (g_cdd_step_fail > 0)
           done_step = 1;
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
         tree = NULL;
       }
@@ -462,11 +462,11 @@ TEST test_gnu_standardizer_reach_100_percent_coverage(void) {
       int done_step = 0;
       if (cdd_cst_parse(az_span_create_from_str(nest_cap), &tree) == 0 &&
           tree) {
-        g_cdd_step_fail = k;
+        CDD_STEP_FAIL_BEGIN(k);
         g_cdd_last_alloc_err = cdd_transform_gnu(tree, &config);
         if (g_cdd_step_fail > 0)
           done_step = 1;
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
         tree = NULL;
       }

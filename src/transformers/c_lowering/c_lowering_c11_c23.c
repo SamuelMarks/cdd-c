@@ -32,14 +32,29 @@ static cdd_c_error_t c_low_is_c23_kw_ident_pos(struct c_lowering_ctx_t *ctx,
                                                const cdd_token_t *toks,
                                                size_t n, size_t idx,
                                                int is_constexpr,
-                                               int *out_is_ident) {
+                                               int *out_is_ident);
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_is_c23_kw_ident_pos`. */
+#define c_low_is_c23_kw_ident_pos(ctx, toks, n, idx, is_cx, out_id)            \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      c_low_is_c23_kw_ident_pos((ctx), (toks), (n), (idx), (is_cx), (out_id)))
+#endif
+
+/* Checks if `toks[idx]` (`nullptr` or `constexpr`) sits in a declaration or
+   identifier-only syntactic position. */
+static cdd_c_error_t(c_low_is_c23_kw_ident_pos)(struct c_lowering_ctx_t *ctx,
+                                                const cdd_token_t *toks,
+                                                size_t n, size_t idx,
+                                                int is_constexpr,
+                                                int *out_is_ident) {
   const cdd_token_t *prev = NULL;
   const cdd_token_t *next = NULL;
   size_t pk = 0;
   size_t nk = 0;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_ident = 0;
@@ -611,7 +626,7 @@ c_low_tu_mentions_bool(const struct c_lowering_ctx_t *ctx, int *out_has) {
     }
   }
 #ifdef CDD_BUILD_TESTS
-  if (*out_has && g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (*out_has && CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   return CDD_C_SUCCESS;
@@ -627,14 +642,26 @@ c_low_tu_mentions_bool(const struct c_lowering_ctx_t *ctx, int *out_has) {
  * @return CDD_C_SUCCESS or error code.
  */
 static NO_DISCARD cdd_c_error_t c_low_is_bool_type_str(
-    const cdd_cst_scope_t *sc, const char *type_str, int *out_is_bool) {
+    const cdd_cst_scope_t *sc, const char *type_str, int *out_is_bool);
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_is_bool_type_str`. */
+#define c_low_is_bool_type_str(sc, type_str, out_is_bool)                      \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_is_bool_type_str((sc), (type_str), (out_is_bool)))
+#endif
+
+/* Checks whether canonical C type string `type_str` resolves to scalar `_Bool`
+   or `bool`. */
+static NO_DISCARD
+cdd_c_error_t(c_low_is_bool_type_str)(const cdd_cst_scope_t *sc,
+                                      const char *type_str, int *out_is_bool) {
   static const char *const k_quals[] = {
       "const ",  "volatile ", "static ",     "extern ",   "register ",  "auto ",
       "inline ", "__inline ", "__inline__ ", "restrict ", "__restrict "};
   char cur[160];
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_bool = 0;
@@ -972,7 +999,7 @@ static NO_DISCARD cdd_c_error_t c_low_scan_comma_item(const cdd_token_t *toks,
   size_t k = start;
   int d = 0;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   while (k < limit) {
@@ -985,6 +1012,12 @@ static NO_DISCARD cdd_c_error_t c_low_scan_comma_item(const cdd_token_t *toks,
   *out_end = k;
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_scan_comma_item`. */
+#define c_low_scan_comma_item(toks, start, limit, out_end)                     \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_scan_comma_item((toks), (start), (limit), (out_end)))
+#endif
 
 /**
  * @brief Scans the unary cast-expression operand `toks[start..out_end)` of an

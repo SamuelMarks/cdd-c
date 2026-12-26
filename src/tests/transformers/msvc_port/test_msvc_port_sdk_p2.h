@@ -312,10 +312,10 @@ TEST test_msvc_port_ws5_7_7_dll_extern_data_annotation(void) {
         ASSERT_EQ(
             CDD_C_SUCCESS,
             cdd_cst_parse(az_span_create_from_str(k_77_faults[fi]), &tree));
-        g_cdd_step_fail = fk;
+        CDD_STEP_FAIL_BEGIN(fk);
         mrc = cdd_transform_msvc(tree, &cfg);
         rem = g_cdd_step_fail;
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
         tree = NULL;
         if (mrc == CDD_C_SUCCESS && rem > 0)
@@ -1091,10 +1091,10 @@ TEST test_msvc_port_ws5_7_6_w4_clean_lowering(void) {
       int rem76 = 0;
       ASSERT_EQ(CDD_C_SUCCESS,
                 cdd_cst_parse(az_span_create_from_str(k_wat_fi), &tree));
-      g_cdd_step_fail = pi;
+      CDD_STEP_FAIL_BEGIN(pi);
       frc76 = cdd_transform_msvc(tree, &cfg);
       rem76 = g_cdd_step_fail;
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
       ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
       tree = NULL;
       if (frc76 == CDD_C_SUCCESS && rem76 > 0)
@@ -1428,10 +1428,10 @@ TEST test_msvc_port_ws5_7_6_w4_clean_lowering(void) {
         ASSERT_EQ(
             CDD_C_SUCCESS,
             cdd_cst_parse(az_span_create_from_str(k_76_faults[ti]), &tree));
-        g_cdd_step_fail = fk;
+        CDD_STEP_FAIL_BEGIN(fk);
         frc = cdd_transform_msvc(tree, &cfg);
         rem = g_cdd_step_fail;
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
         tree = NULL;
         if (frc == CDD_C_SUCCESS && rem > 0)
@@ -1676,10 +1676,10 @@ TEST test_msvc_port_gawk_prefix_macros_and_rel_assert(void) {
         int rem = 0;
         ASSERT_EQ(CDD_C_SUCCESS,
                   cdd_cst_parse(az_span_create_from_str(k_srcs[si]), &tree));
-        g_cdd_step_fail = fk;
+        CDD_STEP_FAIL_BEGIN(fk);
         frc = cdd_transform_msvc(tree, &cfg);
         rem = g_cdd_step_fail;
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
         tree = NULL;
         if (frc == CDD_C_SUCCESS && rem > 0)

@@ -57,15 +57,15 @@ static NO_DISCARD cdd_c_error_t msvc_is_long_long_tok(const cdd_token_t *toks,
  * @brief Scans the unary/postfix operand of a C cast starting at `start_idx`
  * in `toks[0..total)`, returning its exclusive end token index in `out_end`.
  */
-NO_DISCARD cdd_c_error_t msvc_scan_cast_operand_end(const cdd_token_t *toks,
-                                                    size_t total,
-                                                    size_t start_idx,
-                                                    size_t *out_end) {
+NO_DISCARD cdd_c_error_t(msvc_scan_cast_operand_end)(const cdd_token_t *toks,
+                                                     size_t total,
+                                                     size_t start_idx,
+                                                     size_t *out_end) {
   size_t k = start_idx;
   int is_id = 0;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   while (k + 1 < total &&
@@ -128,10 +128,10 @@ NO_DISCARD cdd_c_error_t msvc_scan_cast_operand_end(const cdd_token_t *toks,
  * @brief Checks if `toks[rp_idx]` (`)`) closes an explicit pointer cast
  * `(<TypeTokens> *)`.
  */
-NO_DISCARD cdd_c_error_t msvc_is_ptr_cast_rparen(const cdd_token_t *toks,
-                                                 size_t rp_idx,
-                                                 int *out_is_pcast,
-                                                 size_t *out_lp_idx) {
+NO_DISCARD cdd_c_error_t(msvc_is_ptr_cast_rparen)(const cdd_token_t *toks,
+                                                  size_t rp_idx,
+                                                  int *out_is_pcast,
+                                                  size_t *out_lp_idx) {
   static const char *const k_pc_quals[] = {"const", "volatile", "__restrict",
                                            "restrict"};
   size_t star_i = rp_idx;
@@ -139,7 +139,7 @@ NO_DISCARD cdd_c_error_t msvc_is_ptr_cast_rparen(const cdd_token_t *toks,
   int pd = 1;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_pcast = 0;
@@ -232,7 +232,7 @@ static NO_DISCARD cdd_c_error_t msvc_match_str_long_cast(
   int n_signed = 0;
   int n_int = 0;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_rp_pos = lp_pos;
@@ -276,6 +276,13 @@ static NO_DISCARD cdd_c_error_t msvc_match_str_long_cast(
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `msvc_match_str_long_cast`. */
+#define msvc_match_str_long_cast(s, len, lp, rp, uns, matched)                 \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      msvc_match_str_long_cast((s), (len), (lp), (rp), (uns), (matched)))
+#endif
 
 /**
  * @brief Rewrites LLP64 pointer-truncating `(long)` / `(unsigned long)` (in any
@@ -534,7 +541,7 @@ msvc_is_opaque_ptr_typedef_name(const cdd_token_t *tok, int *out_is_ptr_td) {
       "LPSTR",     "LPCSTR", "LPWSTR",  "LPCWSTR", "va_list"};
   size_t k;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_ptr_td = 0;
@@ -549,6 +556,12 @@ msvc_is_opaque_ptr_typedef_name(const cdd_token_t *tok, int *out_is_ptr_td) {
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `msvc_is_opaque_ptr_typedef_name`. */
+#define msvc_is_opaque_ptr_typedef_name(tok, out_is_ptr_td)                    \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                msvc_is_opaque_ptr_typedef_name((tok), (out_is_ptr_td)))
+#endif
 
 /*
  * @brief Fallback pointer operand detector for `C4311` `(long)<ptr>` casts
@@ -719,7 +732,7 @@ NO_DISCARD cdd_c_error_t msvc_is_opaque_or_xhdr_ptr_operand(
  *  - `7`: 64-bit `int64_t` / `long long` / `__int64` / `ssize_t` / `ptrdiff_t`
  *         / `time_t` / `off_t`
  */
-NO_DISCARD cdd_c_error_t msvc_classify_decl_int_width(
+NO_DISCARD cdd_c_error_t(msvc_classify_decl_int_width)(
     const cdd_token_t *toks, size_t search_s, size_t search_e,
     const cdd_token_t *ident, int is_fn_ret, int *out_kind) {
   static const struct {
@@ -737,7 +750,7 @@ NO_DISCARD cdd_c_error_t msvc_classify_decl_int_width(
   int best_kind = 0;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_kind = 0;
@@ -847,13 +860,13 @@ NO_DISCARD cdd_c_error_t msvc_classify_decl_int_width(
  * site @p tok_idx (searching enclosing function first, then file-scope
  * declarations before @p tok_idx).
  */
-NO_DISCARD cdd_c_error_t msvc_lookup_var_int_width(
+NO_DISCARD cdd_c_error_t(msvc_lookup_var_int_width)(
     const cdd_token_t *toks, const struct msvc_fn_range_t *fn_ranges,
     size_t num_fns, size_t tok_idx, const cdd_token_t *ident, int *out_kind) {
   size_t fn_id = 0;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_kind = 0;

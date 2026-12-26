@@ -584,14 +584,14 @@ TEST test_gnu_standardizer_percolation_sweeps(void) {
       mctx.config = &cfg;
       ASSERT_EQ(CDD_C_SUCCESS,
                 cdd_cst_build_semantic_info_ex(tree, NULL, 0, &mctx.sem_env));
-      g_cdd_step_fail = 100000;
+      CDD_STEP_FAIL_BEGIN(100000);
       ASSERT_EQ(CDD_C_SUCCESS, gnu_standardize_asm_ctx(tree, &mctx));
       ASSERT_EQ(CDD_C_SUCCESS, gnu_standardize_builtins_ctx(tree, &mctx));
       ASSERT_EQ(CDD_C_SUCCESS, gnu_standardize_types_ctx(tree, &mctx));
       ASSERT_EQ(CDD_C_SUCCESS, gnu_standardize_expr_ctx(tree, &mctx));
       ASSERT_EQ(CDD_C_SUCCESS, gnu_standardize_unroll_ctx(tree, &mctx));
       total_steps = 100000 - g_cdd_step_fail;
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
       ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_scope_env_free(mctx.sem_env));
       ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
       tree = NULL;
@@ -606,7 +606,7 @@ TEST test_gnu_standardizer_percolation_sweeps(void) {
       lctx.config = &cfg;
       ASSERT_EQ(CDD_C_SUCCESS,
                 cdd_cst_build_semantic_info_ex(tree, NULL, 0, &lctx.sem_env));
-      g_cdd_step_fail = fi;
+      CDD_STEP_FAIL_BEGIN(fi);
       p_rc = gnu_standardize_asm_ctx(tree, &lctx);
       if (p_rc == CDD_C_SUCCESS)
         p_rc = gnu_standardize_builtins_ctx(tree, &lctx);
@@ -616,7 +616,7 @@ TEST test_gnu_standardizer_percolation_sweeps(void) {
         p_rc = gnu_standardize_expr_ctx(tree, &lctx);
       if (p_rc == CDD_C_SUCCESS)
         p_rc = gnu_standardize_unroll_ctx(tree, &lctx);
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
       g_cdd_last_alloc_err = p_rc;
       ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_scope_env_free(lctx.sem_env));
       ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
@@ -682,7 +682,7 @@ run_c2_fault_sweep_on_snip(const char *snip,
     rc = cdd_cst_build_semantic_info_ex(tree, NULL, 0, &mctx.sem_env);
     if (rc != CDD_C_SUCCESS)
       return cdd_c_keep_err(rc, cdd_cst_tree_free(tree));
-    g_cdd_step_fail = 100000;
+    CDD_STEP_FAIL_BEGIN(100000);
     m_rc = gnu_standardize_asm_ctx(tree, &mctx);
     if (m_rc == CDD_C_SUCCESS)
       m_rc = gnu_standardize_builtins_ctx(tree, &mctx);
@@ -695,7 +695,7 @@ run_c2_fault_sweep_on_snip(const char *snip,
     if (m_rc == CDD_C_SUCCESS)
       m_rc = gnu_standardize_unroll_ctx(tree, &mctx);
     total_steps = 100000 - g_cdd_step_fail;
-    g_cdd_step_fail = 0;
+    CDD_STEP_FAIL_BEGIN(0);
     rc = cdd_cst_scope_env_free(mctx.sem_env);
     rc = cdd_c_keep_err(rc, cdd_cst_tree_free(tree));
     if (rc != CDD_C_SUCCESS)
@@ -715,7 +715,7 @@ run_c2_fault_sweep_on_snip(const char *snip,
       rc = cdd_cst_build_semantic_info_ex(tree, NULL, 0, &lctx.sem_env);
       if (rc != CDD_C_SUCCESS)
         return cdd_c_keep_err(rc, cdd_cst_tree_free(tree));
-      g_cdd_step_fail = fi;
+      CDD_STEP_FAIL_BEGIN(fi);
       p_rc = gnu_standardize_asm_ctx(tree, &lctx);
       if (p_rc == CDD_C_SUCCESS)
         p_rc = gnu_standardize_builtins_ctx(tree, &lctx);
@@ -727,7 +727,7 @@ run_c2_fault_sweep_on_snip(const char *snip,
         p_rc = gnu_standardize_expr_ctx(tree, &lctx);
       if (p_rc == CDD_C_SUCCESS)
         p_rc = gnu_standardize_unroll_ctx(tree, &lctx);
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
       rc = cdd_cst_scope_env_free(lctx.sem_env);
       rc = cdd_c_keep_err(rc, cdd_cst_tree_free(tree));
       if (rc != CDD_C_SUCCESS)
@@ -1224,9 +1224,9 @@ TEST test_gnu_standardizer_c2_reproducer_branches_and_oom(void) {
                 az_span_create_from_str(
                     "int f(int x) { RET_MAC bad1(x) { x++; } return x; }\n"),
                 &rt));
-        g_cdd_step_fail = nfi;
+        CDD_STEP_FAIL_BEGIN(nfi);
         g_cdd_last_alloc_err = gnu_standardize_fn(rt);
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(rt));
       }
     }

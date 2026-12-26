@@ -49,7 +49,7 @@ static NO_DISCARD cdd_c_error_t c_low_check_field_top_const(
   *out_is_val_const = 0;
   unqual_ty[0] = '\0';
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
 
@@ -161,6 +161,13 @@ static NO_DISCARD cdd_c_error_t c_low_check_field_top_const(
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_check_field_top_const`. */
+#define c_low_check_field_top_const(ctx, sym, fnm, fp, pc, vc, ut, uc)         \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_check_field_top_const((ctx), (sym), (fnm), (fp), (pc),   \
+                                            (vc), (ut), (uc)))
+#endif
 
 /**
  * @brief Appends a C89 leaf field assignment `<lhs> = <rhs>;` onto `sb`, using
@@ -230,7 +237,7 @@ static NO_DISCARD cdd_c_error_t c_low_strip_one_arr_dim(const char *type_str,
   *out_is_arr = 0;
   out_elem_ty[0] = '\0';
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   lbr = strchr(type_str, '[');
@@ -244,6 +251,13 @@ static NO_DISCARD cdd_c_error_t c_low_strip_one_arr_dim(const char *type_str,
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_strip_one_arr_dim`. */
+#define c_low_strip_one_arr_dim(type_str, out_elem_ty, cap, out_is_arr)        \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      c_low_strip_one_arr_dim((type_str), (out_elem_ty), (cap), (out_is_arr)))
+#endif
 
 /**
  * @brief Checks whether `toks[vs..ve)` is a single `{ ... }` brace group and
@@ -1408,6 +1422,13 @@ static NO_DISCARD cdd_c_error_t c_low_is_sym_ready_before_tok(
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_check_field_top_const`. */
+#define c_low_check_field_top_const(ctx, sym, fnm, fp, pc, vc, ut, uc)         \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_check_field_top_const((ctx), (sym), (fnm), (fp), (pc),   \
+                                            (vc), (ut), (uc)))
+#endif
 
 /**
  * @brief Rewrites one `#define` compound-literal macro entry `mac` into a C89

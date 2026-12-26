@@ -86,13 +86,19 @@ TEST test_cdd_c_strerror(void) {
               cdd_step_fail_hit_ptr(NULL, 10, 20, CDD_C_ERROR_IO));
     ASSERT_EQ(CDD_C_SUCCESS,
               cdd_step_fail_hit_ptr(&custom_ctr, 10, 20, CDD_C_ERROR_IO));
-    CDD_STEP_FAIL_BEGIN(7);
+    CDD_STEP_FAIL_BEGIN(9);
     for (hit_i = 0; hit_i < 9; hit_i++) {
+      rc = cdd_step_fail_hit(111, 0);
+      ASSERT_EQ(CDD_C_SUCCESS, rc);
+    }
+    /* Capped at 6 decrements for untagged `(111, 0)`: 9 - 6 == 3 */
+    ASSERT_EQ(3, g_cdd_step_fail);
+    for (hit_i = 0; hit_i < 4; hit_i++) {
       g_cdd_step_caller_id = 777;
       rc = cdd_step_fail_hit(111, 0);
       ASSERT_EQ(CDD_C_SUCCESS, rc);
     }
-    /* Capped at 6 decrements for identical `(111, 777)`: 7 - 6 == 1 */
+    /* Capped at 2 decrements for caller-tagged `(111, 777)`: 3 - 2 == 1 */
     ASSERT_EQ(1, g_cdd_step_fail);
     ASSERT_EQ(CDD_C_ERROR_UNKNOWN,
               CDD_STEP_CALL(888, cdd_step_fail_hit(111, 0)));

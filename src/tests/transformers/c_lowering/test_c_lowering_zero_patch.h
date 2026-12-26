@@ -302,9 +302,9 @@ TEST test_c_lowering_zero_patch_branch_completion(void) {
         g_cdd_last_alloc_err =
             cdd_cst_parse(az_span_create_from_str(k_redis_dict), &tree);
         if (tree) {
-          g_cdd_step_fail = fk;
+          CDD_STEP_FAIL_BEGIN(fk);
           frc = cdd_transform_c_lowering(tree, &cfg);
-          g_cdd_step_fail = 0;
+          CDD_STEP_FAIL_BEGIN(0);
           g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
           if (frc == CDD_C_SUCCESS)
             break;

@@ -693,18 +693,18 @@ TEST test_cdd_transform_safe_crt_percolation_sweeps(void) {
 
   ASSERT_EQ(CDD_C_SUCCESS,
             cdd_cst_parse(az_span_create_from_str(src_all9), &tree));
-  g_cdd_step_fail = 100000;
+  CDD_STEP_FAIL_BEGIN(100000);
   ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_safe_crt(tree, &cfg));
   total_steps = 100000 - g_cdd_step_fail;
-  g_cdd_step_fail = 0;
+  CDD_STEP_FAIL_BEGIN(0);
   ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
 
   for (s = 1; s <= total_steps + 5; ++s) {
     ASSERT_EQ(CDD_C_SUCCESS,
               cdd_cst_parse(az_span_create_from_str(src_all9), &tree));
-    g_cdd_step_fail = s;
+    CDD_STEP_FAIL_BEGIN(s);
     g_cdd_last_alloc_err = cdd_transform_safe_crt(tree, &cfg);
-    g_cdd_step_fail = 0;
+    CDD_STEP_FAIL_BEGIN(0);
     ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
   }
   for (s = 1; s <= 350; ++s) {

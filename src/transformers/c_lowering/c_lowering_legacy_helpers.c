@@ -16,10 +16,10 @@
 #endif
 
 /* See c_lowering_legacy_internal.h for `c_low_sym_has_fields` documentation. */
-NO_DISCARD cdd_c_error_t c_low_sym_has_fields(const cdd_cst_symbol_t *sym,
-                                              int *out_has) {
+NO_DISCARD cdd_c_error_t(c_low_sym_has_fields)(const cdd_cst_symbol_t *sym,
+                                               int *out_has) {
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_has = (sym != NULL && sym->fields != NULL) ? 1 : 0;
@@ -62,14 +62,14 @@ NO_DISCARD cdd_c_error_t(c_low_is_init_sep_or_pp)(const cdd_token_t *tok,
 
 /* See c_lowering_legacy_internal.h for `c_low_is_whole_call_item`
  * documentation. */
-NO_DISCARD cdd_c_error_t c_low_is_whole_call_item(const cdd_token_t *toks,
-                                                  size_t vs, size_t ve,
-                                                  int *out_is_call) {
+NO_DISCARD cdd_c_error_t(c_low_is_whole_call_item)(const cdd_token_t *toks,
+                                                   size_t vs, size_t ve,
+                                                   int *out_is_call) {
   int is_id = 0;
   size_t md = 0;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_call = 0;
@@ -91,13 +91,13 @@ NO_DISCARD cdd_c_error_t c_low_is_whole_call_item(const cdd_token_t *toks,
 
 /* See c_lowering_legacy_internal.h for `c_low_find_top_assign` documentation.
  */
-NO_DISCARD cdd_c_error_t c_low_find_top_assign(const cdd_token_t *toks,
-                                               size_t start, size_t ve,
-                                               size_t *out_eq) {
+NO_DISCARD cdd_c_error_t(c_low_find_top_assign)(const cdd_token_t *toks,
+                                                size_t start, size_t ve,
+                                                size_t *out_eq) {
   size_t eq_k = start;
   int dpd = 0;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   while (eq_k < ve) {
@@ -159,15 +159,16 @@ cdd_c_error_t c_low_insert_after_lbrace(cdd_cst_tree_t *tree, cdd_token_t *tok,
 
 /* See c_lowering_legacy_internal.h for `c_low_node_tok_bounds` documentation.
  */
-NO_DISCARD cdd_c_error_t c_low_node_tok_bounds(const cdd_cst_tree_t *tree,
-                                               const cdd_cst_node_t *node,
-                                               size_t *io_first,
-                                               size_t *io_last, int *io_found) {
+NO_DISCARD cdd_c_error_t(c_low_node_tok_bounds)(const cdd_cst_tree_t *tree,
+                                                const cdd_cst_node_t *node,
+                                                size_t *io_first,
+                                                size_t *io_last,
+                                                int *io_found) {
   size_t i;
   const cdd_token_t *base;
   size_t n_base;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   base = tree->base_tokens->tokens;
@@ -273,6 +274,19 @@ NO_DISCARD cdd_c_error_t(c_low_is_const_qual_tok)(const cdd_token_t *tok,
  */
 static NO_DISCARD cdd_c_error_t c_low_macro_body_is_type(
     const struct c_lowering_ctx_t *ctx, const cdd_cst_scope_t *sc,
+    const char *body, int depth, int *out_is_ty);
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_macro_body_is_type`. */
+#define c_low_macro_body_is_type(ctx, sc, body, depth, out_is_ty)              \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      c_low_macro_body_is_type((ctx), (sc), (body), (depth), (out_is_ty)))
+#endif
+
+/* Checks if an object-like `#define` macro replacement body expands purely to
+   valid C type specifiers. */
+static NO_DISCARD cdd_c_error_t(c_low_macro_body_is_type)(
+    const struct c_lowering_ctx_t *ctx, const cdd_cst_scope_t *sc,
     const char *body, int depth, int *out_is_ty) {
   size_t len = strlen(body);
   size_t p = 0;
@@ -280,7 +294,7 @@ static NO_DISCARD cdd_c_error_t c_low_macro_body_is_type(
   int after_tag = 0;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_ty = 0;
@@ -741,15 +755,16 @@ cdd_c_error_t(c_low_is_syntactic_decl_head)(const struct c_lowering_ctx_t *ctx,
 
 /* See c_lowering_legacy_internal.h for `c_low_is_const_init_expr`
  * documentation. */
-NO_DISCARD cdd_c_error_t c_low_is_const_init_expr(
-    const struct c_lowering_ctx_t *ctx, const cdd_token_t *toks, size_t s,
-    size_t e_excl, int *out_is_const) {
+NO_DISCARD
+cdd_c_error_t(c_low_is_const_init_expr)(const struct c_lowering_ctx_t *ctx,
+                                        const cdd_token_t *toks, size_t s,
+                                        size_t e_excl, int *out_is_const) {
   size_t k;
   int dead_if_d = 0;
   const cdd_cst_scope_t *cur_sc = NULL;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_const = 1;
@@ -961,7 +976,7 @@ c_low_ci_peek_binop(const struct c_low_ci_state_t *st, int *out_prec,
   enum cdd_token_kind_t k = t->kind;
   char c = (char)t->start[0];
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_prec = 0;
@@ -1041,6 +1056,12 @@ c_low_ci_peek_binop(const struct c_low_ci_state_t *st, int *out_prec,
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_ci_peek_binop`. */
+#define c_low_ci_peek_binop(st, out_prec, out_op, out_width)                   \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_ci_peek_binop((st), (out_prec), (out_op), (out_width)))
+#endif
 
 /**
  * @brief Advances `st->pos` past an unevaluated short-circuited subexpression
@@ -1055,6 +1076,10 @@ static NO_DISCARD cdd_c_error_t c_low_ci_skip_dead(struct c_low_ci_state_t *st,
   int pd = 0;
   int qd = 0;
   cdd_c_error_t rc;
+#ifdef CDD_BUILD_TESTS
+  if (CDD_STEP_FAIL_TRIGGERED())
+    return CDD_C_ERROR_UNKNOWN;
+#endif
   while (st->pos < st->end) {
     const cdd_token_t *t;
     rc = c_low_next_nz(st->toks, st->pos, st->end, &st->pos);
@@ -1108,6 +1133,29 @@ static NO_DISCARD cdd_c_error_t c_low_ci_skip_dead(struct c_low_ci_state_t *st,
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_ci_skip_dead`. */
+#define c_low_ci_skip_dead(st, min_prec)                                       \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_ci_skip_dead((st), (min_prec)))
+#endif
+
+/**
+ * @brief Precedence-climbing evaluator for constant integer expressions.
+ *
+ * @param[in,out] st Constant-expression parser state.
+ * @param[in] min_prec Minimum binary operator precedence (`1..13`).
+ * @param[out] out_val Evaluated expression value.
+ * @return CDD_C_SUCCESS or error code.
+ */
+static NO_DISCARD cdd_c_error_t c_low_eval_ci_prec(struct c_low_ci_state_t *st,
+                                                   int min_prec, long *out_val);
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_eval_ci_prec`. */
+#define c_low_eval_ci_prec(st, min_prec, out_val)                              \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_eval_ci_prec((st), (min_prec), (out_val)))
+#endif
 
 /**
  * @brief Evaluates a unary or primary integer constant operand at `st->pos`.
@@ -1292,19 +1340,17 @@ c_low_eval_ci_primary(struct c_low_ci_state_t *st, long *out_val) {
   return CDD_C_SUCCESS;
 }
 
-/**
- * @brief Precedence-climbing evaluator for constant integer expressions.
- *
- * @param[in,out] st Constant-expression parser state.
- * @param[in] min_prec Minimum binary operator precedence (`1..13`).
- * @param[out] out_val Evaluated expression value.
- * @return CDD_C_SUCCESS or error code.
- */
-static NO_DISCARD cdd_c_error_t c_low_eval_ci_prec(struct c_low_ci_state_t *st,
-                                                   int min_prec,
-                                                   long *out_val) {
+/* Precedence-climbing evaluator for constant integer expressions. */
+static NO_DISCARD cdd_c_error_t(c_low_eval_ci_prec)(struct c_low_ci_state_t *st,
+                                                    int min_prec,
+                                                    long *out_val) {
   long lhs = 0;
-  cdd_c_error_t rc = c_low_eval_ci_primary(st, &lhs);
+  cdd_c_error_t rc;
+#ifdef CDD_BUILD_TESTS
+  if (CDD_STEP_FAIL_TRIGGERED())
+    return CDD_C_ERROR_UNKNOWN;
+#endif
+  rc = c_low_eval_ci_primary(st, &lhs);
   if (rc != CDD_C_SUCCESS || !st->ok) {
     *out_val = 0;
     return rc;
@@ -1458,16 +1504,18 @@ static NO_DISCARD cdd_c_error_t c_low_eval_ci_prec(struct c_low_ci_state_t *st,
  * @param[out] out_ok Set to 1 if evaluated to a constant integer.
  * @return CDD_C_SUCCESS or error code.
  */
-cdd_c_error_t c_low_eval_const_int_expr(const struct c_lowering_ctx_t *ctx,
-                                        const struct c_low_macro_tab_t *mac_tab,
-                                        const cdd_cst_scope_t *scope,
-                                        const cdd_token_t *toks, size_t s,
-                                        size_t e_excl, int depth, long *out_val,
-                                        int *out_ok) {
+cdd_c_error_t(c_low_eval_const_int_expr)(
+    const struct c_lowering_ctx_t *ctx, const struct c_low_macro_tab_t *mac_tab,
+    const cdd_cst_scope_t *scope, const cdd_token_t *toks, size_t s,
+    size_t e_excl, int depth, long *out_val, int *out_ok) {
   struct c_low_ci_state_t st;
   long val = 0;
   size_t rem = 0;
   cdd_c_error_t rc;
+#ifdef CDD_BUILD_TESTS
+  if (CDD_STEP_FAIL_TRIGGERED())
+    return CDD_C_ERROR_UNKNOWN;
+#endif
   *out_val = 0;
   *out_ok = 0;
   st.ctx = ctx;
@@ -1493,13 +1541,13 @@ cdd_c_error_t c_low_eval_const_int_expr(const struct c_lowering_ctx_t *ctx,
 
 /* See c_lowering_legacy_internal.h for `c_low_find_range_ellipsis`
  * documentation. */
-NO_DISCARD cdd_c_error_t c_low_find_range_ellipsis(const cdd_token_t *toks,
-                                                   size_t lo, size_t hi,
-                                                   size_t *out_dot3,
-                                                   int *out_is_rng) {
+NO_DISCARD cdd_c_error_t(c_low_find_range_ellipsis)(const cdd_token_t *toks,
+                                                    size_t lo, size_t hi,
+                                                    size_t *out_dot3,
+                                                    int *out_is_rng) {
   size_t d = lo;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_rng = 0;

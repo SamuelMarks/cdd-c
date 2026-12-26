@@ -270,7 +270,7 @@ c_low_remove_undef_tok(struct c_low_macro_tab_t *tab, const cdd_token_t *tok) {
   size_t p = 0, ns, ne, i;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   rc = c_low_skip_hspace(s, 1, len, &p);
@@ -304,6 +304,12 @@ c_low_remove_undef_tok(struct c_low_macro_tab_t *tab, const cdd_token_t *tok) {
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_remove_undef_tok`. */
+#define c_low_remove_undef_tok(tab, tok)                                       \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_remove_undef_tok((tab), (tok)))
+#endif
 
 /**
  * @brief Extracts the header path and quote kind from a `#include` token.
@@ -326,7 +332,7 @@ static NO_DISCARD cdd_c_error_t c_low_parse_include_tok(const cdd_token_t *tok,
   char end_ch;
   size_t hs;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_quoted = 0;
@@ -348,6 +354,13 @@ static NO_DISCARD cdd_c_error_t c_low_parse_include_tok(const cdd_token_t *tok,
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_parse_include_tok`. */
+#define c_low_parse_include_tok(tok, out_hdr, hdr_cap, out_quoted, out_ok)     \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_parse_include_tok((tok), (out_hdr), (hdr_cap),           \
+                                        (out_quoted), (out_ok)))
+#endif
 
 /**
  * @brief Detects whether `toks[0..limit)` is wrapped in a single top-level
@@ -363,7 +376,7 @@ static NO_DISCARD cdd_c_error_t c_low_detect_wrap_guard(const cdd_token_t *toks,
                                                         size_t limit,
                                                         int *out_guard_base) {
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_guard_base = 0;
@@ -399,6 +412,12 @@ static NO_DISCARD cdd_c_error_t c_low_detect_wrap_guard(const cdd_token_t *toks,
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_detect_wrap_guard`. */
+#define c_low_detect_wrap_guard(toks, limit, out_guard_base)                   \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_detect_wrap_guard((toks), (limit), (out_guard_base)))
+#endif
 
 /**
  * @brief Recursively collects `#define` directives from a reachable local or
@@ -998,16 +1017,17 @@ fail:;
 }
 
 /* See c_lowering_legacy_internal.h for `c_low_alt_root_lb` documentation. */
-NO_DISCARD cdd_c_error_t
-c_low_alt_root_lb(const struct c_low_alt_pair_t *alt_pairs, size_t num_pairs,
-                  size_t lb_idx, size_t *out_root) {
+NO_DISCARD
+cdd_c_error_t(c_low_alt_root_lb)(const struct c_low_alt_pair_t *alt_pairs,
+                                 size_t num_pairs, size_t lb_idx,
+                                 size_t *out_root) {
   size_t cur = lb_idx;
   size_t guard;
   size_t max_p = 16u;
   size_t cap = (size_t)(num_pairs < max_p) * num_pairs +
                (size_t)(num_pairs >= max_p) * max_p;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   for (guard = 0; guard < cap; guard++) {
@@ -1074,7 +1094,7 @@ static NO_DISCARD cdd_c_error_t c_low_extract_pp_line(const cdd_token_t *tok,
   size_t len = tok->length;
   size_t off = 0;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   while (off < len && tok->start[off] != '#')
@@ -1086,16 +1106,23 @@ static NO_DISCARD cdd_c_error_t c_low_extract_pp_line(const cdd_token_t *tok,
   buf[len] = '\0';
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_extract_pp_line`. */
+#define c_low_extract_pp_line(tok, buf, cap)                                   \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_extract_pp_line((tok), (buf), (cap)))
+#endif
 
 /* See c_lowering_legacy_internal.h for `c_low_step_pp_stack` documentation. */
-NO_DISCARD cdd_c_error_t c_low_step_pp_stack(
-    const cdd_token_t *tok, size_t tok_idx, struct c_low_pp_frame_t *stack,
-    int *io_depth, unsigned int *io_next_gid,
-    struct c_low_macro_tab_t *local_defs) {
+NO_DISCARD
+cdd_c_error_t(c_low_step_pp_stack)(const cdd_token_t *tok, size_t tok_idx,
+                                   struct c_low_pp_frame_t *stack,
+                                   int *io_depth, unsigned int *io_next_gid,
+                                   struct c_low_macro_tab_t *local_defs) {
   enum cdd_token_kind_t pk = tok->kind;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   if (pk == CDD_TOKEN_PREPROC_IFDEF || pk == CDD_TOKEN_PREPROC_IFNDEF) {
@@ -1141,14 +1168,14 @@ NO_DISCARD cdd_c_error_t c_low_step_pp_stack(
 
 /* See c_lowering_legacy_internal.h for `c_low_replay_pp_range` documentation.
  */
-NO_DISCARD cdd_c_error_t c_low_replay_pp_range(
+NO_DISCARD cdd_c_error_t(c_low_replay_pp_range)(
     const cdd_token_t *toks, size_t from_idx, size_t to_excl,
     struct c_low_pp_frame_t *stack, int *io_depth, unsigned int *io_next_gid,
     struct c_low_macro_tab_t *local_defs) {
   size_t k;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   for (k = from_idx; k < to_excl; k++) {
@@ -1226,11 +1253,11 @@ c_low_emit_pp_decl(struct c_low_strbuf_t *sb, struct c_low_pp_emit_t *em,
 }
 
 /* See c_lowering_legacy_internal.h for `c_low_flush_pp_emit` documentation. */
-NO_DISCARD cdd_c_error_t c_low_flush_pp_emit(struct c_low_strbuf_t *sb,
-                                             struct c_low_pp_emit_t *em) {
+NO_DISCARD cdd_c_error_t(c_low_flush_pp_emit)(struct c_low_strbuf_t *sb,
+                                              struct c_low_pp_emit_t *em) {
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   while (em->depth > 0) {
@@ -1258,7 +1285,7 @@ static NO_DISCARD cdd_c_error_t c_low_is_char_base_type(const char *bty,
       "wchar_t", "char8_t",     "char16_t",      "char32_t"};
   size_t k;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_ch = 0;
@@ -1270,6 +1297,12 @@ static NO_DISCARD cdd_c_error_t c_low_is_char_base_type(const char *bty,
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_is_char_base_type`. */
+#define c_low_is_char_base_type(bty, out_is_ch)                                \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_is_char_base_type((bty), (out_is_ch)))
+#endif
 
 /* See c_lowering_legacy_internal.h for `c_low_parse_str_array_init`
  * documentation. */

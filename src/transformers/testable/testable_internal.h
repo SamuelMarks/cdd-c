@@ -157,6 +157,12 @@ NO_DISCARD cdd_c_error_t cdd_tst_tok_kw_flags(const cdd_token_t *tk,
  */
 NO_DISCARD cdd_c_error_t cdd_tst_is_user_ident(const cdd_token_t *tk,
                                                int *out_ok);
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `cdd_tst_is_user_ident`. */
+#define cdd_tst_is_user_ident(tk, out_ok)                                      \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                cdd_tst_is_user_ident((tk), (out_ok)))
+#endif
 
 /**
  * @brief Releases all heap memory owned by preprocessor stack `st`.
@@ -316,6 +322,45 @@ NO_DISCARD cdd_c_error_t cdd_testable_hoist_local_statics(cdd_cst_tree_t *tree);
 NO_DISCARD cdd_c_error_t cdd_testable_emit_reset_function(
     cdd_cst_tree_t *tree, const cdd_transform_config_t *config,
     const struct tst_live_drain_t *drains, size_t num_drains);
+
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `cdd_tst_strndup`. */
+#define cdd_tst_strndup(src, len, out_str)                                     \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                cdd_tst_strndup((src), (len), (out_str)))
+/** @brief Callsite-tracking wrapper for `cdd_tst_tok_kw_flags`. */
+#define cdd_tst_tok_kw_flags(tk, out_flags)                                    \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                cdd_tst_tok_kw_flags((tk), (out_flags)))
+/** @brief Callsite-tracking wrapper for `cdd_tst_pp_stack_step`. */
+#define cdd_tst_pp_stack_step(st, tk, saw_code_tok)                            \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                cdd_tst_pp_stack_step((st), (tk), (saw_code_tok)))
+/** @brief Callsite-tracking wrapper for `cdd_tst_pp_build_guard`. */
+#define cdd_tst_pp_build_guard(st, base, out_guard)                            \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                cdd_tst_pp_build_guard((st), (base), (out_guard)))
+/** @brief Callsite-tracking wrapper for `cdd_tst_scan_decl_specs`. */
+#define cdd_tst_scan_decl_specs(toks, start, limit, fl, td, untag, sp_end)     \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                cdd_tst_scan_decl_specs((toks), (start), (limit), (fl), (td),  \
+                                        (untag), (sp_end)))
+/** @brief Callsite-tracking wrapper for `cdd_tst_analyze_declarator`. */
+#define cdd_tst_analyze_declarator(toks, ds, de, sc, vi, fn, ar, pc, tc)       \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                cdd_tst_analyze_declarator((toks), (ds), (de), (sc), (vi),     \
+                                           (fn), (ar), (pc), (tc)))
+/** @brief Callsite-tracking wrapper for `cdd_tst_has_top_level_ident`. */
+#define cdd_tst_has_top_level_ident(toks, ntoks, sym_name, out_has)            \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      cdd_tst_has_top_level_ident((toks), (ntoks), (sym_name), (out_has)))
+/** @brief Callsite-tracking wrapper for `cdd_tst_scan_top_item`. */
+#define cdd_tst_scan_top_item(toks, ntoks, item_s, fn, fni, lp, rp, lb, end)   \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                cdd_tst_scan_top_item((toks), (ntoks), (item_s), (fn), (fni),  \
+                                      (lp), (rp), (lb), (end)))
+#endif
 
 #ifdef __cplusplus
 }

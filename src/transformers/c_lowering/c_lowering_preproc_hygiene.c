@@ -27,7 +27,19 @@
  */
 static cdd_c_error_t c_low_eval_has_include(const struct c_lowering_ctx_t *ctx,
                                             const char *hdr, int is_quoted,
-                                            int *out_found) {
+                                            int *out_found);
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_eval_has_include`. */
+#define c_low_eval_has_include(ctx, hdr, is_quoted, out_found)                 \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      c_low_eval_has_include((ctx), (hdr), (is_quoted), (out_found)))
+#endif
+
+/* Evaluates `__has_include(<hdr>)` or `__has_include("hdr")`. */
+static cdd_c_error_t(c_low_eval_has_include)(const struct c_lowering_ctx_t *ctx,
+                                             const char *hdr, int is_quoted,
+                                             int *out_found) {
   static const char *const k_std_watcom_hdrs[] = {
       "alloca.h",   "assert.h",   "conio.h",     "ctype.h",     "direct.h",
       "dos.h",      "errno.h",    "fcntl.h",     "fenv.h",      "float.h",
@@ -40,7 +52,7 @@ static cdd_c_error_t c_low_eval_has_include(const struct c_lowering_ctx_t *ctx,
   size_t i;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_found = 0;
@@ -313,7 +325,7 @@ static cdd_c_error_t c_low_classify_const_pp_if(const cdd_token_t *tok,
   int has_if = 0;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_val = -1;
@@ -347,6 +359,12 @@ static cdd_c_error_t c_low_classify_const_pp_if(const cdd_token_t *tok,
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_classify_const_pp_if`. */
+#define c_low_classify_const_pp_if(tok, out_val)                               \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_classify_const_pp_if((tok), (out_val)))
+#endif
 
 /**
  * @brief Metadata for a top-level `#if ... #endif` block inside a macro call
@@ -535,7 +553,7 @@ static NO_DISCARD cdd_c_error_t c_low_body_has_defined_op(const char *s,
   size_t k = start;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_has = 0;
@@ -571,6 +589,12 @@ static NO_DISCARD cdd_c_error_t c_low_body_has_defined_op(const char *s,
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_body_has_defined_op`. */
+#define c_low_body_has_defined_op(s, start, len, out_has)                      \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_body_has_defined_op((s), (start), (len), (out_has)))
+#endif
 
 /**
  * @brief Flattens a multi-line preprocessor expression `s[start..len)` into a

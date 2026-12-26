@@ -172,7 +172,7 @@ static cdd_c_error_t cst_check_is_record_lbrace(const cdd_token_list_t *list,
   size_t k = lbrace_pos;
   int saw_tag = 0;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_rec = 0;
@@ -210,6 +210,12 @@ static cdd_c_error_t cst_check_is_record_lbrace(const cdd_token_list_t *list,
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `cst_check_is_record_lbrace`. */
+#define cst_check_is_record_lbrace(list, lbrace_pos, out_is_rec)               \
+  CDD_STEP_CALL(0x610000 ^ __LINE__, cst_check_is_record_lbrace(               \
+                                         (list), (lbrace_pos), (out_is_rec)))
+#endif
 
 /**
  * @brief Parses a brace-delimited block (`{ ... }`) and its inner statements.
@@ -404,7 +410,7 @@ static cdd_c_error_t cst_has_unguarded_rbrace(const cdd_token_list_t *list,
   int la_pp = 0;
   int la_save[16];
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_has = 0;
@@ -431,6 +437,12 @@ static cdd_c_error_t cst_has_unguarded_rbrace(const cdd_token_list_t *list,
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `cst_has_unguarded_rbrace`. */
+#define cst_has_unguarded_rbrace(list, open_pos, out_has)                      \
+  CDD_STEP_CALL(0x610000 ^ __LINE__,                                           \
+                cst_has_unguarded_rbrace((list), (open_pos), (out_has)))
+#endif
 
 /**
  * @brief Parses a single declaration, preprocessor directive, or statement from

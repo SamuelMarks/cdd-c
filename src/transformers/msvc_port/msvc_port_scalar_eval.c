@@ -21,9 +21,10 @@
  * resolves `out_info` (`kind`, `rank`, `is_unsigned`, `surface`) across
  * built-in scalar types and `scope` typedef chains.
  */
-NO_DISCARD cdd_c_error_t
-msvc_classify_type_str(const cdd_cst_scope_t *scope, const char *raw_ty,
-                       struct msvc_scalar_type_t *out_info) {
+NO_DISCARD
+cdd_c_error_t(msvc_classify_type_str)(const cdd_cst_scope_t *scope,
+                                      const char *raw_ty,
+                                      struct msvc_scalar_type_t *out_info) {
   static const struct {
     const char *name;
     int kind;
@@ -140,7 +141,7 @@ msvc_classify_type_str(const cdd_cst_scope_t *scope, const char *raw_ty,
   int hops;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   memset(out_info, 0, sizeof(*out_info));
@@ -747,7 +748,7 @@ static NO_DISCARD cdd_c_error_t msvc_has_known_member_field(
   const cdd_cst_scope_t *sc;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_found = 0;
@@ -782,11 +783,18 @@ static NO_DISCARD cdd_c_error_t msvc_has_known_member_field(
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `msvc_has_known_member_field`. */
+#define msvc_has_known_member_field(cur_sc, field_tok, require_int, out_found) \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                msvc_has_known_member_field((cur_sc), (field_tok),             \
+                                            (require_int), (out_found)))
+#endif
 
 /*
  * @brief Internal macro-aware implementation of `msvc_eval_span_scalar_type`.
  */
-NO_DISCARD cdd_c_error_t msvc_eval_span_scalar_type_ex(
+NO_DISCARD cdd_c_error_t(msvc_eval_span_scalar_type_ex)(
     const cdd_token_t *toks, const struct msvc_fn_range_t *fn_ranges,
     size_t num_fns, const cdd_cst_scope_env_t *sem_env,
     const struct msvc_tu_macro_info_t *minfo, size_t es, size_t ee,
@@ -845,7 +853,7 @@ NO_DISCARD cdd_c_error_t msvc_eval_span_scalar_type_ex(
   char top_bin_ch = '\0';
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   memset(out_info, 0, sizeof(*out_info));
@@ -1458,12 +1466,12 @@ NO_DISCARD cdd_c_error_t msvc_eval_span_scalar_type_ex(
  * `p1 - p2` -> `ptrdiff_t`, and ISO C integer promotion on narrow `char`/
  * `short` arithmetic (`c1 + c2` -> `int`).
  */
-C_CDD_EXPORT NO_DISCARD cdd_c_error_t msvc_eval_span_scalar_type(
+C_CDD_EXPORT NO_DISCARD cdd_c_error_t(msvc_eval_span_scalar_type)(
     const cdd_token_t *toks, const struct msvc_fn_range_t *fn_ranges,
     size_t num_fns, const cdd_cst_scope_env_t *sem_env, size_t es, size_t ee,
     struct msvc_scalar_type_t *out_info, int *out_is_const_nonneg,
     int *out_is_neg_lit) {
-  return msvc_eval_span_scalar_type_ex(toks, fn_ranges, num_fns, sem_env, NULL,
-                                       es, ee, out_info, out_is_const_nonneg,
-                                       out_is_neg_lit);
+  return (msvc_eval_span_scalar_type_ex)(toks, fn_ranges, num_fns, sem_env,
+                                         NULL, es, ee, out_info,
+                                         out_is_const_nonneg, out_is_neg_lit);
 }

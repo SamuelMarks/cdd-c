@@ -149,7 +149,7 @@ static cdd_c_error_t c_low_find_complex_var(const struct c_lowering_ctx_t *ctx,
                                             int *out_is_flt, int *out_found) {
   size_t k;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_flt = 0;
@@ -164,6 +164,13 @@ static cdd_c_error_t c_low_find_complex_var(const struct c_lowering_ctx_t *ctx,
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_find_complex_var`. */
+#define c_low_find_complex_var(ctx, s, len, out_is_flt, out_found)             \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      c_low_find_complex_var((ctx), (s), (len), (out_is_flt), (out_found)))
+#endif
 
 /**
  * @brief Lowers C99 `_Complex` / `<complex.h>` types, imaginary literals, and

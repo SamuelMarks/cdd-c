@@ -291,10 +291,10 @@ TEST test_c_lowering_ws5_73_packed_atomic_u8_and_mem_casts(void) {
         ASSERT_EQ(
             CDD_C_SUCCESS,
             cdd_cst_parse(az_span_create_from_str(k_oom_defs[di]), &tree));
-        g_cdd_step_fail = fk;
+        CDD_STEP_FAIL_BEGIN(fk);
         frc = cdd_transform_c_lowering(tree, &cfg);
         rem = g_cdd_step_fail;
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
         tree = NULL;
         if (frc == CDD_C_SUCCESS && rem > 0)
@@ -502,10 +502,10 @@ TEST test_c_lowering_ws5_75_preproc_c4067_c5106(void) {
         ASSERT_EQ(
             CDD_C_SUCCESS,
             cdd_cst_parse(az_span_create_from_str(k_75_faults[fi]), &tree));
-        g_cdd_step_fail = fk;
+        CDD_STEP_FAIL_BEGIN(fk);
         frc = cdd_transform_c_lowering(tree, &cfg);
         rem = g_cdd_step_fail;
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
         tree = NULL;
         if (frc == CDD_C_SUCCESS && rem > 0)
@@ -657,10 +657,10 @@ TEST test_c_lowering_split_pp_rparen_and_hoisted_struct_arr(void) {
         int rem = 0;
         ASSERT_EQ(CDD_C_SUCCESS,
                   cdd_cst_parse(az_span_create_from_str(k_guard_cl), &tree));
-        g_cdd_step_fail = fk;
+        CDD_STEP_FAIL_BEGIN(fk);
         frc = cdd_transform_c_lowering(tree, &cfg);
         rem = g_cdd_step_fail;
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
         tree = NULL;
         if (frc == CDD_C_SUCCESS && rem > 0)
@@ -678,10 +678,10 @@ TEST test_c_lowering_split_pp_rparen_and_hoisted_struct_arr(void) {
       int rem = 0;
       ASSERT_EQ(CDD_C_SUCCESS,
                 cdd_cst_parse(az_span_create_from_str(src), &tree));
-      g_cdd_step_fail = fk;
+      CDD_STEP_FAIL_BEGIN(fk);
       frc = cdd_transform_c_lowering(tree, &cfg);
       rem = g_cdd_step_fail;
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
       ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
       tree = NULL;
       if (frc == CDD_C_SUCCESS && rem > 0)
@@ -903,10 +903,10 @@ TEST test_c_lowering_gawk_extern_c_bool_splice_agg_and_dw(void) {
         int rem = 0;
         ASSERT_EQ(CDD_C_SUCCESS,
                   cdd_cst_parse(az_span_create_from_str(k_pkg_tu), &tree));
-        g_cdd_step_fail = fk;
+        CDD_STEP_FAIL_BEGIN(fk);
         frc = cdd_transform_c_lowering(tree, &cfg);
         rem = g_cdd_step_fail;
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
         tree = NULL;
         if (frc == CDD_C_SUCCESS && rem > 0)
@@ -935,10 +935,10 @@ TEST test_c_lowering_gawk_extern_c_bool_splice_agg_and_dw(void) {
         int rem = 0;
         ASSERT_EQ(CDD_C_SUCCESS,
                   cdd_cst_parse(az_span_create_from_str(k_cases[ci]), &tree));
-        g_cdd_step_fail = fk;
+        CDD_STEP_FAIL_BEGIN(fk);
         frc = cdd_transform_c_lowering(tree, &cfg);
         rem = g_cdd_step_fail;
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
         tree = NULL;
         if (frc == CDD_C_SUCCESS && rem > 0)

@@ -765,6 +765,42 @@ c_low_sanitize_msvc_preproc_c4067_c5106(cdd_cst_tree_t *tree);
 #define c_low_scope_at_tok(ctx, scope, tok_idx, out_scope)                     \
   CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
                 c_low_scope_at_tok((ctx), (scope), (tok_idx), (out_scope)))
+/** @brief Callsite-tracking wrapper for `c_low_sb_append_len`. */
+#define c_low_sb_append_len(sb, str, slen)                                     \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_sb_append_len((sb), (str), (slen)))
+/** @brief Callsite-tracking wrapper for `c_low_sb_append`. */
+#define c_low_sb_append(sb, str)                                               \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__, c_low_sb_append((sb), (str)))
+/** @brief Callsite-tracking wrapper for `c_low_sb_append_int`. */
+#define c_low_sb_append_int(sb, val)                                           \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__, c_low_sb_append_int((sb), (val)))
+/** @brief Callsite-tracking wrapper for `c_low_sb_free`. */
+#define c_low_sb_free(sb)                                                      \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__, c_low_sb_free((sb)))
+/** @brief Callsite-tracking wrapper for `c_low_slice_text_dup`. */
+#define c_low_slice_text_dup(toks, s, e_excl, out_str)                         \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_slice_text_dup((toks), (s), (e_excl), (out_str)))
+/** @brief Callsite-tracking wrapper for `c_low_find_stmt_end`. */
+#define c_low_find_stmt_end(toks, stmt_s, limit, out_end)                      \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_find_stmt_end((toks), (stmt_s), (limit), (out_end)))
+/** @brief Callsite-tracking wrapper for `c_low_eval_const_int_expr`. */
+#define c_low_eval_const_int_expr(ctx, mt, sc, toks, s, e, dp, ov, ok)         \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_eval_const_int_expr((ctx), (mt), (sc), (toks), (s), (e), \
+                                          (dp), (ov), (ok)))
+/** @brief Callsite-tracking wrapper for `c_low_apply_noreturn_span`. */
+#define c_low_apply_noreturn_span(ctx, start_idx, end_idx, lead_kw)            \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      c_low_apply_noreturn_span((ctx), (start_idx), (end_idx), (lead_kw)))
+/** @brief Callsite-tracking wrapper for `c_low_lookup_agg_sym`. */
+#define c_low_lookup_agg_sym(ctx, raw_type, out_sym, out_is_union)             \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      c_low_lookup_agg_sym((ctx), (raw_type), (out_sym), (out_is_union)))
 #endif
 
 #ifdef __cplusplus

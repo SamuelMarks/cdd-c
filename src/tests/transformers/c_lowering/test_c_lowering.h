@@ -64,6 +64,86 @@ static cdd_c_error_t test_c_low_token_hash(const cdd_cst_tree_t *tree,
 }
 
 /**
+ * @brief Checks whether `node` or any descendant references a token inside
+ * `[base_b, base_b + base_n)`.
+ *
+ * @param[in] node CST node to inspect.
+ * @param[in] base_b Start of `tree->base_tokens->tokens`.
+ * @param[in] base_n Length of `tree->base_tokens->tokens`.
+ * @param[out] out_has Set to 1 if a base token is found, 0 otherwise.
+ * @return CDD_C_SUCCESS.
+ */
+static cdd_c_error_t test_c_low_node_has_base_tok(const cdd_cst_node_t *node,
+                                                  const cdd_token_t *base_b,
+                                                  size_t base_n, int *out_has) {
+  size_t i;
+  cdd_c_error_t rc;
+  *out_has = 0;
+  if (!node)
+    return CDD_C_SUCCESS;
+  for (i = 0; i < node->num_children; i++) {
+    const cdd_cst_child_t *ch = &node->children[i];
+    if (ch->kind == CDD_CST_CHILD_TOKEN) {
+      if (ch->val.token >= base_b && ch->val.token < base_b + base_n) {
+        *out_has = 1;
+        return CDD_C_SUCCESS;
+      }
+    } else {
+      rc = test_c_low_node_has_base_tok(ch->val.node, base_b, base_n, out_has);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      if (*out_has)
+        return CDD_C_SUCCESS;
+    }
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Emits `tree` to `*out_str` while omitting any leading root children
+ * synthesized by `c_low_prepend_root` (whose tokens lie outside
+ * `tree->base_tokens`).
+ *
+ * @param[in,out] tree Parsed CST tree.
+ * @param[out] out_str Receives heap-allocated emitted C source.
+ * @return CDD_C_SUCCESS or error code.
+ */
+static cdd_c_error_t test_c_low_emit_without_shims(cdd_cst_tree_t *tree,
+                                                   char **out_str) {
+  size_t skip = 0;
+  cdd_c_error_t rc;
+  if (tree->root != NULL) {
+    const cdd_token_t *base_b = tree->base_tokens->tokens;
+    size_t base_n = tree->base_tokens->size;
+    while (skip < tree->root->num_children) {
+      const cdd_cst_child_t *ch = &tree->root->children[skip];
+      int has_base = 0;
+      if (ch->kind == CDD_CST_CHILD_TOKEN) {
+        has_base = (ch->val.token >= base_b && ch->val.token < base_b + base_n)
+                       ? 1
+                       : 0;
+      } else {
+        rc = test_c_low_node_has_base_tok(ch->val.node, base_b, base_n,
+                                          &has_base);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+      }
+      if (has_base)
+        break;
+      skip++;
+    }
+    tree->root->children += skip;
+    tree->root->num_children -= skip;
+  }
+  rc = cdd_cst_emit(tree, out_str);
+  if (tree->root != NULL && skip > 0) {
+    tree->root->children -= skip;
+    tree->root->num_children += skip;
+  }
+  return rc;
+}
+
+/**
  * @brief Sweeps `g_cdd_step_fail` across `c_lower_modern_passes`,
  * `c_lower_legacy_passes`, and (when `with_dce != 0`) `c_lower_const_zero_dce`
  * independently in-memory without re-lexing injected runtime shims.
@@ -171,7 +251,7 @@ static cdd_c_error_t test_c_low_sweep_phases(const char *tu_src,
   mod_mutated = (h1 != h0) ? 1 : 0;
   h2 = h1;
   if (rc == CDD_C_SUCCESS && mod_mutated) {
-    rc = cdd_cst_emit(t, &post_mod_src);
+    rc = test_c_low_emit_without_shims(t, &post_mod_src);
     if (rc == CDD_C_SUCCESS && post_mod_src)
       leg_in_src = post_mod_src;
   }
@@ -186,7 +266,7 @@ static cdd_c_error_t test_c_low_sweep_phases(const char *tu_src,
       rc = test_c_low_token_hash(t, &h2);
     leg_mutated = (h2 != h1) ? 1 : 0;
     if (rc == CDD_C_SUCCESS && leg_mutated && with_dce) {
-      rc = cdd_cst_emit(t, &post_leg_src);
+      rc = test_c_low_emit_without_shims(t, &post_leg_src);
       if (rc == CDD_C_SUCCESS && post_leg_src)
         dce_in_src = post_leg_src;
     }
@@ -335,17 +415,20 @@ static cdd_c_error_t test_c_low_sweep_phases(const char *tu_src,
 }
 
 /**
- * @brief Runs `g_cdd_alloc_fail` OOM sweeps over `cdd_transform_c_lowering`,
- * optionally skipping redundant `cdd_cst_build_semantic_info_ex` allocations.
+ * @brief Runs `g_cdd_alloc_fail` OOM sweeps over `cdd_transform_c_lowering` up
+ * to `max_iters`, optionally skipping redundant
+ * `cdd_cst_build_semantic_info_ex` allocations.
  *
  * @param[in] tu_src C translation unit source text.
  * @param[in] cfg Lowering configuration.
  * @param[in] test_sem_oom Non-zero to also fault-inject semantic builder OOMs.
+ * @param[in] max_iters Maximum number of lowering OOM steps to sweep.
  * @return CDD_C_SUCCESS on success, or error code if parsing/cleanup fails.
  */
-static cdd_c_error_t test_c_low_sweep_allocs(const char *tu_src,
-                                             const cdd_transform_config_t *cfg,
-                                             int test_sem_oom) {
+static cdd_c_error_t
+test_c_low_sweep_allocs_max(const char *tu_src,
+                            const cdd_transform_config_t *cfg, int test_sem_oom,
+                            int max_iters) {
   cdd_cst_tree_t *t = NULL;
   cdd_cst_scope_env_t *sem_tmp = NULL;
   int start_fi = 1;
@@ -372,7 +455,7 @@ static cdd_c_error_t test_c_low_sweep_allocs(const char *tu_src,
       start_fi = sem_used + 1;
   }
 
-  for (fi = start_fi; fi <= start_fi + 500; fi++) {
+  for (fi = start_fi; fi <= start_fi + max_iters; fi++) {
     int rem = 0;
     rc = cdd_cst_parse(az_span_create_from_str(tu_src), &t);
     if (rc != CDD_C_SUCCESS)
@@ -389,6 +472,21 @@ static cdd_c_error_t test_c_low_sweep_allocs(const char *tu_src,
       break;
   }
   return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Runs `g_cdd_alloc_fail` OOM sweeps over `cdd_transform_c_lowering`,
+ * optionally skipping redundant `cdd_cst_build_semantic_info_ex` allocations.
+ *
+ * @param[in] tu_src C translation unit source text.
+ * @param[in] cfg Lowering configuration.
+ * @param[in] test_sem_oom Non-zero to also fault-inject semantic builder OOMs.
+ * @return CDD_C_SUCCESS on success, or error code if parsing/cleanup fails.
+ */
+static cdd_c_error_t test_c_low_sweep_allocs(const char *tu_src,
+                                             const cdd_transform_config_t *cfg,
+                                             int test_sem_oom) {
+  return test_c_low_sweep_allocs_max(tu_src, cfg, test_sem_oom, 500);
 }
 #endif
 

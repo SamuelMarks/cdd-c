@@ -685,15 +685,15 @@ TEST test_cdd_transform_msvc_auto_win_and_arity(void) {
       for (step = 1; step <= 250; ++step) {
         ASSERT_EQ(CDD_C_SUCCESS,
                   cdd_cst_parse(az_span_create_from_str(step_src), &tree));
-        g_cdd_step_fail = step;
+        CDD_STEP_FAIL_BEGIN(step);
         s_rc = cdd_transform_msvc(tree, &cfg_extra);
         g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
         tree = NULL;
         if (s_rc == CDD_C_SUCCESS && g_cdd_step_fail > 0) {
-          g_cdd_step_fail = 0;
+          CDD_STEP_FAIL_BEGIN(0);
           break;
         }
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
       }
       for (step = 1; step <= 25; ++step) {
         ASSERT_EQ(CDD_C_SUCCESS,
@@ -708,29 +708,29 @@ TEST test_cdd_transform_msvc_auto_win_and_arity(void) {
       for (step = 1; step <= 120; ++step) {
         ASSERT_EQ(CDD_C_SUCCESS,
                   cdd_cst_parse(az_span_create_from_str(step_src), &tree));
-        g_cdd_step_fail = step;
+        CDD_STEP_FAIL_BEGIN(step);
         s_rc = cdd_transform_msvc(tree, &cfg_extra);
         g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
         tree = NULL;
         if (s_rc == CDD_C_SUCCESS && g_cdd_step_fail > 0) {
-          g_cdd_step_fail = 0;
+          CDD_STEP_FAIL_BEGIN(0);
           break;
         }
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
       }
       cfg_extra.with_auto_win_msvc = 1;
       for (step = 1; step <= 40; ++step) {
         ASSERT_EQ(CDD_C_SUCCESS,
                   cdd_cst_parse(az_span_create_from_str(""), &tree));
-        g_cdd_step_fail = step;
+        CDD_STEP_FAIL_BEGIN(step);
         s_rc = cdd_transform_msvc(tree, &cfg_extra);
         g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
         tree = NULL;
         if (s_rc == CDD_C_SUCCESS && g_cdd_step_fail > 0) {
-          g_cdd_step_fail = 0;
+          CDD_STEP_FAIL_BEGIN(0);
           break;
         }
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
       }
     }
 #endif
@@ -941,10 +941,10 @@ TEST test_cdd_transform_msvc_toybox_bsd_and_sdk_guards(void) {
         g_cdd_last_alloc_err =
             cdd_cst_parse(az_span_create_from_str(k_micro), &tree);
         if (tree) {
-          g_cdd_step_fail = fk;
+          CDD_STEP_FAIL_BEGIN(fk);
           rc = cdd_transform_msvc(tree, &cfg);
           rem_s = g_cdd_step_fail;
-          g_cdd_step_fail = 0;
+          CDD_STEP_FAIL_BEGIN(0);
           g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
           if (rc == CDD_C_SUCCESS && rem_s > 0)
             break;
@@ -974,9 +974,9 @@ TEST test_cdd_transform_msvc_toybox_bsd_and_sdk_guards(void) {
       tree = NULL;
       g_cdd_last_alloc_err = cdd_cst_parse(az_span_create_from_str(src), &tree);
       if (tree) {
-        g_cdd_step_fail = fk;
+        CDD_STEP_FAIL_BEGIN(fk);
         rc = cdd_transform_msvc(tree, &cfg);
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
         if (rc == CDD_C_SUCCESS)
           break;

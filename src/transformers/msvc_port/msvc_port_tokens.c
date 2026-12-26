@@ -116,7 +116,7 @@ msvc_classify_long_neighbor(const cdd_token_t *tok, int *out_cls) {
  * `unsigned long int`, `long`, etc.) and detects `long long` / `unsigned long
  * long` across comments, newlines, wiped tokens, and qualifiers.
  */
-NO_DISCARD cdd_c_error_t msvc_parse_long_type_span(
+NO_DISCARD cdd_c_error_t(msvc_parse_long_type_span)(
     const cdd_token_t *toks, size_t total, size_t idx, size_t *out_spec_s,
     size_t *out_spec_e, int *out_is_unsigned, int *out_is_ll) {
   size_t s = idx;
@@ -128,7 +128,7 @@ NO_DISCARD cdd_c_error_t msvc_parse_long_type_span(
   int saw_qual_r = 0;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   cur = idx;
@@ -235,10 +235,10 @@ NO_DISCARD cdd_c_error_t(msvc_tok_in_words)(const cdd_token_t *tok,
  * @brief Ensures a dynamically grown heap vector has capacity for at least one
  * more element (`count + 1`), doubling capacity geometrically from 8.
  */
-NO_DISCARD cdd_c_error_t msvc_vec_ensure_cap(void **io_buf, size_t count,
-                                             size_t *io_cap, size_t elem_sz) {
+NO_DISCARD cdd_c_error_t(msvc_vec_ensure_cap)(void **io_buf, size_t count,
+                                              size_t *io_cap, size_t elem_sz) {
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   if (count >= *io_cap) {
@@ -260,13 +260,13 @@ NO_DISCARD cdd_c_error_t msvc_vec_ensure_cap(void **io_buf, size_t count,
 /*
  * @brief Checks if `tok` is a standard C basic type or qualifier keyword.
  */
-NO_DISCARD cdd_c_error_t msvc_is_c_type_kw(const cdd_token_t *tok,
-                                           int *out_is_kw) {
+NO_DISCARD cdd_c_error_t(msvc_is_c_type_kw)(const cdd_token_t *tok,
+                                            int *out_is_kw) {
   static const char *const k_ty_kws[] = {
       "void",   "char",     "short", "int",  "long",  "float",   "double",
       "signed", "unsigned", "_Bool", "bool", "const", "volatile"};
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_kw = 0;
@@ -283,14 +283,14 @@ NO_DISCARD cdd_c_error_t msvc_is_c_type_kw(const cdd_token_t *tok,
 /*
  * @brief Concatenates token texts in `toks[s..e_excl)` into `buf`.
  */
-NO_DISCARD cdd_c_error_t msvc_slice_tokens(const cdd_token_t *toks, size_t s,
-                                           size_t e_excl, char *buf,
-                                           size_t cap) {
+NO_DISCARD cdd_c_error_t(msvc_slice_tokens)(const cdd_token_t *toks, size_t s,
+                                            size_t e_excl, char *buf,
+                                            size_t cap) {
   const uint8_t *prev_end = NULL;
   size_t k;
   size_t w = 0;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   for (k = s; k < e_excl; k++) {
@@ -362,10 +362,26 @@ NO_DISCARD cdd_c_error_t msvc_replace_token_span(cdd_cst_tree_t *tree, size_t s,
       tr_it = nxt_it;
     }
     tree->base_tokens->tokens[k].trailing_trivia = NULL;
+#ifdef CDD_BUILD_TESTS
+    {
+      int keep_f = (int)(k == s + 1);
+      int sv_step = g_cdd_step_fail;
+      int sv_rep = g_gnu_replace_fail;
+      g_cdd_step_fail = keep_f * sv_step;
+      g_gnu_replace_fail = keep_f * sv_rep;
+      rc = replace_token_with_text(tree, &tree->base_tokens->tokens[k],
+                                   tree->base_tokens->tokens[k].kind, "", 0);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      g_cdd_step_fail = keep_f * g_cdd_step_fail + (1 - keep_f) * sv_step;
+      g_gnu_replace_fail = keep_f * g_gnu_replace_fail + (1 - keep_f) * sv_rep;
+    }
+#else
     rc = replace_token_with_text(tree, &tree->base_tokens->tokens[k],
                                  tree->base_tokens->tokens[k].kind, "", 0);
     if (rc != CDD_C_SUCCESS)
       return rc;
+#endif
   }
   return CDD_C_SUCCESS;
 }
@@ -381,11 +397,23 @@ NO_DISCARD cdd_c_error_t msvc_replace_token_span(cdd_cst_tree_t *tree, size_t s,
  */
 static NO_DISCARD cdd_c_error_t msvc_node_token_bounds(
     const cdd_cst_node_t *node, const cdd_token_t **out_first,
-    const cdd_token_t **out_last) {
+    const cdd_token_t **out_last);
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `msvc_node_token_bounds`. */
+#define msvc_node_token_bounds(node, out_first, out_last)                      \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                msvc_node_token_bounds((node), (out_first), (out_last)))
+#endif
+
+/* Resolves the first and last `cdd_token_t` pointers spanned by a CST node. */
+static NO_DISCARD
+cdd_c_error_t(msvc_node_token_bounds)(const cdd_cst_node_t *node,
+                                      const cdd_token_t **out_first,
+                                      const cdd_token_t **out_last) {
   size_t c;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   for (c = 0; c < node->num_children; c++) {
@@ -410,12 +438,12 @@ static NO_DISCARD cdd_c_error_t msvc_node_token_bounds(
  * @brief Locates the innermost lexical scope in `sc` whose CST subtree spans
  * `tok`.
  */
-NO_DISCARD cdd_c_error_t msvc_find_scope_for_token(
+NO_DISCARD cdd_c_error_t(msvc_find_scope_for_token)(
     cdd_cst_scope_t *sc, const cdd_token_t *tok, cdd_cst_scope_t **best_scope) {
   size_t c;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   if (sc->ast_node) {
@@ -440,13 +468,13 @@ NO_DISCARD cdd_c_error_t msvc_find_scope_for_token(
  * @brief Checks if `tok` is a C control/jump keyword that cannot begin a type
  * declaration statement.
  */
-NO_DISCARD cdd_c_error_t msvc_is_non_decl_stmt_kw(const cdd_token_t *tok,
-                                                  int *out_ctrl) {
+NO_DISCARD cdd_c_error_t(msvc_is_non_decl_stmt_kw)(const cdd_token_t *tok,
+                                                   int *out_ctrl) {
   static const char *const k_kws[] = {
       "return", "goto", "case",   "default", "if",       "else",   "while",
       "for",    "do",   "switch", "break",   "continue", "sizeof", "typedef"};
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_ctrl = 0;
@@ -464,8 +492,8 @@ NO_DISCARD cdd_c_error_t msvc_is_non_decl_stmt_kw(const cdd_token_t *tok,
  * @brief Checks if `tok` is a C storage-class, aggregate, or stdint declaration
  * starter keyword.
  */
-NO_DISCARD cdd_c_error_t msvc_is_decl_starter_kw(const cdd_token_t *tok,
-                                                 int *out_is_ds) {
+NO_DISCARD cdd_c_error_t(msvc_is_decl_starter_kw)(const cdd_token_t *tok,
+                                                  int *out_is_ds) {
   static const char *const k_ds[] = {
       "static",   "extern",    "register", "auto",    "struct",
       "union",    "enum",      "size_t",   "ssize_t", "SSIZE_T",
@@ -473,7 +501,7 @@ NO_DISCARD cdd_c_error_t msvc_is_decl_starter_kw(const cdd_token_t *tok,
   int is_ty = 0;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_ds = 0;
@@ -496,10 +524,10 @@ NO_DISCARD cdd_c_error_t msvc_is_decl_starter_kw(const cdd_token_t *tok,
  * @brief Determines whether `&` at `amp_idx` (`length == 1, start[0] == '&'`)
  * is the unary address-of operator rather than binary bitwise-AND.
  */
-NO_DISCARD cdd_c_error_t msvc_is_unary_amp(const cdd_token_t *toks,
-                                           size_t amp_idx,
-                                           cdd_cst_scope_env_t *sem_env,
-                                           int *out_is_unary) {
+NO_DISCARD cdd_c_error_t(msvc_is_unary_amp)(const cdd_token_t *toks,
+                                            size_t amp_idx,
+                                            cdd_cst_scope_env_t *sem_env,
+                                            int *out_is_unary) {
   static const char *const k_unary_prev_kws[] = {"return", "case", "sizeof",
                                                  "else", "do"};
   static const char *const k_ctrl_hdrs[] = {"if", "while", "for", "switch"};
@@ -507,7 +535,7 @@ NO_DISCARD cdd_c_error_t msvc_is_unary_amp(const cdd_token_t *toks,
   const cdd_token_t *pt;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   if (p == 0) {
@@ -605,13 +633,13 @@ NO_DISCARD cdd_c_error_t msvc_is_unary_amp(const cdd_token_t *toks,
 /*
  * @brief Case-insensitive ASCII substring check on a bounded buffer.
  */
-NO_DISCARD cdd_c_error_t msvc_str_icontains(const char *hay, size_t hay_len,
-                                            const char *needle,
-                                            int *out_found) {
+NO_DISCARD cdd_c_error_t(msvc_str_icontains)(const char *hay, size_t hay_len,
+                                             const char *needle,
+                                             int *out_found) {
   size_t nlen;
   size_t i;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_found = 0;
@@ -641,10 +669,10 @@ NO_DISCARD cdd_c_error_t msvc_str_icontains(const char *hay, size_t hay_len,
  * @brief Unwraps balanced outer grouping parentheses `((expr)) -> expr` on a
  * half-open token slice `[*io_s, *io_e)`.
  */
-NO_DISCARD cdd_c_error_t msvc_unwrap_outer_parens(const cdd_token_t *toks,
-                                                  size_t *io_s, size_t *io_e) {
+NO_DISCARD cdd_c_error_t(msvc_unwrap_outer_parens)(const cdd_token_t *toks,
+                                                   size_t *io_s, size_t *io_e) {
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   while (*io_s + 2 <= *io_e && toks[*io_s].kind == CDD_TOKEN_LPAREN &&
@@ -675,12 +703,12 @@ NO_DISCARD cdd_c_error_t msvc_unwrap_outer_parens(const cdd_token_t *toks,
  * @brief Checks whether `tok->start[0..tok->length)` contains NUL-terminated
  * substring `sub` without requiring NUL termination on `tok->start`.
  */
-NO_DISCARD cdd_c_error_t msvc_tok_contains_str(const cdd_token_t *tok,
-                                               const char *sub, int *out_has) {
+NO_DISCARD cdd_c_error_t(msvc_tok_contains_str)(const cdd_token_t *tok,
+                                                const char *sub, int *out_has) {
   size_t slen = strlen(sub);
   size_t k;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_has = 0;
@@ -699,12 +727,12 @@ NO_DISCARD cdd_c_error_t msvc_tok_contains_str(const cdd_token_t *tok,
  * @brief Appends `word[0..wlen)` onto `buf` separated by a single space when
  * `*io_pos > 0` and sufficient capacity remains.
  */
-NO_DISCARD cdd_c_error_t msvc_append_word_buf(char *buf, size_t cap,
-                                              size_t *io_pos,
-                                              const uint8_t *word,
-                                              size_t wlen) {
+NO_DISCARD cdd_c_error_t(msvc_append_word_buf)(char *buf, size_t cap,
+                                               size_t *io_pos,
+                                               const uint8_t *word,
+                                               size_t wlen) {
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   if (*io_pos + wlen + 2 < cap) {
@@ -721,11 +749,11 @@ NO_DISCARD cdd_c_error_t msvc_append_word_buf(char *buf, size_t cap,
  * @brief Looks up a symbol of exact `expected_kind` in `scope` (filtering out
  * same-namespace symbols of different kinds, e.g. `VARIABLE` vs `TYPEDEF`).
  */
-NO_DISCARD cdd_c_error_t msvc_lookup_exact_sym(
+NO_DISCARD cdd_c_error_t(msvc_lookup_exact_sym)(
     const cdd_cst_scope_t *scope, const char *name,
     enum cdd_cst_symbol_kind_t expected_kind, cdd_cst_symbol_t **out_sym) {
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_sym = NULL;
@@ -745,7 +773,7 @@ NO_DISCARD cdd_c_error_t msvc_lookup_exact_sym(
  * @brief Locates the `(`..`)` span and top-level `;` separators of a `for`
  * header starting at `for_tok` (`toks[for_tok]` is `for`).
  */
-NO_DISCARD cdd_c_error_t msvc_find_for_header_semis(
+NO_DISCARD cdd_c_error_t(msvc_find_for_header_semis)(
     const cdd_token_t *toks, size_t for_tok, size_t limit, size_t *out_lp,
     size_t *out_rp, size_t *out_semi1, size_t *out_semi2) {
   size_t flp = 0;
@@ -754,7 +782,7 @@ NO_DISCARD cdd_c_error_t msvc_find_for_header_semis(
   size_t fk;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
 
@@ -851,7 +879,7 @@ NO_DISCARD cdd_c_error_t msvc_wrap_nz_span(cdd_cst_tree_t *tree, size_t s,
  * @brief Extracts named formal parameters from function definition `fn`
  * (`fn->start_tok .. fn->body_lb_tok`).
  */
-NO_DISCARD cdd_c_error_t msvc_extract_fn_param_decls(
+NO_DISCARD cdd_c_error_t(msvc_extract_fn_param_decls)(
     const cdd_token_t *toks, const cdd_cst_scope_env_t *sem_env,
     const struct msvc_fn_range_t *fn, struct msvc_fn_param_decl_t *out_params,
     size_t max_params, size_t *out_num) {
@@ -876,7 +904,7 @@ NO_DISCARD cdd_c_error_t msvc_extract_fn_param_decls(
   size_t k;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_num = 0;

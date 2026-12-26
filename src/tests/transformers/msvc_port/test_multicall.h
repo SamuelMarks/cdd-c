@@ -1067,16 +1067,16 @@ TEST test_multicall_and_gnulib_cli_integration(void) {
       cdd_c_error_t s_rc;
       ASSERT_EQ(CDD_C_SUCCESS,
                 cdd_cst_parse(az_span_create_from_str(mc_full), &tree));
-      g_cdd_step_fail = step;
+      CDD_STEP_FAIL_BEGIN(step);
       s_rc = cdd_multicall_apply(tree, &cfg);
       rc = cdd_cst_tree_free(tree);
       ASSERT_EQ(CDD_C_SUCCESS, rc);
       tree = NULL;
       if (s_rc == CDD_C_SUCCESS && g_cdd_step_fail > 0) {
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         break;
       }
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
     }
 
     for (step = 1; step <= 60; step++) {
@@ -1136,16 +1136,16 @@ TEST test_multicall_and_gnulib_cli_integration(void) {
           ASSERT_EQ(
               CDD_C_SUCCESS,
               cdd_cst_parse(az_span_create_from_str(oom_mains[mi]), &tree));
-          g_cdd_step_fail = step;
+          CDD_STEP_FAIL_BEGIN(step);
           s_rc = cdd_multicall_apply(tree, &cfg);
           rc = cdd_cst_tree_free(tree);
           ASSERT_EQ(CDD_C_SUCCESS, rc);
           tree = NULL;
           if (s_rc == CDD_C_SUCCESS && g_cdd_step_fail > 0) {
-            g_cdd_step_fail = 0;
+            CDD_STEP_FAIL_BEGIN(0);
             break;
           }
-          g_cdd_step_fail = 0;
+          CDD_STEP_FAIL_BEGIN(0);
         }
         for (step = 1; step <= 30; step++) {
           cdd_c_error_t s_rc;
@@ -1203,14 +1203,14 @@ TEST test_multicall_and_gnulib_cli_integration(void) {
           "test_mc_cli_tmp/util.c"};
       for (step = 1; step <= 1200; step++) {
         cdd_c_error_t s_rc;
-        g_cdd_step_fail = step;
+        CDD_STEP_FAIL_BEGIN(step);
         s_rc = mc_test_invoke_cli(cli_cst_transform_pipeline_main,
                                   sizeof(av_oom) / sizeof(av_oom[0]), av_oom);
         if (s_rc == CDD_C_SUCCESS && g_cdd_step_fail > 0) {
-          g_cdd_step_fail = 0;
+          CDD_STEP_FAIL_BEGIN(0);
           break;
         }
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
       }
       for (step = 1; step <= 400; step++) {
         cdd_c_error_t s_rc;

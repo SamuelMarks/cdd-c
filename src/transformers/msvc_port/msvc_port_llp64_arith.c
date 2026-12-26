@@ -523,7 +523,7 @@ static NO_DISCARD cdd_c_error_t msvc_tok_64bit_ctx_kind(const cdd_token_t *tok,
                {"ptrdiff_t", 7}};
   size_t k;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_kind = 0;
@@ -536,6 +536,12 @@ static NO_DISCARD cdd_c_error_t msvc_tok_64bit_ctx_kind(const cdd_token_t *tok,
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `msvc_tok_64bit_ctx_kind`. */
+#define msvc_tok_64bit_ctx_kind(tok, out_kind)                                 \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                msvc_tok_64bit_ctx_kind((tok), (out_kind)))
+#endif
 
 /**
  * @brief Scans a complete C unary/cast/postfix operand starting at `start_idx`

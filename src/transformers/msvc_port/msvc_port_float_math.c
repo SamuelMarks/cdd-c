@@ -222,7 +222,7 @@ msvc_needs_narrowing_cast(const struct msvc_scalar_type_t *dst_ty,
                           const struct msvc_scalar_type_t *src_ty, int src_nn,
                           int src_neg, int *out_need) {
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_need = 0;
@@ -249,6 +249,13 @@ msvc_needs_narrowing_cast(const struct msvc_scalar_type_t *dst_ty,
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `msvc_needs_narrowing_cast`. */
+#define msvc_needs_narrowing_cast(dst, src, nn, neg, out_need)                 \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      msvc_needs_narrowing_cast((dst), (src), (nn), (neg), (out_need)))
+#endif
 
 /**
  * @brief Inserts `(TargetType)(init)` narrowing casts on scalar variable

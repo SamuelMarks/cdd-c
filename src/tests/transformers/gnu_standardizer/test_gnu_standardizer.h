@@ -1783,10 +1783,10 @@ TEST test_gnu_ws3_noreturn_weak_ext_attrs_vptr_and_sizeof_anon(void) {
       int rem = 0;
       ASSERT_EQ(CDD_C_SUCCESS,
                 cdd_cst_parse(az_span_create_from_str(full_tu), &tree));
-      g_cdd_step_fail = fk;
+      CDD_STEP_FAIL_BEGIN(fk);
       frc = cdd_transform_gnu(tree, &cfg);
       rem = g_cdd_step_fail;
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
       ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
       tree = NULL;
       if (frc == CDD_C_SUCCESS && rem > 0)

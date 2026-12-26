@@ -117,11 +117,11 @@ static int vf_tok_tok_cmp(const cdd_token_t *a, const cdd_token_t *b) {
 /*
  * @brief Duplicates `src[0..len)` into a NUL-terminated heap string.
  */
-NO_DISCARD cdd_c_error_t vf_strndup(const char *src, size_t len,
-                                    char **out_str) {
+NO_DISCARD cdd_c_error_t(vf_strndup)(const char *src, size_t len,
+                                     char **out_str) {
   char *buf;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0) {
+  if (CDD_STEP_FAIL_TRIGGERED()) {
     return CDD_C_ERROR_UNKNOWN;
   }
 #endif
@@ -147,7 +147,7 @@ static NO_DISCARD cdd_c_error_t vf_tok_kw_flags(const cdd_token_t *tk,
   size_t i;
   unsigned int fl = 0u;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0) {
+  if (CDD_STEP_FAIL_TRIGGERED()) {
     return CDD_C_ERROR_UNKNOWN;
   }
 #endif
@@ -161,6 +161,11 @@ static NO_DISCARD cdd_c_error_t vf_tok_kw_flags(const cdd_token_t *tk,
   *out_flags = fl;
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `vf_tok_kw_flags`. */
+#define vf_tok_kw_flags(tk, out_flags)                                         \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__, vf_tok_kw_flags((tk), (out_flags)))
+#endif
 
 /**
  * @brief Checks if `tk` is a user identifier (not in `k_vf_kw_table`).
@@ -337,11 +342,11 @@ static NO_DISCARD cdd_c_error_t vf_add_state_var(
  * @brief Scans a single top-level item starting at `item_s` (`brace_depth ==
  * 0`) to classify function definitions vs file-scope declarations.
  */
-NO_DISCARD cdd_c_error_t vf_scan_top_item(const cdd_token_t *toks, size_t ntoks,
-                                          size_t item_s, int *out_is_fn,
-                                          size_t *out_fn_idx, size_t *out_lp,
-                                          size_t *out_rp, size_t *out_lb,
-                                          size_t *out_end) {
+NO_DISCARD cdd_c_error_t(vf_scan_top_item)(const cdd_token_t *toks,
+                                           size_t ntoks, size_t item_s,
+                                           int *out_is_fn, size_t *out_fn_idx,
+                                           size_t *out_lp, size_t *out_rp,
+                                           size_t *out_lb, size_t *out_end) {
   size_t k = item_s;
   int pd = 0;
   int saw_eq = 0;
@@ -351,7 +356,7 @@ NO_DISCARD cdd_c_error_t vf_scan_top_item(const cdd_token_t *toks, size_t ntoks,
   cdd_c_error_t rc;
 
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0) {
+  if (CDD_STEP_FAIL_TRIGGERED()) {
     return CDD_C_ERROR_UNKNOWN;
   }
 #endif
@@ -832,7 +837,7 @@ vf_pp_is_non_win_only_ifdef(const cdd_token_t *tk, int *out_inact) {
   size_t len =
       (tk->length < sizeof(buf) - 1u) ? tk->length : (sizeof(buf) - 1u);
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0) {
+  if (CDD_STEP_FAIL_TRIGGERED()) {
     return CDD_C_ERROR_UNKNOWN;
   }
 #endif
@@ -850,6 +855,12 @@ vf_pp_is_non_win_only_ifdef(const cdd_token_t *tk, int *out_inact) {
   *out_inact = 0;
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `vf_pp_is_non_win_only_ifdef`. */
+#define vf_pp_is_non_win_only_ifdef(tk, out_inact)                             \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                vf_pp_is_non_win_only_ifdef((tk), (out_inact)))
+#endif
 
 /*
  * @brief Collects file-scope mutable variables (either `extern` scalar/pointer

@@ -119,9 +119,9 @@ TEST test_cdd_transform_msvc_llp64_bsd_and_sdk_hygiene(void) {
       tree = NULL;
       g_cdd_last_alloc_err = cdd_cst_parse(az_span_create_from_str(src), &tree);
       if (tree) {
-        g_cdd_step_fail = fk;
+        CDD_STEP_FAIL_BEGIN(fk);
         rc = cdd_transform_msvc(tree, &cfg);
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
         if (rc == CDD_C_SUCCESS)
           break;
@@ -152,9 +152,9 @@ TEST test_cdd_transform_msvc_llp64_bsd_and_sdk_hygiene(void) {
         g_cdd_last_alloc_err =
             cdd_cst_parse(az_span_create_from_str(k_tiny_m), &tree);
         if (tree) {
-          g_cdd_step_fail = fk;
+          CDD_STEP_FAIL_BEGIN(fk);
           rc = cdd_transform_msvc(tree, &cfg_no_llp);
-          g_cdd_step_fail = 0;
+          CDD_STEP_FAIL_BEGIN(0);
           g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
           if (rc == CDD_C_SUCCESS)
             break;
@@ -430,10 +430,10 @@ TEST test_msvc_port_ws5_7_3_atomic_and_array_ptrs(void) {
         ASSERT_EQ(
             CDD_C_SUCCESS,
             cdd_cst_parse(az_span_create_from_str(k_73_faults[fi]), &tree));
-        g_cdd_step_fail = fk;
+        CDD_STEP_FAIL_BEGIN(fk);
         mrc = cdd_transform_msvc(tree, &cfg);
         rem = g_cdd_step_fail;
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
         tree = NULL;
         if (mrc == CDD_C_SUCCESS && rem > 0)
@@ -830,10 +830,10 @@ TEST test_msvc_port_ws5_7_4_assert_and_struct_zero_init(void) {
         ASSERT_EQ(
             CDD_C_SUCCESS,
             cdd_cst_parse(az_span_create_from_str(k_74_faults[fi]), &tree));
-        g_cdd_step_fail = fk;
+        CDD_STEP_FAIL_BEGIN(fk);
         mrc = cdd_transform_msvc(tree, &cfg);
         rem = g_cdd_step_fail;
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
         tree = NULL;
         if (mrc == CDD_C_SUCCESS && rem > 0)
@@ -1485,10 +1485,10 @@ TEST test_msvc_port_ws5_7_5_sdk_safecrt_preproc_posix_ptrs(void) {
         cdd_c_error_t mrc;
         ASSERT_EQ(CDD_C_SUCCESS,
                   cdd_cst_parse(az_span_create_from_str(fsrc), &tree));
-        g_cdd_step_fail = fk;
+        CDD_STEP_FAIL_BEGIN(fk);
         mrc = cdd_transform_msvc(tree, &cfg);
         rem = g_cdd_step_fail;
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
         tree = NULL;
         if (mrc == CDD_C_SUCCESS && rem > 0)

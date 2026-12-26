@@ -123,7 +123,7 @@ static cdd_c_error_t c_low_lookup_scoped_atomic(
   int found = 0;
   size_t best_s = 0;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_atomic = 0;
@@ -147,6 +147,13 @@ static cdd_c_error_t c_low_lookup_scoped_atomic(
   *out_is_atomic = 1;
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_lookup_scoped_atomic`. */
+#define c_low_lookup_scoped_atomic(at, nat, sh, nsh, s, l, ti, out_at)         \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_lookup_scoped_atomic((at), (nat), (sh), (nsh), (s), (l), \
+                                           (ti), (out_at)))
+#endif
 
 /**
  * @brief Resolves the unqualified pointee value type for an atomic pointer
@@ -163,6 +170,18 @@ static cdd_c_error_t c_low_lookup_scoped_atomic(
  */
 static cdd_c_error_t c_low_infer_atomic_pointee(
     struct c_lowering_ctx_t *ctx, const struct c_low_scoped_var_t *at_vars,
+    size_t num_at, size_t arg_s, size_t arg_e, char *out_ty, size_t cap);
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_infer_atomic_pointee`. */
+#define c_low_infer_atomic_pointee(ctx, at, nat, as, ae, out_ty, cap)          \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_infer_atomic_pointee((ctx), (at), (nat), (as), (ae),     \
+                                           (out_ty), (cap)))
+#endif
+
+/* Resolves the unqualified pointee value type for an atomic pointer arg. */
+static cdd_c_error_t(c_low_infer_atomic_pointee)(
+    struct c_lowering_ctx_t *ctx, const struct c_low_scoped_var_t *at_vars,
     size_t num_at, size_t arg_s, size_t arg_e, char *out_ty, size_t cap) {
   const cdd_token_t *toks = ctx->tree->base_tokens->tokens;
   size_t p = arg_s;
@@ -170,7 +189,7 @@ static cdd_c_error_t c_low_infer_atomic_pointee(
   int is_tn = 0;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
 
@@ -250,7 +269,7 @@ static cdd_c_error_t c_low_infer_atomic_pointee(
 static cdd_c_error_t c_low_is_stmt_prev_tok(const cdd_token_t *tok,
                                             int *out_is_prev) {
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   if (tok->kind == CDD_TOKEN_SEMICOLON || tok->kind == CDD_TOKEN_LBRACE ||
@@ -260,6 +279,12 @@ static cdd_c_error_t c_low_is_stmt_prev_tok(const cdd_token_t *tok,
   }
   return c_low_is_pp_tok(tok, out_is_prev);
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_is_stmt_prev_tok`. */
+#define c_low_is_stmt_prev_tok(tok, out_is_prev)                               \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_is_stmt_prev_tok((tok), (out_is_prev)))
+#endif
 
 /**
  * @brief Rewrites a single `<stdatomic.h>` call site `toks[call_i..rp]` when
@@ -397,7 +422,19 @@ cleanup:
  * @return CDD_C_SUCCESS or error code.
  */
 static NO_DISCARD cdd_c_error_t c_low_is_atomic_ptr_arg(
-    struct c_lowering_ctx_t *ctx, size_t as, size_t ae, int *out_is_at_ptr) {
+    struct c_lowering_ctx_t *ctx, size_t as, size_t ae, int *out_is_at_ptr);
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_is_atomic_ptr_arg`. */
+#define c_low_is_atomic_ptr_arg(ctx, as, ae, out_is_at_ptr)                    \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_is_atomic_ptr_arg((ctx), (as), (ae), (out_is_at_ptr)))
+#endif
+
+/* Checks whether call argument `toks[as..ae)` evaluates to an `_Atomic`
+   pointer. */
+static NO_DISCARD
+cdd_c_error_t(c_low_is_atomic_ptr_arg)(struct c_lowering_ctx_t *ctx, size_t as,
+                                       size_t ae, int *out_is_at_ptr) {
   const cdd_token_t *toks = ctx->tree->base_tokens->tokens;
   char ety[160];
   int is_tn = 0;
@@ -405,7 +442,7 @@ static NO_DISCARD cdd_c_error_t c_low_is_atomic_ptr_arg(
   const char *at_pos;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_at_ptr = 0;
@@ -518,7 +555,7 @@ c_low_wrap_atomic_mem_args(struct c_lowering_ctx_t *ctx) {
   size_t i;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   for (i = 0; i + 3 < tree->base_tokens->size; i++) {
@@ -618,7 +655,18 @@ c_low_wrap_atomic_mem_args(struct c_lowering_ctx_t *ctx) {
  * @return CDD_C_SUCCESS or error code.
  */
 static NO_DISCARD cdd_c_error_t c_low_rewrite_define_atomic(
-    cdd_cst_tree_t *tree, cdd_token_t *ptk, int *out_used) {
+    cdd_cst_tree_t *tree, cdd_token_t *ptk, int *out_used);
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_rewrite_define_atomic`. */
+#define c_low_rewrite_define_atomic(tree, ptk, out_used)                       \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_rewrite_define_atomic((tree), (ptk), (out_used)))
+#endif
+
+/* Lowers `_Atomic(T)` and `_Atomic` inside `#define` directives. */
+static NO_DISCARD
+cdd_c_error_t(c_low_rewrite_define_atomic)(cdd_cst_tree_t *tree,
+                                           cdd_token_t *ptk, int *out_used) {
   const char *s = (const char *)ptk->start;
   size_t len = ptk->length;
   size_t pos = 0;
@@ -629,7 +677,7 @@ static NO_DISCARD cdd_c_error_t c_low_rewrite_define_atomic(
   struct c_low_strbuf_t sb;
   cdd_c_error_t rc = CDD_C_SUCCESS;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_used = 0;

@@ -735,6 +735,107 @@ msvc_ext_inject_awm_preamble(cdd_cst_tree_t *tree, struct msvc_ext_ctx_t *ctx);
 #define msvc_tok_in_words(tok, words, cnt, out_match)                          \
   CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
                 msvc_tok_in_words((tok), (words), (cnt), (out_match)))
+/** @brief Callsite-tracking wrapper for `msvc_parse_long_type_span`. */
+#define msvc_parse_long_type_span(toks, tot, idx, s, e, uns, ll)               \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      msvc_parse_long_type_span((toks), (tot), (idx), (s), (e), (uns), (ll)))
+/** @brief Callsite-tracking wrapper for `msvc_vec_ensure_cap`. */
+#define msvc_vec_ensure_cap(io_buf, count, io_cap, elem_sz)                    \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                msvc_vec_ensure_cap((io_buf), (count), (io_cap), (elem_sz)))
+/** @brief Callsite-tracking wrapper for `msvc_is_c_type_kw`. */
+#define msvc_is_c_type_kw(tok, out_is_kw)                                      \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                msvc_is_c_type_kw((tok), (out_is_kw)))
+/** @brief Callsite-tracking wrapper for `msvc_slice_tokens`. */
+#define msvc_slice_tokens(toks, s, e_excl, buf, cap)                           \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                msvc_slice_tokens((toks), (s), (e_excl), (buf), (cap)))
+/** @brief Callsite-tracking wrapper for `msvc_find_scope_for_token`. */
+#define msvc_find_scope_for_token(sc, tok, best_scope)                         \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                msvc_find_scope_for_token((sc), (tok), (best_scope)))
+/** @brief Callsite-tracking wrapper for `msvc_is_non_decl_stmt_kw`. */
+#define msvc_is_non_decl_stmt_kw(tok, out_ctrl)                                \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                msvc_is_non_decl_stmt_kw((tok), (out_ctrl)))
+/** @brief Callsite-tracking wrapper for `msvc_is_decl_starter_kw`. */
+#define msvc_is_decl_starter_kw(tok, out_is_ds)                                \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                msvc_is_decl_starter_kw((tok), (out_is_ds)))
+/** @brief Callsite-tracking wrapper for `msvc_is_unary_amp`. */
+#define msvc_is_unary_amp(toks, amp_idx, sem_env, out_is_unary)                \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      msvc_is_unary_amp((toks), (amp_idx), (sem_env), (out_is_unary)))
+/** @brief Callsite-tracking wrapper for `msvc_str_icontains`. */
+#define msvc_str_icontains(hay, hay_len, needle, out_found)                    \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                msvc_str_icontains((hay), (hay_len), (needle), (out_found)))
+/** @brief Callsite-tracking wrapper for `msvc_unwrap_outer_parens`. */
+#define msvc_unwrap_outer_parens(toks, io_s, io_e)                             \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                msvc_unwrap_outer_parens((toks), (io_s), (io_e)))
+/** @brief Callsite-tracking wrapper for `msvc_tok_contains_str`. */
+#define msvc_tok_contains_str(tok, sub, out_has)                               \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                msvc_tok_contains_str((tok), (sub), (out_has)))
+/** @brief Callsite-tracking wrapper for `msvc_append_word_buf`. */
+#define msvc_append_word_buf(buf, cap, io_pos, word, wlen)                     \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                msvc_append_word_buf((buf), (cap), (io_pos), (word), (wlen)))
+/** @brief Callsite-tracking wrapper for `msvc_lookup_exact_sym`. */
+#define msvc_lookup_exact_sym(scope, name, expected_kind, out_sym)             \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      msvc_lookup_exact_sym((scope), (name), (expected_kind), (out_sym)))
+/** @brief Callsite-tracking wrapper for `msvc_find_for_header_semis`. */
+#define msvc_find_for_header_semis(toks, ft, lim, lp, rp, s1, s2)              \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      msvc_find_for_header_semis((toks), (ft), (lim), (lp), (rp), (s1), (s2)))
+/** @brief Callsite-tracking wrapper for `msvc_extract_fn_param_decls`. */
+#define msvc_extract_fn_param_decls(toks, sem, fn, out_p, max_p, out_n)        \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                msvc_extract_fn_param_decls((toks), (sem), (fn), (out_p),      \
+                                            (max_p), (out_n)))
+/** @brief Callsite-tracking wrapper for `msvc_classify_type_str`. */
+#define msvc_classify_type_str(scope, raw_ty, out_info)                        \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                msvc_classify_type_str((scope), (raw_ty), (out_info)))
+/** @brief Callsite-tracking wrapper for `msvc_eval_span_scalar_type_ex`. */
+#define msvc_eval_span_scalar_type_ex(toks, fn_r, nf, sem, minfo, es, ee, oi,  \
+                                      ocn, onl)                                \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                msvc_eval_span_scalar_type_ex((toks), (fn_r), (nf), (sem),     \
+                                              (minfo), (es), (ee), (oi),       \
+                                              (ocn), (onl)))
+/** @brief Callsite-tracking wrapper for `msvc_eval_span_scalar_type`. */
+#define msvc_eval_span_scalar_type(toks, fn_r, nf, sem, es, ee, oi, ocn, onl)  \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                msvc_eval_span_scalar_type((toks), (fn_r), (nf), (sem), (es),  \
+                                           (ee), (oi), (ocn), (onl)))
+/** @brief Callsite-tracking wrapper for `msvc_scan_cast_operand_end`. */
+#define msvc_scan_cast_operand_end(toks, total, start_idx, out_end)            \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      msvc_scan_cast_operand_end((toks), (total), (start_idx), (out_end)))
+/** @brief Callsite-tracking wrapper for `msvc_is_ptr_cast_rparen`. */
+#define msvc_is_ptr_cast_rparen(toks, rp_idx, out_is_pcast, out_lp_idx)        \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      msvc_is_ptr_cast_rparen((toks), (rp_idx), (out_is_pcast), (out_lp_idx)))
+/** @brief Callsite-tracking wrapper for `msvc_classify_decl_int_width`. */
+#define msvc_classify_decl_int_width(toks, ss, se, ident, fn_ret, out_kind)    \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                msvc_classify_decl_int_width((toks), (ss), (se), (ident),      \
+                                             (fn_ret), (out_kind)))
+/** @brief Callsite-tracking wrapper for `msvc_lookup_var_int_width`. */
+#define msvc_lookup_var_int_width(toks, fn_r, nf, tok_idx, ident, out_kind)    \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                msvc_lookup_var_int_width((toks), (fn_r), (nf), (tok_idx),     \
+                                          (ident), (out_kind)))
 #endif
 #ifdef __cplusplus
 }

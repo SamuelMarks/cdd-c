@@ -50,7 +50,7 @@ static NO_DISCARD cdd_c_error_t msvc_is_user_c_decl(
   int is_ty_kw = 0;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_decl = 0;
@@ -182,6 +182,13 @@ static NO_DISCARD cdd_c_error_t msvc_is_user_c_decl(
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `msvc_is_user_c_decl`. */
+#define msvc_is_user_c_decl(toks, tot, idx, ie, eb, tb, tp, ids, out_d)        \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                msvc_is_user_c_decl((toks), (tot), (idx), (ie), (eb), (tb),    \
+                                    (tp), (ids), (out_d)))
+#endif
 
 /**
  * @brief Matches `s[0..len)` against the 25 C11 Annex K / MSVC Safe-CRT `*_s`
@@ -204,7 +211,7 @@ static NO_DISCARD cdd_c_error_t msvc_match_crt_s_name(const char *s, size_t len,
       "memmove_s",  "memset_s",   "strerror_s",  "qsort_s",    "bsearch_s"};
   size_t k;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_idx = -1;
@@ -221,6 +228,12 @@ static NO_DISCARD cdd_c_error_t msvc_match_crt_s_name(const char *s, size_t len,
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `msvc_match_crt_s_name`. */
+#define msvc_match_crt_s_name(s, len, out_idx, out_name)                       \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                msvc_match_crt_s_name((s), (len), (out_idx), (out_name)))
+#endif
 
 /*
  * @brief Renames TU-local (`static`) functions and variables colliding with

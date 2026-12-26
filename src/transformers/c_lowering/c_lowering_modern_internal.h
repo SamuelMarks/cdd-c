@@ -306,6 +306,23 @@ c_lower_fam_member_decls(struct c_lowering_ctx_t *ctx);
 #define c_low_is_storage_spec_tok(ctx, tok, out_is_st)                         \
   CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
                 c_low_is_storage_spec_tok((ctx), (tok), (out_is_st)))
+/** @brief Callsite-tracking wrapper for `c_low_strip_ws_trivia`. */
+#define c_low_strip_ws_trivia(head_ptr)                                        \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__, c_low_strip_ws_trivia((head_ptr)))
+/** @brief Callsite-tracking wrapper for `c_low_opt_find_node`. */
+#define c_low_opt_find_node(root, tok, out_idx, out_parent)                    \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_opt_find_node((root), (tok), (out_idx), (out_parent)))
+/** @brief Callsite-tracking wrapper for `c_low_parse_num_lit_ieee`. */
+#define c_low_parse_num_lit_ieee(s, len, out_fl, out_pr, out_zr, out_ok)       \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_parse_num_lit_ieee((s), (len), (out_fl), (out_pr),       \
+                                         (out_zr), (out_ok)))
+/** @brief Callsite-tracking wrapper for `c_low_is_vla_bound`. */
+#define c_low_is_vla_bound(ctx, toks, s, e_excl, out_is_vla)                   \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      c_low_is_vla_bound((ctx), (toks), (s), (e_excl), (out_is_vla)))
 #endif
 
 #ifdef __cplusplus

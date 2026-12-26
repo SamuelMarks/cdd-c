@@ -466,10 +466,10 @@ TEST test_msvc_port_llp64_and_watcom_reproducers(void) {
       if (cdd_cst_parse(az_span_create_from_str(k_fi), &tree) ==
               CDD_C_SUCCESS &&
           tree) {
-        g_cdd_step_fail = fk;
+        CDD_STEP_FAIL_BEGIN(fk);
         rc = cdd_transform_msvc(tree, &ficfg);
         rem = g_cdd_step_fail;
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
         if (rc == CDD_C_SUCCESS && rem > 0)
           break;
@@ -948,10 +948,10 @@ TEST test_msvc_port_edge_branches_and_faults(void) {
       if (cdd_cst_parse(az_span_create_from_str(k_sfi), &tree) ==
               CDD_C_SUCCESS &&
           tree) {
-        g_cdd_step_fail = fk;
+        CDD_STEP_FAIL_BEGIN(fk);
         rc_s = cdd_transform_msvc(tree, &cfg);
         rem = g_cdd_step_fail;
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
         if (rc_s == CDD_C_SUCCESS && rem > 0)
           break;
@@ -1274,9 +1274,9 @@ TEST test_msvc_port_wave02_linux_error_guards_and_taint(void) {
       tree = NULL;
       ASSERT_EQ(CDD_C_SUCCESS,
                 cdd_cst_parse(az_span_create_from_str(k_ms_w02), &tree));
-      g_cdd_step_fail = fk;
+      CDD_STEP_FAIL_BEGIN(fk);
       mrc = cdd_transform_msvc(tree, &cfg);
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
       ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
       if (mrc == CDD_C_SUCCESS)
         break;
@@ -1604,9 +1604,9 @@ TEST test_msvc_port_dynamic_table_scaling_and_oom(void) {
       cdd_c_error_t mrc;
       ASSERT_EQ(CDD_C_SUCCESS,
                 cdd_cst_parse(az_span_create_from_str(med_tu), &tree));
-      g_cdd_step_fail = fk;
+      CDD_STEP_FAIL_BEGIN(fk);
       mrc = cdd_transform_msvc(tree, &cfg);
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
       ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
       tree = NULL;
       if (mrc == CDD_C_SUCCESS)
@@ -1677,9 +1677,9 @@ TEST test_msvc_port_ws3_restrict_spellings(void) {
       cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
       ASSERT_EQ(CDD_C_SUCCESS,
                 cdd_cst_parse(az_span_create_from_str(k_src), &tree));
-      g_cdd_step_fail = fk;
+      CDD_STEP_FAIL_BEGIN(fk);
       mrc = cdd_transform_msvc(tree, &cfg);
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
       ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
       tree = NULL;
       if (mrc == CDD_C_SUCCESS)
@@ -1691,9 +1691,9 @@ TEST test_msvc_port_ws3_restrict_spellings(void) {
       cfg.target_profile = CDD_TARGET_PROFILE_WATCOM;
       ASSERT_EQ(CDD_C_SUCCESS,
                 cdd_cst_parse(az_span_create_from_str(k_src), &tree));
-      g_cdd_step_fail = fk;
+      CDD_STEP_FAIL_BEGIN(fk);
       mrc = cdd_transform_msvc(tree, &cfg);
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
       ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
       tree = NULL;
       if (mrc == CDD_C_SUCCESS)

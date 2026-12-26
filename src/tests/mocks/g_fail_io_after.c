@@ -207,8 +207,9 @@ struct cdd_step_hit_slot_t {
 };
 
 /**
- * @brief Decrements `*counter_ptr` at most 6 times per unique `(site_id,
- * caller_id)` pair per fault-injection run using O(1) generation numbering.
+ * @brief Decrements `*counter_ptr` at most twice per caller-tagged `(site_id,
+ * caller_id)` pair (or at most 6 times when `caller_id == 0`) per
+ * fault-injection run using O(1) generation numbering.
  *
  * @param[in,out] counter_ptr Countdown fault counter to decrement.
  * @param[in] site_id Source line identifier of the callee fault point.
@@ -220,12 +221,13 @@ struct cdd_step_hit_slot_t {
 C_CDD_EXPORT cdd_c_error_t cdd_step_fail_hit_ptr(int *counter_ptr, int site_id,
                                                  int caller_id,
                                                  cdd_c_error_t fail_rc) {
-  static struct cdd_step_hit_slot_t s_slots[1024];
+  static struct cdd_step_hit_slot_t s_slots[4096];
   static unsigned long s_active_gen = 1UL;
   static unsigned long s_seen_run_id = 0UL;
   static const int *s_last_ptr = NULL;
   static int s_expected_val = -1;
   int cid = (caller_id != 0) ? caller_id : g_cdd_step_caller_id;
+  int max_hits = (cid != 0) ? 2 : 6;
   unsigned long h;
   size_t idx;
   size_t probe;
@@ -247,9 +249,9 @@ C_CDD_EXPORT cdd_c_error_t cdd_step_fail_hit_ptr(int *counter_ptr, int site_id,
 
   h = ((unsigned long)(unsigned int)site_id * 2654435761UL) ^
       ((unsigned long)(unsigned int)cid * 2246822519UL);
-  idx = (size_t)(((h >> 16) ^ h) & 1023UL);
-  for (probe = 0; probe < 1024u; probe++) {
-    struct cdd_step_hit_slot_t *sl = &s_slots[(idx + probe) & 1023u];
+  idx = (size_t)(((h >> 16) ^ h) & 4095UL);
+  for (probe = 0; probe < 4096u; probe++) {
+    struct cdd_step_hit_slot_t *sl = &s_slots[(idx + probe) & 4095u];
     if (sl->run_id != s_active_gen) {
       sl->run_id = s_active_gen;
       sl->site_id = site_id;
@@ -259,14 +261,14 @@ C_CDD_EXPORT cdd_c_error_t cdd_step_fail_hit_ptr(int *counter_ptr, int site_id,
       break;
     }
     if (sl->site_id == site_id && sl->caller_id == cid) {
-      if (sl->count < 6) {
+      if (sl->count < max_hits) {
         sl->count++;
         --(*counter_ptr);
       }
       break;
     }
   }
-  if (probe == 1024u) {
+  if (probe == 4096u) {
     --(*counter_ptr);
   }
 

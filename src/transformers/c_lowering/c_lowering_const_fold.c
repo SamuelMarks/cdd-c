@@ -26,8 +26,19 @@ struct c_low_bool_eval_t {
   int ok;                  /**< 1 while expression remains foldable */
 };
 
+static cdd_c_error_t c_low_bool_parse_unary(struct c_low_bool_eval_t *st,
+                                            int *out_v);
 static cdd_c_error_t c_low_bool_parse_or(struct c_low_bool_eval_t *st,
                                          int *out_v);
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_bool_parse_unary`. */
+#define c_low_bool_parse_unary(st, out_v)                                      \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_bool_parse_unary((st), (out_v)))
+/** @brief Callsite-tracking wrapper for `c_low_bool_parse_or`. */
+#define c_low_bool_parse_or(st, out_v)                                         \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__, c_low_bool_parse_or((st), (out_v)))
+#endif
 
 /**
  * @brief Skips wiped (`length == 0`) tokens in `st`.
@@ -56,13 +67,13 @@ static cdd_c_error_t c_low_bool_skip_empty(struct c_low_bool_eval_t *st) {
  * @param[out] out_v Receives 0 or 1.
  * @return CDD_C_SUCCESS or error code on fault injection.
  */
-static cdd_c_error_t c_low_bool_parse_unary(struct c_low_bool_eval_t *st,
-                                            int *out_v) {
+static cdd_c_error_t(c_low_bool_parse_unary)(struct c_low_bool_eval_t *st,
+                                             int *out_v) {
   const cdd_token_t *tk;
   int is_null = 0;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_v = 0;
@@ -153,7 +164,7 @@ static cdd_c_error_t c_low_bool_parse_unary(struct c_low_bool_eval_t *st,
 static cdd_c_error_t c_low_is_dbl_op(const cdd_token_t *toks, size_t pos,
                                      size_t end, char ch, int *out_is_dbl) {
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_dbl =
@@ -164,6 +175,12 @@ static cdd_c_error_t c_low_is_dbl_op(const cdd_token_t *toks, size_t pos,
           : 0;
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_is_dbl_op`. */
+#define c_low_is_dbl_op(toks, pos, end, ch, out_is_dbl)                        \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_is_dbl_op((toks), (pos), (end), (ch), (out_is_dbl)))
+#endif
 
 /**
  * @brief Parses `==` / `!=` comparisons on constant boolean operands.
@@ -177,7 +194,7 @@ static cdd_c_error_t c_low_bool_parse_eq(struct c_low_bool_eval_t *st,
   int lhs = 0;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   rc = c_low_bool_parse_unary(st, &lhs);
@@ -203,6 +220,11 @@ static cdd_c_error_t c_low_bool_parse_eq(struct c_low_bool_eval_t *st,
   *out_v = lhs;
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_bool_parse_eq`. */
+#define c_low_bool_parse_eq(st, out_v)                                         \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__, c_low_bool_parse_eq((st), (out_v)))
+#endif
 
 /**
  * @brief Parses `&&` logical-AND on constant boolean operands.
@@ -216,7 +238,7 @@ static cdd_c_error_t c_low_bool_parse_and(struct c_low_bool_eval_t *st,
   int lhs = 0;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   rc = c_low_bool_parse_eq(st, &lhs);
@@ -244,6 +266,11 @@ static cdd_c_error_t c_low_bool_parse_and(struct c_low_bool_eval_t *st,
   *out_v = lhs;
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_bool_parse_and`. */
+#define c_low_bool_parse_and(st, out_v)                                        \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__, c_low_bool_parse_and((st), (out_v)))
+#endif
 
 /**
  * @brief Parses `||` logical-OR on constant boolean operands.
@@ -252,12 +279,12 @@ static cdd_c_error_t c_low_bool_parse_and(struct c_low_bool_eval_t *st,
  * @param[out] out_v Receives 0 or 1.
  * @return CDD_C_SUCCESS or error code on fault injection.
  */
-static cdd_c_error_t c_low_bool_parse_or(struct c_low_bool_eval_t *st,
-                                         int *out_v) {
+static cdd_c_error_t(c_low_bool_parse_or)(struct c_low_bool_eval_t *st,
+                                          int *out_v) {
   int lhs = 0;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   rc = c_low_bool_parse_and(st, &lhs);
@@ -307,7 +334,7 @@ static cdd_c_error_t c_low_eval_str_logic_const(const cdd_token_t *toks,
   struct c_low_bool_eval_t st;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_val = 0;
@@ -340,6 +367,13 @@ static cdd_c_error_t c_low_eval_str_logic_const(const cdd_token_t *toks,
     *out_ok = 1;
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_eval_str_logic_const`. */
+#define c_low_eval_str_logic_const(toks, s, e_excl, out_val, out_ok)           \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      c_low_eval_str_logic_const((toks), (s), (e_excl), (out_val), (out_ok)))
+#endif
 
 /*
  * @brief Folds a string-literal boolean constant expression in
@@ -414,17 +448,17 @@ NO_DISCARD cdd_c_error_t c_low_try_fold_str_logic_span(cdd_cst_tree_t *tree,
  * @param[out] out_ok Set to 1 if `len < 64` and literal was parsed cleanly.
  * @return CDD_C_SUCCESS or error code on fault injection.
  */
-NO_DISCARD cdd_c_error_t c_low_parse_num_lit_ieee(const char *s, size_t len,
-                                                  int *out_is_float,
-                                                  int *out_prec,
-                                                  int *out_is_zero,
-                                                  int *out_ok) {
+NO_DISCARD cdd_c_error_t(c_low_parse_num_lit_ieee)(const char *s, size_t len,
+                                                   int *out_is_float,
+                                                   int *out_prec,
+                                                   int *out_is_zero,
+                                                   int *out_ok) {
   char buf[64];
   int is_hex;
   size_t k;
   char last;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_float = 0;
@@ -493,12 +527,19 @@ static NO_DISCARD cdd_c_error_t c_low_ieee754_const_str(int is_nan, int is_neg,
        "(-((long double)((float)(1e+300))))",
        "((long double)((float)(1e+300) * 0.0f))"}};
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_expr = k_tbl[prec][is_nan ? 2 : (is_neg ? 1 : 0)];
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_ieee754_const_str`. */
+#define c_low_ieee754_const_str(is_nan, is_neg, prec, out_expr)                \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      c_low_ieee754_const_str((is_nan), (is_neg), (prec), (out_expr)))
+#endif
 
 /**
  * @brief Advances `pos` across horizontal spaces, backslash-newline
@@ -514,7 +555,7 @@ static NO_DISCARD cdd_c_error_t c_low_def_skip_trivia(const char *s, size_t pos,
                                                       size_t len,
                                                       size_t *out_pos) {
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   while (pos < len) {
@@ -536,6 +577,12 @@ static NO_DISCARD cdd_c_error_t c_low_def_skip_trivia(const char *s, size_t pos,
   *out_pos = pos;
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_def_skip_trivia`. */
+#define c_low_def_skip_trivia(s, pos, len, out_pos)                            \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_def_skip_trivia((s), (pos), (len), (out_pos)))
+#endif
 
 /**
  * @brief Scans a C preprocessing number starting at `s[pos]` (`pos <= len`).
@@ -550,7 +597,7 @@ static NO_DISCARD cdd_c_error_t c_low_scan_pp_num(const char *s, size_t pos,
                                                   size_t len, size_t *out_end) {
   size_t k = pos;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_end = pos;
@@ -575,6 +622,12 @@ static NO_DISCARD cdd_c_error_t c_low_scan_pp_num(const char *s, size_t pos,
   *out_end = k;
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_scan_pp_num`. */
+#define c_low_scan_pp_num(s, pos, len, out_end)                                \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_scan_pp_num((s), (pos), (len), (out_end)))
+#endif
 
 /**
  * @brief Scans `CDD_TOKEN_PREPROC_DEFINE` replacement bodies for IEEE-754
@@ -1058,7 +1111,7 @@ static NO_DISCARD cdd_c_error_t c_low_tu_may_have_dce(const cdd_token_t *toks,
                                                       size_t n, int *out_may) {
   size_t i;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_may = 0;
@@ -1073,6 +1126,12 @@ static NO_DISCARD cdd_c_error_t c_low_tu_may_have_dce(const cdd_token_t *toks,
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_tu_may_have_dce`. */
+#define c_low_tu_may_have_dce(toks, n, out_may)                                \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_tu_may_have_dce((toks), (n), (out_may)))
+#endif
 
 /**
  * @brief Checks whether `toks[s..e_excl)` contains unbalanced preprocessor
@@ -1094,7 +1153,7 @@ c_low_span_has_jump_or_pp(const cdd_token_t *toks, size_t s, size_t e_excl,
   int pd = 0;
   int qd = 0;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_unsafe = 0;
@@ -1154,6 +1213,13 @@ c_low_span_has_jump_or_pp(const cdd_token_t *toks, size_t s, size_t e_excl,
   *out_unsafe = (pp_bal != 0);
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_span_has_jump_or_pp`. */
+#define c_low_span_has_jump_or_pp(toks, s, e_excl, check_labels, out_unsafe)   \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_span_has_jump_or_pp((toks), (s), (e_excl),               \
+                                          (check_labels), (out_unsafe)))
+#endif
 
 /**
  * @brief Attempts constant-condition ternary simplification (`0 ? dead : live`

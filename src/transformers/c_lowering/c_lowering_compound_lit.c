@@ -499,7 +499,7 @@ c_low_is_non_cl_prefix_ident(const cdd_token_t *tok, int *out_is_non_cl) {
   size_t k;
   *out_is_non_cl = 0;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   for (k = 0; k < sizeof(k_non_cl) / sizeof(k_non_cl[0]); k++) {
@@ -511,6 +511,12 @@ c_low_is_non_cl_prefix_ident(const cdd_token_t *tok, int *out_is_non_cl) {
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_is_non_cl_prefix_ident`. */
+#define c_low_is_non_cl_prefix_ident(tok, out_is_non_cl)                       \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_is_non_cl_prefix_ident((tok), (out_is_non_cl)))
+#endif
 
 /**
  * @brief Extracts a heap-allocated initializer string (`"{ 0 }"` when empty)

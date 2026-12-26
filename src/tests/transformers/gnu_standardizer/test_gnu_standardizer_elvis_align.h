@@ -369,10 +369,10 @@ TEST test_gnu_stmt_expr_preproc_label_hoist_and_void_ctx(void) {
       tree = NULL;
       ASSERT_EQ(CDD_C_SUCCESS,
                 cdd_cst_parse(az_span_create_from_str(src), &tree));
-      g_cdd_step_fail = fk;
+      CDD_STEP_FAIL_BEGIN(fk);
       frc = cdd_transform_gnu(tree, &cfg);
       rem = g_cdd_step_fail;
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
       ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
       if (frc == CDD_C_SUCCESS && rem > 0)
         break;
@@ -468,7 +468,7 @@ static NO_DISCARD cdd_c_error_t ws3_sweep_gnu_pass_faults(
       }
 
       if (mode == 0)
-        g_cdd_step_fail = fk;
+        CDD_STEP_FAIL_BEGIN(fk);
       else if (mode == 1)
         g_cdd_alloc_fail = fk;
       else if (mode == 2)
@@ -482,7 +482,7 @@ static NO_DISCARD cdd_c_error_t ws3_sweep_gnu_pass_faults(
 
       if (mode == 0) {
         rem = g_cdd_step_fail;
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
       } else if (mode == 1) {
         rem = g_cdd_alloc_fail;
         g_cdd_alloc_fail = 0;
@@ -1532,10 +1532,10 @@ TEST test_gnu_ws3_builtins_expr_and_types_branch_completion(void) {
           ASSERT_EQ(CDD_C_SUCCESS,
                     cdd_cst_build_semantic_info(tree, &gctx.sem_env));
           g_cdd_te_fail_step = tf;
-          g_cdd_step_fail = fk;
+          CDD_STEP_FAIL_BEGIN(fk);
           erc = gnu_standardize_expr_ctx(tree, &gctx);
           g_cdd_te_fail_step = 0;
-          g_cdd_step_fail = 0;
+          CDD_STEP_FAIL_BEGIN(0);
           ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_scope_env_free(gctx.sem_env));
           ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
           tree = NULL;

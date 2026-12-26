@@ -91,10 +91,30 @@ static NO_DISCARD cdd_c_error_t c_low_scan_anon_body(
     cdd_cst_tree_t *tree, struct c_lowering_ctx_t *ctx, size_t lb, size_t rb,
     const char *owner_tag, const char *owner_td, const char *prefix_path,
     int mutate_tree, struct c_low_anon_map_t **maps, size_t *num_maps,
+    size_t *cap_maps, int *io_changed);
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_scan_anon_body`. */
+#define c_low_scan_anon_body(tree, ctx, lb, rb, ot, otd, pfx, mut, mp, nmp,    \
+                             cmp, chg)                                         \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_scan_anon_body((tree), (ctx), (lb), (rb), (ot), (otd),   \
+                                     (pfx), (mut), (mp), (nmp), (cmp), (chg)))
+#endif
+
+/* Recursively scans a struct/union body `toks[lb+1..rb)` for anonymous and
+   nested aggregates. */
+static NO_DISCARD cdd_c_error_t(c_low_scan_anon_body)(
+    cdd_cst_tree_t *tree, struct c_lowering_ctx_t *ctx, size_t lb, size_t rb,
+    const char *owner_tag, const char *owner_td, const char *prefix_path,
+    int mutate_tree, struct c_low_anon_map_t **maps, size_t *num_maps,
     size_t *cap_maps, int *io_changed) {
   cdd_token_t *toks = tree->base_tokens->tokens;
   size_t cur = lb + 1;
   cdd_c_error_t rc;
+#ifdef CDD_BUILD_TESTS
+  if (CDD_STEP_FAIL_TRIGGERED())
+    return CDD_C_ERROR_UNKNOWN;
+#endif
 
   while (cur < rb) {
     size_t st_s, st_e;
@@ -786,10 +806,10 @@ c_lower_anon_aggregates_standalone(cdd_cst_tree_t *tree,
  * @param[out] out_is_union Set to 1 if resolved aggregate is a `union`.
  * @return CDD_C_SUCCESS or error code on fault injection.
  */
-cdd_c_error_t c_low_lookup_agg_sym(const struct c_lowering_ctx_t *ctx,
-                                   const char *raw_type,
-                                   cdd_cst_symbol_t **out_sym,
-                                   int *out_is_union) {
+cdd_c_error_t(c_low_lookup_agg_sym)(const struct c_lowering_ctx_t *ctx,
+                                    const char *raw_type,
+                                    cdd_cst_symbol_t **out_sym,
+                                    int *out_is_union) {
   char resolved[160];
   const char *tag = NULL;
   const cdd_cst_scope_t *sc = ctx->sem_env->global_scope;
@@ -798,7 +818,7 @@ cdd_c_error_t c_low_lookup_agg_sym(const struct c_lowering_ctx_t *ctx,
   size_t rlen;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_sym = NULL;

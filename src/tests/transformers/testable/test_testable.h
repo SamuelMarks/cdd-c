@@ -271,12 +271,12 @@ TEST test_testable_reset_and_local_statics(void) {
       cfg.tu_stem = "my-sed.unit";
 #ifdef CDD_BUILD_TESTS
       if (step > 0) {
-        g_cdd_step_fail = step;
+        CDD_STEP_FAIL_BEGIN(step);
       }
 #endif
       n_rc = cdd_transform_testable(tree, &cfg);
 #ifdef CDD_BUILD_TESTS
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
 #endif
       if (step == 0) {
         ASSERT_EQ(CDD_C_SUCCESS, n_rc);
@@ -868,15 +868,15 @@ TEST test_testable_cli_and_oom_sweep(void) {
         cdd_c_error_t s_rc;
         ASSERT_EQ(CDD_C_SUCCESS,
                   cdd_cst_parse(az_span_create_from_str(k_oom_srcs[oi]), &t));
-        g_cdd_step_fail = step;
+        CDD_STEP_FAIL_BEGIN(step);
         s_rc = cdd_transform_testable(t, &cfg);
         if (s_rc == CDD_C_SUCCESS && g_cdd_step_fail > 0) {
-          g_cdd_step_fail = 0;
+          CDD_STEP_FAIL_BEGIN(0);
           rc = cdd_cst_tree_free(t);
           ASSERT_EQ(CDD_C_SUCCESS, rc);
           break;
         }
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         rc = cdd_cst_tree_free(t);
         ASSERT_EQ(CDD_C_SUCCESS, rc);
       }
@@ -913,15 +913,15 @@ TEST test_testable_cli_and_oom_sweep(void) {
           "test_tst_cli_in/execute.c"};
       for (step = 1; step <= 250; step++) {
         cdd_c_error_t c_rc;
-        g_cdd_step_fail = step;
+        CDD_STEP_FAIL_BEGIN(step);
         c_rc = tst_test_invoke_cli(cli_cst_transform_pipeline_main,
                                    sizeof(av_cli_oom) / sizeof(av_cli_oom[0]),
                                    av_cli_oom);
         if (c_rc == CDD_C_SUCCESS && g_cdd_step_fail > 0) {
-          g_cdd_step_fail = 0;
+          CDD_STEP_FAIL_BEGIN(0);
           break;
         }
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
       }
       for (step = 1; step <= 250; step++) {
         cdd_c_error_t c_rc;

@@ -476,11 +476,11 @@ NO_DISCARD cdd_c_error_t(c_low_tok_contains)(const cdd_token_t *t,
  * @param[in,out] head_ptr Address of trivia list head pointer.
  * @return CDD_C_SUCCESS.
  */
-NO_DISCARD cdd_c_error_t c_low_strip_ws_trivia(cdd_trivia_t **head_ptr) {
+NO_DISCARD cdd_c_error_t(c_low_strip_ws_trivia)(cdd_trivia_t **head_ptr) {
   cdd_trivia_t *cur = *head_ptr;
   cdd_trivia_t *prev = NULL;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   while (cur) {
@@ -539,12 +539,12 @@ cdd_c_error_t(c_low_opt_scope_lookup)(const cdd_cst_scope_t *scope,
  * @param[out] out_parent Owning parent node, or NULL if detached.
  * @return CDD_C_SUCCESS on completion, or error code on fault injection.
  */
-NO_DISCARD cdd_c_error_t c_low_opt_find_node(cdd_cst_node_t *root,
-                                             cdd_token_t *tok, size_t *out_idx,
-                                             cdd_cst_node_t **out_parent) {
+NO_DISCARD cdd_c_error_t(c_low_opt_find_node)(cdd_cst_node_t *root,
+                                              cdd_token_t *tok, size_t *out_idx,
+                                              cdd_cst_node_t **out_parent) {
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_parent = NULL;
@@ -593,24 +593,19 @@ cdd_c_error_t c_low_prepend_root(cdd_cst_tree_t *tree, const char *snippet) {
                         cdd_cst_free_node_only(node));
 }
 
-/*
- * @brief Appends `slen` bytes from `str` onto dynamic string buffer `sb`.
+/**
+ * @brief Appends `slen` raw bytes from `str` onto dynamic string buffer `sb`
+ * without step-level fault injection.
  *
  * @param[in,out] sb Target dynamic string buffer.
  * @param[in] str Source character bytes.
  * @param[in] slen Number of bytes to append.
  * @return CDD_C_SUCCESS or CDD_C_ERROR_MEMORY.
  */
-cdd_c_error_t c_low_sb_append_len(struct c_low_strbuf_t *sb, const char *str,
-                                  size_t slen) {
+static cdd_c_error_t c_low_sb_write_raw(struct c_low_strbuf_t *sb,
+                                        const char *str, size_t slen) {
   if (sb->err != CDD_C_SUCCESS)
     return sb->err;
-#ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0) {
-    sb->err = CDD_C_ERROR_MEMORY;
-    return sb->err;
-  }
-#endif
   if (slen == 0 && sb->data != NULL)
     return CDD_C_SUCCESS;
   if (sb->len + slen + 1 > sb->cap) {
@@ -638,14 +633,32 @@ cdd_c_error_t c_low_sb_append_len(struct c_low_strbuf_t *sb, const char *str,
 }
 
 /*
+ * @brief Appends `slen` bytes from `str` onto dynamic string buffer `sb`.
+ *
+ * @param[in,out] sb Target dynamic string buffer.
+ * @param[in] str Source character bytes.
+ * @param[in] slen Number of bytes to append.
+ * @return CDD_C_SUCCESS or CDD_C_ERROR_MEMORY.
+ */
+cdd_c_error_t(c_low_sb_append_len)(struct c_low_strbuf_t *sb, const char *str,
+                                   size_t slen) {
+#ifdef CDD_BUILD_TESTS
+  if (CDD_STEP_FAIL_TRIGGERED()) {
+    sb->err = CDD_C_ERROR_MEMORY;
+  }
+#endif
+  return c_low_sb_write_raw(sb, str, slen);
+}
+
+/*
  * @brief Appends a NUL-terminated string `str` onto dynamic string buffer `sb`.
  *
  * @param[in,out] sb Target dynamic string buffer.
  * @param[in] str Null-terminated string to append.
  * @return CDD_C_SUCCESS or CDD_C_ERROR_MEMORY.
  */
-cdd_c_error_t c_low_sb_append(struct c_low_strbuf_t *sb, const char *str) {
-  return c_low_sb_append_len(sb, str, strlen(str));
+cdd_c_error_t(c_low_sb_append)(struct c_low_strbuf_t *sb, const char *str) {
+  return (c_low_sb_append_len)(sb, str, strlen(str));
 }
 
 /*
@@ -663,7 +676,12 @@ cdd_c_error_t c_low_sb_append_n(struct c_low_strbuf_t *sb, size_t count, ...) {
   va_start(ap, count);
   for (i = 0; i < count; i++) {
     const char *s = va_arg(ap, const char *);
-    rc = c_low_sb_append(sb, s);
+#ifdef CDD_BUILD_TESTS
+    if (i == 0 && g_cdd_step_fail > 0 && --g_cdd_step_fail == 0) {
+      sb->err = CDD_C_ERROR_MEMORY;
+    }
+#endif
+    rc = c_low_sb_write_raw(sb, s, strlen(s));
     if (rc != CDD_C_SUCCESS) {
       va_end(ap);
       return rc;
@@ -680,10 +698,10 @@ cdd_c_error_t c_low_sb_append_n(struct c_low_strbuf_t *sb, size_t count, ...) {
  * @param[in] val Integer value to format and append.
  * @return CDD_C_SUCCESS or CDD_C_ERROR_MEMORY.
  */
-cdd_c_error_t c_low_sb_append_int(struct c_low_strbuf_t *sb, int val) {
+cdd_c_error_t(c_low_sb_append_int)(struct c_low_strbuf_t *sb, int val) {
   char ib[32];
   CDD_SNPRINTF(ib, sizeof(ib), "%d", val);
-  return c_low_sb_append(sb, ib);
+  return (c_low_sb_append_len)(sb, ib, strlen(ib));
 }
 
 /*
@@ -692,7 +710,7 @@ cdd_c_error_t c_low_sb_append_int(struct c_low_strbuf_t *sb, int val) {
  * @param[in,out] sb Dynamic string buffer to free.
  * @return CDD_C_SUCCESS or error code on fault injection.
  */
-cdd_c_error_t c_low_sb_free(struct c_low_strbuf_t *sb) {
+cdd_c_error_t(c_low_sb_free)(struct c_low_strbuf_t *sb) {
   if (sb->data != NULL) {
     C_CDD_FREE(sb->data);
     sb->data = NULL;
@@ -701,7 +719,7 @@ cdd_c_error_t c_low_sb_free(struct c_low_strbuf_t *sb) {
   sb->cap = 0;
   sb->err = CDD_C_SUCCESS;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   return CDD_C_SUCCESS;
@@ -771,7 +789,7 @@ static cdd_c_error_t c_low_format_slice(const cdd_token_t *toks, size_t s,
   int prev_is_pp = 0;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
 
@@ -826,6 +844,13 @@ static cdd_c_error_t c_low_format_slice(const cdd_token_t *toks, size_t s,
   *out_total = total;
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_format_slice`. */
+#define c_low_format_slice(toks, s, e_excl, buf, cap, out_total)               \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      c_low_format_slice((toks), (s), (e_excl), (buf), (cap), (out_total)))
+#endif
 
 /*
  * @brief Extracts space-separated token text from `toks[s..e_excl)`.
@@ -858,13 +883,13 @@ cdd_c_error_t(c_low_slice_text)(const cdd_token_t *toks, size_t s,
  * @param[out] out_str Receives heap-allocated NUL-terminated string.
  * @return CDD_C_SUCCESS or CDD_C_ERROR_MEMORY.
  */
-cdd_c_error_t c_low_slice_text_dup(const cdd_token_t *toks, size_t s,
-                                   size_t e_excl, char **out_str) {
+cdd_c_error_t(c_low_slice_text_dup)(const cdd_token_t *toks, size_t s,
+                                    size_t e_excl, char **out_str) {
   size_t req = 0;
   char *buf = NULL;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_str = NULL;
@@ -950,12 +975,12 @@ cdd_c_error_t(c_low_find_matching_rbrace)(const cdd_token_t *toks,
  * @param[out] out_end Receives exclusive end token index of the statement.
  * @return CDD_C_SUCCESS or error code on fault injection.
  */
-cdd_c_error_t c_low_find_stmt_end(const cdd_token_t *toks, size_t stmt_s,
-                                  size_t limit, size_t *out_end) {
+cdd_c_error_t(c_low_find_stmt_end)(const cdd_token_t *toks, size_t stmt_s,
+                                   size_t limit, size_t *out_end) {
   size_t cur = stmt_s;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   for (;;) {
@@ -1123,6 +1148,51 @@ cdd_c_error_t c_low_find_stmt_end(const cdd_token_t *toks, size_t stmt_s,
   return CDD_C_SUCCESS;
 }
 
+/**
+ * @brief Wipes an already-located CST token `(p_node, c_idx)` to empty text
+ * without re-scanning `tree->root`.
+ *
+ * @param[in,out] tree CST tree.
+ * @param[in,out] tok Base token entry to clear.
+ * @param[in,out] p_node Owning CST parent node.
+ * @param[in] c_idx Child index of `tok` inside `p_node`.
+ * @param[in] check_rep_fault Non-zero to decrement `g_gnu_replace_fail`.
+ * @return CDD_C_SUCCESS or CDD_C_ERROR_MEMORY.
+ */
+static cdd_c_error_t c_low_wipe_located_tok(cdd_cst_tree_t *tree,
+                                            cdd_token_t *tok,
+                                            cdd_cst_node_t *p_node,
+                                            size_t c_idx, int check_rep_fault) {
+  cdd_token_t *active_tok = p_node->children[c_idx].val.token;
+  cdd_token_t *n_tok = NULL;
+  cdd_c_error_t rc;
+#ifdef CDD_BUILD_TESTS
+  if (check_rep_fault && g_gnu_replace_fail > 0 && --g_gnu_replace_fail == 0)
+    return CDD_C_ERROR_MEMORY;
+#endif
+  rc = cdd_cst_create_token_len(tree, CDD_TOKEN_OTHER, "", 0, &n_tok);
+  if (rc != CDD_C_SUCCESS)
+    return rc;
+  n_tok->line = active_tok->line;
+  n_tok->column = active_tok->column;
+  n_tok->offset = active_tok->offset;
+  n_tok->leading_trivia = active_tok->leading_trivia;
+  n_tok->trailing_trivia = active_tok->trailing_trivia;
+  active_tok->leading_trivia = NULL;
+  active_tok->trailing_trivia = NULL;
+  tok->kind = CDD_TOKEN_OTHER;
+  tok->start = (const uint8_t *)"";
+  tok->length = 0;
+  if (check_rep_fault) {
+    rc = cdd_cst_replace_token_child(p_node, c_idx, n_tok);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+  } else {
+    p_node->children[c_idx].val.token = n_tok;
+  }
+  return CDD_C_SUCCESS;
+}
+
 /*
  * @brief Replaces token span `toks[s..e_incl]` with `repl` on `toks[s]` and
  * wipes `toks[s+1..e_incl]`.
@@ -1138,6 +1208,7 @@ cdd_c_error_t c_low_replace_span(cdd_cst_tree_t *tree, size_t s, size_t e_incl,
   const char *pooled = NULL;
   cdd_c_error_t rc;
   size_t w;
+  int first_wiped = 1;
   rc = cdd_pool_string_safe(tree, repl, &pooled);
   if (rc != CDD_C_SUCCESS)
     return rc;
@@ -1154,10 +1225,11 @@ cdd_c_error_t c_low_replace_span(cdd_cst_tree_t *tree, size_t s, size_t e_incl,
       return rc;
     if (!p_node)
       continue;
-    rc = replace_token_with_text(tree, &tree->base_tokens->tokens[w],
-                                 CDD_TOKEN_OTHER, "", 0);
+    rc = c_low_wipe_located_tok(tree, &tree->base_tokens->tokens[w], p_node,
+                                c_idx, first_wiped);
     if (rc != CDD_C_SUCCESS)
       return rc;
+    first_wiped = 0;
     rc = c_low_strip_ws_trivia(
         &p_node->children[c_idx].val.token->leading_trivia);
     if (rc != CDD_C_SUCCESS)
@@ -1304,7 +1376,7 @@ static cdd_c_error_t c_low_sanitize_utf8_bytes(cdd_cst_tree_t *tree,
   *out_pooled = NULL;
   *out_len = 0;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   while (k < len) {
@@ -1357,6 +1429,13 @@ static cdd_c_error_t c_low_sanitize_utf8_bytes(cdd_cst_tree_t *tree,
   *out_pooled = pooled;
   return c_low_sb_free(&sb);
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_sanitize_utf8_bytes`. */
+#define c_low_sanitize_utf8_bytes(tree, src, len, out_pooled, out_len)         \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_sanitize_utf8_bytes((tree), (src), (len), (out_pooled),  \
+                                          (out_len)))
+#endif
 
 /**
  * @brief Sanitizes invalid UTF-8 bytes in `TRIVIA_LINE_COMMENT` and

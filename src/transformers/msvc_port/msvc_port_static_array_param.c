@@ -36,7 +36,7 @@ static NO_DISCARD cdd_c_error_t msvc_is_macro_ident_arg(const cdd_token_t *toks,
   int pd = 0;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_arg = 0;
@@ -79,6 +79,12 @@ static NO_DISCARD cdd_c_error_t msvc_is_macro_ident_arg(const cdd_token_t *toks,
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `msvc_is_macro_ident_arg`. */
+#define msvc_is_macro_ident_arg(toks, total, idx, out_is_arg)                  \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                msvc_is_macro_ident_arg((toks), (total), (idx), (out_is_arg)))
+#endif
 
 /*
  * @brief Protects `restrict` inside token-pasting macro calls `IDENT(restrict)`
@@ -902,7 +908,7 @@ static NO_DISCARD cdd_c_error_t msvc_is_false_atom_tok(const cdd_token_t *tok,
                                                        int *out_zero) {
   static const char *const k_false_ids[] = {"false", "FALSE", "NULL"};
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   if (tok->length == 1 && tok->start[0] == '0') {
@@ -911,6 +917,12 @@ static NO_DISCARD cdd_c_error_t msvc_is_false_atom_tok(const cdd_token_t *tok,
   }
   return msvc_tok_in_words(tok, k_false_ids, 3, out_zero);
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `msvc_is_false_atom_tok`. */
+#define msvc_is_false_atom_tok(tok, out_zero)                                  \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                msvc_is_false_atom_tok((tok), (out_zero)))
+#endif
 
 /**
  * @brief Checks if `assert(<cond>)` argument `toks[cs..ce)` is a compile-time
@@ -929,7 +941,7 @@ static NO_DISCARD cdd_c_error_t msvc_is_const_false_assert_cond(
   int pd = 0;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_is_false = 0;
@@ -995,6 +1007,13 @@ static NO_DISCARD cdd_c_error_t msvc_is_const_false_assert_cond(
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `msvc_is_const_false_assert_cond`. */
+#define msvc_is_const_false_assert_cond(toks, cs, ce, out_is_false)            \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      msvc_is_const_false_assert_cond((toks), (cs), (ce), (out_is_false)))
+#endif
 
 /**
  * @brief Appends `#if defined(_MSC_VER)\n__assume(0);\n...` after terminal

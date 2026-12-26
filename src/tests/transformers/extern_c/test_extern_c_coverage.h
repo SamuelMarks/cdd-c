@@ -781,26 +781,26 @@ TEST test_extern_c_extra_coverage5(void) {
       for (step = 1; step <= 500; ++step) {
         ASSERT_EQ(CDD_C_SUCCESS,
                   cdd_cst_parse(az_span_create_from_str(code_s1), &tree));
-        g_cdd_step_fail = step;
+        CDD_STEP_FAIL_BEGIN(step);
         rc = cdd_transform_extern_c(tree, &config);
         g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
         if (rc == CDD_C_SUCCESS && g_cdd_step_fail > 0) {
-          g_cdd_step_fail = 0;
+          CDD_STEP_FAIL_BEGIN(0);
           break;
         }
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
       }
       for (step = 1; step <= 300; ++step) {
         ASSERT_EQ(CDD_C_SUCCESS,
                   cdd_cst_parse(az_span_create_from_str(code_s2), &tree));
-        g_cdd_step_fail = step;
+        CDD_STEP_FAIL_BEGIN(step);
         rc = cdd_transform_extern_c(tree, &config);
         g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
         if (rc == CDD_C_SUCCESS && g_cdd_step_fail > 0) {
-          g_cdd_step_fail = 0;
+          CDD_STEP_FAIL_BEGIN(0);
           break;
         }
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
       }
     }
   }

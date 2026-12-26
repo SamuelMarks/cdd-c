@@ -955,9 +955,9 @@ TEST test_gnu_helpers_error_percolation(void) {
     mctx.tree = tree;
     mctx.func_name = (const uint8_t *)"fn";
     mctx.func_len = 2;
-    g_cdd_step_fail = 1;
+    CDD_STEP_FAIL_BEGIN(1);
     ASSERT_EQ(CDD_C_ERROR_UNKNOWN, cdd_magic_visitor(&mnode, &mctx));
-    g_cdd_step_fail = 0;
+    CDD_STEP_FAIL_BEGIN(0);
     g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
   }
 
@@ -993,11 +993,11 @@ TEST test_gnu_helpers_error_percolation(void) {
     tok.start = (const uint8_t *)"1";
     tok.length = 1;
     gctx.sem_env = env;
-    g_cdd_step_fail = 1;
+    CDD_STEP_FAIL_BEGIN(1);
     ASSERT_EQ(CDD_C_ERROR_UNKNOWN,
               cdd_eval_expr_type_scoped(&gctx, &dummy_node, &tok, 1, 0,
                                         eval_buf, sizeof(eval_buf), NULL));
-    g_cdd_step_fail = 0;
+    CDD_STEP_FAIL_BEGIN(0);
     g_cdd_last_alloc_err = cdd_cst_scope_env_free(env);
   }
 
@@ -1018,10 +1018,10 @@ TEST test_gnu_helpers_error_percolation(void) {
       memset(&gctx, 0, sizeof(gctx));
       ASSERT_EQ(CDD_C_SUCCESS,
                 cdd_cst_build_semantic_info(tree, &gctx.sem_env));
-      g_cdd_step_fail = step;
+      CDD_STEP_FAIL_BEGIN(step);
       s_rc = gnu_standardize_ranges_ctx(tree, &gctx);
       rem = g_cdd_step_fail;
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
       g_cdd_last_alloc_err = cdd_cst_scope_env_free(gctx.sem_env);
       g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
       if (s_rc == CDD_C_SUCCESS && rem > 0) {

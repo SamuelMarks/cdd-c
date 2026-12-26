@@ -207,14 +207,14 @@ TEST test_cdd_transform_macros_alloc_fails(void) {
       tree = NULL;
       g_cdd_last_alloc_err =
           cdd_cst_parse(az_span_create_from_str(code), &tree);
-      g_cdd_step_fail = k;
+      CDD_STEP_FAIL_BEGIN(k);
       rc = cdd_transform_macros(tree, &config);
       g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
       if (rc == CDD_C_SUCCESS && g_cdd_step_fail > 0) {
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         break;
       }
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
     }
   }
 #endif
@@ -309,19 +309,19 @@ TEST test_cdd_transform_macros_porting_extensions(void) {
   for (k = 1; k <= 1500; ++k) {
     tree = NULL;
     g_cdd_last_alloc_err = cdd_cst_parse(az_span_create_from_str(code), &tree);
-    g_cdd_step_fail = k;
+    CDD_STEP_FAIL_BEGIN(k);
   s_rc_mac:
     if (tree) {
       cdd_c_error_t mrc = cdd_transform_macros(tree, &cfg);
       g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
       if (mrc == CDD_C_SUCCESS && g_cdd_step_fail > 0) {
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         break;
       }
     }
     if (0)
       goto s_rc_mac;
-    g_cdd_step_fail = 0;
+    CDD_STEP_FAIL_BEGIN(0);
   }
   for (k = 1; k <= 1500; ++k) {
     tree = NULL;
@@ -399,9 +399,9 @@ TEST test_cdd_transform_macros_porting_extensions(void) {
           cdd_cst_parse(az_span_create_from_str(k_uncl), &tree);
       if (tree) {
         cdd_c_error_t mrc;
-        g_cdd_step_fail = k;
+        CDD_STEP_FAIL_BEGIN(k);
         mrc = cdd_transform_macros(tree, &cfg);
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
         if (mrc == CDD_C_SUCCESS)
           break;
@@ -466,9 +466,9 @@ TEST test_cdd_transform_macros_porting_extensions(void) {
           cdd_cst_parse(az_span_create_from_str(bar_src), &tree);
       if (tree) {
         cdd_c_error_t mrc;
-        g_cdd_step_fail = k;
+        CDD_STEP_FAIL_BEGIN(k);
         mrc = cdd_transform_macros(tree, &cfg);
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
         if (mrc == CDD_C_SUCCESS)
           break;
@@ -1359,9 +1359,9 @@ TEST test_cdd_transform_macros_branch_and_decl_protection(void) {
           tree->source_dir = "test_mac_sc_src";
           tree->parent_preproc_ctx = "#include \"active_hdr.h\"\n";
           tree->parent_preproc_dir = "test_mac_sc_src";
-          g_cdd_step_fail = sf;
+          CDD_STEP_FAIL_BEGIN(sf);
           mrc = cdd_transform_macros(tree, &cfg);
-          g_cdd_step_fail = 0;
+          CDD_STEP_FAIL_BEGIN(0);
           g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
           if (mrc == CDD_C_SUCCESS)
             break;
@@ -1479,9 +1479,9 @@ TEST test_cdd_transform_macros_wave02_pp_args_and_attrs(void) {
       tree = NULL;
       ASSERT_EQ(CDD_C_SUCCESS,
                 cdd_cst_parse(az_span_create_from_str(k_pp_mac), &tree));
-      g_cdd_step_fail = sf;
+      CDD_STEP_FAIL_BEGIN(sf);
       mrc = cdd_transform_macros(tree, &cfg);
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
       ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
       if (mrc == CDD_C_SUCCESS)
         break;
@@ -1583,9 +1583,9 @@ TEST test_cdd_transform_macros_wave02_pp_args_and_attrs(void) {
                   cdd_cst_parse(
                       az_span_create_from_str("#include \"hop_0.h\"\nint x;\n"),
                       &tree));
-        g_cdd_step_fail = hi;
+        CDD_STEP_FAIL_BEGIN(hi);
         hrc = cdd_transform_macros(tree, &hcfg);
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
         tree = NULL;
         if (hrc == CDD_C_SUCCESS)
@@ -1794,9 +1794,9 @@ TEST test_cdd_transform_macros_ws3_arch_conditional_hygiene(void) {
       cdd_c_error_t mrc;
       ASSERT_EQ(CDD_C_SUCCESS,
                 cdd_cst_parse(az_span_create_from_str(k_awk_c), &tree));
-      g_cdd_step_fail = sf;
+      CDD_STEP_FAIL_BEGIN(sf);
       mrc = cdd_transform_macros(tree, &cfg);
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
       ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
       tree = NULL;
       if (mrc == CDD_C_SUCCESS)
@@ -1811,9 +1811,9 @@ TEST test_cdd_transform_macros_ws3_arch_conditional_hygiene(void) {
                                      "int x = E_A();\n";
       ASSERT_EQ(CDD_C_SUCCESS,
                 cdd_cst_parse(az_span_create_from_str(k_mini_a), &tree));
-      g_cdd_step_fail = sf;
+      CDD_STEP_FAIL_BEGIN(sf);
       mrc = cdd_transform_macros(tree, &cfg);
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
       ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
       tree = NULL;
       if (mrc == CDD_C_SUCCESS)

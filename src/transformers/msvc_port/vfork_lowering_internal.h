@@ -198,6 +198,19 @@ NO_DISCARD cdd_c_error_t vf_collect_wrapper_tu_globals(
     struct vf_state_var_t **io_vars, size_t *io_count, int *out_has_exitshell,
     int *out_has_unwindredir, int *out_has_flushall);
 
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `vf_strndup`. */
+#define vf_strndup(src, len, out_str)                                          \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__, vf_strndup((src), (len), (out_str)))
+/** @brief Callsite-tracking wrapper for `vf_scan_top_item`. */
+#define vf_scan_top_item(toks, ntoks, item_s, out_fn, out_fni, out_lp, out_rp, \
+                         out_lb, out_end)                                      \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                vf_scan_top_item((toks), (ntoks), (item_s), (out_fn),          \
+                                 (out_fni), (out_lp), (out_rp), (out_lb),      \
+                                 (out_end)))
+#endif
+
 #ifdef __cplusplus
 }
 #endif /* __cplusplus */

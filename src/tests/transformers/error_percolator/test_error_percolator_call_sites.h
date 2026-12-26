@@ -753,14 +753,14 @@ TEST test_cdd_transform_percolate_errors_comprehensive(void) {
                               "}\n";
       for (k = 1; k <= 600; k++) {
         ASSERT_EQ(0, cdd_cst_parse(az_span_create_from_str(code_step), &tree));
-        g_cdd_step_fail = k;
+        CDD_STEP_FAIL_BEGIN(k);
         rc = cdd_transform_percolate_errors(tree, &config);
         g_cdd_last_alloc_err = cdd_cst_tree_free(tree);
         if (rc == CDD_C_SUCCESS && g_cdd_step_fail > 0) {
-          g_cdd_step_fail = 0;
+          CDD_STEP_FAIL_BEGIN(0);
           break;
         }
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
       }
       for (k = 1; k <= 60; k++) {
         ASSERT_EQ(0, cdd_cst_parse(az_span_create_from_str(code_step), &tree));

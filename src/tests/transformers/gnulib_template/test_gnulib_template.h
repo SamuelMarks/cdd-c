@@ -262,7 +262,7 @@ TEST test_gnulib_ac_init_extraction(void) {
     int step;
     for (step = 1; step <= 80; step++) {
       cdd_c_error_t s_rc;
-      g_cdd_step_fail = step;
+      CDD_STEP_FAIL_BEGIN(step);
       s_rc = cdd_gnulib_extract_ac_init_text(
           "dnl c\n# c\nAC_INIT([GNU \"s\\d\"], [4.10], [b], [t], [u])", NULL,
           &defs, &ndefs);
@@ -271,11 +271,11 @@ TEST test_gnulib_ac_init_extraction(void) {
         ASSERT_EQ(CDD_C_SUCCESS, rc);
         defs = NULL;
         if (g_cdd_step_fail > 0) {
-          g_cdd_step_fail = 0;
+          CDD_STEP_FAIL_BEGIN(0);
           break;
         }
       }
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
     }
     for (step = 1; step <= 40; step++) {
       cdd_c_error_t s_rc;
@@ -1026,16 +1026,16 @@ TEST test_gnulib_templates_and_glibc_passes(void) {
                   "/* The definition of _GL_ARG_NONNULL is copied here.  */\n"
                   "#undef HAVE_X\n"),
               &tree));
-      g_cdd_step_fail = step;
+      CDD_STEP_FAIL_BEGIN(step);
       s_rc = cdd_transform_gnulib(tree, &cfg);
       rc = cdd_cst_tree_free(tree);
       ASSERT_EQ(CDD_C_SUCCESS, rc);
       tree = NULL;
       if (s_rc == CDD_C_SUCCESS && g_cdd_step_fail > 0) {
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         break;
       }
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
     }
 
     for (step = 1; step <= 30; step++) {
@@ -1087,16 +1087,16 @@ TEST test_gnulib_templates_and_glibc_passes(void) {
       cdd_c_error_t s_rc;
       ASSERT_EQ(CDD_C_SUCCESS,
                 cdd_cst_parse(az_span_create_from_str(full_gnulib_src), &tree));
-      g_cdd_step_fail = step;
+      CDD_STEP_FAIL_BEGIN(step);
       s_rc = cdd_transform_gnulib(tree, &cfg);
       rc = cdd_cst_tree_free(tree);
       ASSERT_EQ(CDD_C_SUCCESS, rc);
       tree = NULL;
       if (s_rc == CDD_C_SUCCESS && g_cdd_step_fail > 0) {
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         break;
       }
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
     }
 
     for (step = 1; step <= 60; step++) {
@@ -1149,16 +1149,16 @@ TEST test_gnulib_templates_and_glibc_passes(void) {
                               "libc_hidden_proto(fn)\n"
                               "__always_inline int fn(void) { return 0; }\n"),
                           &tree));
-        g_cdd_step_fail = step;
+        CDD_STEP_FAIL_BEGIN(step);
         s_rc = cdd_transform_gnulib(tree, &gl_cfg);
         rc = cdd_cst_tree_free(tree);
         ASSERT_EQ(CDD_C_SUCCESS, rc);
         tree = NULL;
         if (s_rc == CDD_C_SUCCESS && g_cdd_step_fail > 0) {
-          g_cdd_step_fail = 0;
+          CDD_STEP_FAIL_BEGIN(0);
           break;
         }
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
       }
       for (step = 1; step <= 30; step++) {
         cdd_c_error_t s_rc;
@@ -1187,16 +1187,16 @@ TEST test_gnulib_templates_and_glibc_passes(void) {
       cdd_c_error_t s_rc;
       ASSERT_EQ(CDD_C_SUCCESS,
                 cdd_cst_parse(az_span_create_from_str("int g_only;\n"), &tree));
-      g_cdd_step_fail = step;
+      CDD_STEP_FAIL_BEGIN(step);
       s_rc = cdd_transform_gnulib(tree, &cfg);
       rc = cdd_cst_tree_free(tree);
       ASSERT_EQ(CDD_C_SUCCESS, rc);
       tree = NULL;
       if (s_rc == CDD_C_SUCCESS && g_cdd_step_fail > 0) {
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         break;
       }
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
     }
 
     cfg.config_guard = NULL;
@@ -1214,16 +1214,16 @@ TEST test_gnulib_templates_and_glibc_passes(void) {
                             "#elif 0\n"
                             "#endif\n#endif\n#endif\n"),
                         &tree));
-      g_cdd_step_fail = step;
+      CDD_STEP_FAIL_BEGIN(step);
       s_rc = cdd_transform_gnulib(tree, &cfg);
       rc = cdd_cst_tree_free(tree);
       ASSERT_EQ(CDD_C_SUCCESS, rc);
       tree = NULL;
       if (s_rc == CDD_C_SUCCESS && g_cdd_step_fail > 0) {
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         break;
       }
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
     }
 
     /* Active `#include_next` OOM (`include_dirs` path join) + ISO_C11 step
@@ -1278,16 +1278,16 @@ TEST test_gnulib_templates_and_glibc_passes(void) {
                   cdd_cst_parse(
                       az_span_create_from_str("# @INCLUDE_NEXT@ @NEXT_STD@\n"),
                       &tree));
-        g_cdd_step_fail = step;
+        CDD_STEP_FAIL_BEGIN(step);
         s_rc = cdd_transform_gnulib(tree, &icfg);
         rc = cdd_cst_tree_free(tree);
         ASSERT_EQ(CDD_C_SUCCESS, rc);
         tree = NULL;
         if (s_rc == CDD_C_SUCCESS && g_cdd_step_fail > 0) {
-          g_cdd_step_fail = 0;
+          CDD_STEP_FAIL_BEGIN(0);
           break;
         }
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
       }
 
       remove("test_gnulib_oom_i1/stdlib.h");

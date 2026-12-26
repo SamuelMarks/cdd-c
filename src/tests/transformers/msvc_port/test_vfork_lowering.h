@@ -740,15 +740,15 @@ TEST test_vfork_lowering_oom_sweep(void) {
       cdd_c_error_t s_rc;
       ASSERT_EQ(CDD_C_SUCCESS,
                 cdd_cst_parse(az_span_create_from_str(oom_cases[si]), &t));
-      g_cdd_step_fail = step;
+      CDD_STEP_FAIL_BEGIN(step);
       s_rc = cdd_vfork_lowering_apply(t, &cfg);
       if (s_rc == CDD_C_SUCCESS && g_cdd_step_fail > 0) {
-        g_cdd_step_fail = 0;
+        CDD_STEP_FAIL_BEGIN(0);
         rc = cdd_cst_tree_free(t);
         ASSERT_EQ(CDD_C_SUCCESS, rc);
         break;
       }
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
       rc = cdd_cst_tree_free(t);
       ASSERT_EQ(CDD_C_SUCCESS, rc);
     }
@@ -1148,7 +1148,7 @@ TEST test_dash_windows_cst_lowering_and_oom(void) {
       CDD_STEP_FAIL_BEGIN(fk);
       mrc = cdd_transform_msvc(tree, &cfg);
       rem = g_cdd_step_fail;
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
       rc = cdd_cst_tree_free(tree);
       ASSERT_EQ(CDD_C_SUCCESS, rc);
       tree = NULL;
@@ -1164,7 +1164,7 @@ TEST test_dash_windows_cst_lowering_and_oom(void) {
     CDD_STEP_FAIL_BEGIN(fk);
     mrc = cdd_transform_msvc(tree, &cfg);
     rem = g_cdd_step_fail;
-    g_cdd_step_fail = 0;
+    CDD_STEP_FAIL_BEGIN(0);
     rc = cdd_cst_tree_free(tree);
     ASSERT_EQ(CDD_C_SUCCESS, rc);
     tree = NULL;
@@ -1179,7 +1179,7 @@ TEST test_dash_windows_cst_lowering_and_oom(void) {
     CDD_STEP_FAIL_BEGIN(fk);
     grc = cdd_transform_gnu(tree, &cfg);
     rem = g_cdd_step_fail;
-    g_cdd_step_fail = 0;
+    CDD_STEP_FAIL_BEGIN(0);
     rc = cdd_cst_tree_free(tree);
     ASSERT_EQ(CDD_C_SUCCESS, rc);
     tree = NULL;
@@ -1194,7 +1194,7 @@ TEST test_dash_windows_cst_lowering_and_oom(void) {
     CDD_STEP_FAIL_BEGIN(fk);
     clrc = cdd_transform_c_lowering(tree, &cfg);
     rem = g_cdd_step_fail;
-    g_cdd_step_fail = 0;
+    CDD_STEP_FAIL_BEGIN(0);
     rc = cdd_cst_tree_free(tree);
     ASSERT_EQ(CDD_C_SUCCESS, rc);
     tree = NULL;
@@ -1465,7 +1465,7 @@ TEST test_c_lowering_and_bsd_funopen_full_branch_edges(void) {
       CDD_STEP_FAIL_BEGIN(fk);
       clrc = cdd_transform_c_lowering(tree, &cfg);
       rem = g_cdd_step_fail;
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
       rc = cdd_cst_tree_free(tree);
       ASSERT_EQ(CDD_C_SUCCESS, rc);
       tree = NULL;
@@ -1481,7 +1481,7 @@ TEST test_c_lowering_and_bsd_funopen_full_branch_edges(void) {
     CDD_STEP_FAIL_BEGIN(fk);
     clrc = cdd_transform_c_lowering(tree, &cfg);
     rem = g_cdd_step_fail;
-    g_cdd_step_fail = 0;
+    CDD_STEP_FAIL_BEGIN(0);
     rc = cdd_cst_tree_free(tree);
     ASSERT_EQ(CDD_C_SUCCESS, rc);
     tree = NULL;
@@ -1535,7 +1535,7 @@ TEST test_c_lowering_and_bsd_funopen_full_branch_edges(void) {
     CDD_STEP_FAIL_BEGIN(fk);
     grc = cdd_transform_gnu(tree, &cfg);
     rem = g_cdd_step_fail;
-    g_cdd_step_fail = 0;
+    CDD_STEP_FAIL_BEGIN(0);
     rc = cdd_cst_tree_free(tree);
     ASSERT_EQ(CDD_C_SUCCESS, rc);
     tree = NULL;
@@ -1554,7 +1554,7 @@ TEST test_c_lowering_and_bsd_funopen_full_branch_edges(void) {
     CDD_STEP_FAIL_BEGIN(fk);
     mrc = cdd_transform_msvc(tree, &cfg);
     rem = g_cdd_step_fail;
-    g_cdd_step_fail = 0;
+    CDD_STEP_FAIL_BEGIN(0);
     rc = cdd_cst_tree_free(tree);
     ASSERT_EQ(CDD_C_SUCCESS, rc);
     tree = NULL;

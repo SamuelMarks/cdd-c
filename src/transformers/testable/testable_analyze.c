@@ -91,10 +91,10 @@ int cdd_tst_tok_tok_cmp(const cdd_token_t *a, const cdd_token_t *b) {
 }
 
 /* Duplicates `src[0..len)` into a NUL-terminated heap string. */
-cdd_c_error_t cdd_tst_strndup(const char *src, size_t len, char **out_str) {
+cdd_c_error_t(cdd_tst_strndup)(const char *src, size_t len, char **out_str) {
   char *buf;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0) {
+  if (CDD_STEP_FAIL_TRIGGERED()) {
     return CDD_C_ERROR_UNKNOWN;
   }
 #endif
@@ -109,12 +109,12 @@ cdd_c_error_t cdd_tst_strndup(const char *src, size_t len, char **out_str) {
 }
 
 /* Classifies token `tk` into `TST_KW_*` flags via `k_tst_kw_table`. */
-cdd_c_error_t cdd_tst_tok_kw_flags(const cdd_token_t *tk,
-                                   unsigned int *out_flags) {
+cdd_c_error_t(cdd_tst_tok_kw_flags)(const cdd_token_t *tk,
+                                    unsigned int *out_flags) {
   size_t i;
   unsigned int fl = 0u;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0) {
+  if (CDD_STEP_FAIL_TRIGGERED()) {
     return CDD_C_ERROR_UNKNOWN;
   }
 #endif
@@ -130,10 +130,15 @@ cdd_c_error_t cdd_tst_tok_kw_flags(const cdd_token_t *tk,
 }
 
 /* Checks whether token `tk` is a valid user C identifier. */
-cdd_c_error_t cdd_tst_is_user_ident(const cdd_token_t *tk, int *out_ok) {
+cdd_c_error_t(cdd_tst_is_user_ident)(const cdd_token_t *tk, int *out_ok) {
   int is_id = 0;
   unsigned int fl = 0u;
   cdd_c_error_t rc;
+#ifdef CDD_BUILD_TESTS
+  if (CDD_STEP_FAIL_TRIGGERED()) {
+    return CDD_C_ERROR_UNKNOWN;
+  }
+#endif
   rc = c_low_is_ident_tok(tk, &is_id);
   if (rc != CDD_C_SUCCESS) {
     return rc;
@@ -198,7 +203,7 @@ static NO_DISCARD cdd_c_error_t tst_extract_pp_tail(const char *raw,
 
   *out_expr = NULL;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0) {
+  if (CDD_STEP_FAIL_TRIGGERED()) {
     return CDD_C_ERROR_UNKNOWN;
   }
 #endif
@@ -262,10 +267,16 @@ static NO_DISCARD cdd_c_error_t tst_extract_pp_tail(const char *raw,
   }
   return CDD_C_SUCCESS;
 }
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `tst_extract_pp_tail`. */
+#define tst_extract_pp_tail(raw, raw_len, kw_end, out_expr)                    \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                tst_extract_pp_tail((raw), (raw_len), (kw_end), (out_expr)))
+#endif
 
 /* Updates preprocessor conditional stack `st` on directive token `tk`. */
-cdd_c_error_t cdd_tst_pp_stack_step(struct tst_pp_stack_t *st,
-                                    const cdd_token_t *tk, int saw_code_tok) {
+cdd_c_error_t(cdd_tst_pp_stack_step)(struct tst_pp_stack_t *st,
+                                     const cdd_token_t *tk, int saw_code_tok) {
   const char *s = (const char *)tk->start;
   size_t len = tk->length;
   size_t p = 1u;
@@ -275,7 +286,7 @@ cdd_c_error_t cdd_tst_pp_stack_step(struct tst_pp_stack_t *st,
   cdd_c_error_t rc;
 
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0) {
+  if (CDD_STEP_FAIL_TRIGGERED()) {
     return CDD_C_ERROR_UNKNOWN;
   }
 #endif
@@ -437,15 +448,15 @@ cdd_c_error_t cdd_tst_pp_stack_step(struct tst_pp_stack_t *st,
 }
 
 /* Combines active non-include-guard `#if` conditions in `st[base..count)`. */
-cdd_c_error_t cdd_tst_pp_build_guard(const struct tst_pp_stack_t *st,
-                                     size_t base, char **out_guard) {
+cdd_c_error_t(cdd_tst_pp_build_guard)(const struct tst_pp_stack_t *st,
+                                      size_t base, char **out_guard) {
   struct c_low_strbuf_t sb;
   size_t i;
   int any = 0;
   cdd_c_error_t rc;
 
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0) {
+  if (CDD_STEP_FAIL_TRIGGERED()) {
     return CDD_C_ERROR_UNKNOWN;
   }
 #endif
@@ -484,11 +495,11 @@ cdd_c_error_t cdd_tst_pp_build_guard(const struct tst_pp_stack_t *st,
 }
 
 /* Scans declaration specifiers starting at `start` up to `limit`. */
-cdd_c_error_t cdd_tst_scan_decl_specs(const cdd_token_t *toks, size_t start,
-                                      size_t limit, unsigned int *out_flags,
-                                      int *out_has_td_noun,
-                                      size_t *out_untagged_agg_idx,
-                                      size_t *out_specs_end) {
+cdd_c_error_t(cdd_tst_scan_decl_specs)(const cdd_token_t *toks, size_t start,
+                                       size_t limit, unsigned int *out_flags,
+                                       int *out_has_td_noun,
+                                       size_t *out_untagged_agg_idx,
+                                       size_t *out_specs_end) {
   size_t k = start;
   unsigned int flags = 0u;
   int have_type_noun = 0;
@@ -497,7 +508,7 @@ cdd_c_error_t cdd_tst_scan_decl_specs(const cdd_token_t *toks, size_t start,
   cdd_c_error_t rc;
 
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0) {
+  if (CDD_STEP_FAIL_TRIGGERED()) {
     return CDD_C_ERROR_UNKNOWN;
   }
 #endif
@@ -613,12 +624,12 @@ cdd_c_error_t cdd_tst_scan_decl_specs(const cdd_token_t *toks, size_t start,
 }
 
 /* Analyzes a single declarator slice `toks[d_start..d_end)`. */
-cdd_c_error_t cdd_tst_analyze_declarator(const cdd_token_t *toks,
-                                         size_t d_start, size_t d_end,
-                                         int specs_has_const,
-                                         size_t *out_var_idx, int *out_is_fn,
-                                         int *out_is_arr, size_t *out_ptr_cnt,
-                                         int *out_top_const) {
+cdd_c_error_t(cdd_tst_analyze_declarator)(const cdd_token_t *toks,
+                                          size_t d_start, size_t d_end,
+                                          int specs_has_const,
+                                          size_t *out_var_idx, int *out_is_fn,
+                                          int *out_is_arr, size_t *out_ptr_cnt,
+                                          int *out_top_const) {
   size_t k;
   int pd = 0;
   int bd = 0;
@@ -633,7 +644,7 @@ cdd_c_error_t cdd_tst_analyze_declarator(const cdd_token_t *toks,
   cdd_c_error_t rc;
 
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0) {
+  if (CDD_STEP_FAIL_TRIGGERED()) {
     return CDD_C_ERROR_UNKNOWN;
   }
 #endif
@@ -776,12 +787,13 @@ cdd_c_error_t cdd_tst_is_zero_brace_init(const cdd_token_t *toks, size_t init_s,
 }
 
 /* Checks whether `sym_name` appears at `brace_depth == 0` in `toks`. */
-cdd_c_error_t cdd_tst_has_top_level_ident(const cdd_token_t *toks, size_t ntoks,
-                                          const char *sym_name, int *out_has) {
+cdd_c_error_t(cdd_tst_has_top_level_ident)(const cdd_token_t *toks,
+                                           size_t ntoks, const char *sym_name,
+                                           int *out_has) {
   size_t i;
   int bd = 0;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0) {
+  if (CDD_STEP_FAIL_TRIGGERED()) {
     return CDD_C_ERROR_UNKNOWN;
   }
 #endif
@@ -803,11 +815,12 @@ cdd_c_error_t cdd_tst_has_top_level_ident(const cdd_token_t *toks, size_t ntoks,
 }
 
 /* Scans a single top-level declaration or function definition at `item_s`. */
-cdd_c_error_t cdd_tst_scan_top_item(const cdd_token_t *toks, size_t ntoks,
-                                    size_t item_s, int *out_is_fn_def,
-                                    size_t *out_fn_name_idx,
-                                    size_t *out_param_lp, size_t *out_param_rp,
-                                    size_t *out_body_lb, size_t *out_end_incl) {
+cdd_c_error_t(cdd_tst_scan_top_item)(const cdd_token_t *toks, size_t ntoks,
+                                     size_t item_s, int *out_is_fn_def,
+                                     size_t *out_fn_name_idx,
+                                     size_t *out_param_lp, size_t *out_param_rp,
+                                     size_t *out_body_lb,
+                                     size_t *out_end_incl) {
   size_t k = item_s;
   int pd = 0;
   int saw_eq = 0;
@@ -817,7 +830,7 @@ cdd_c_error_t cdd_tst_scan_top_item(const cdd_token_t *toks, size_t ntoks,
   cdd_c_error_t rc;
 
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0) {
+  if (CDD_STEP_FAIL_TRIGGERED()) {
     return CDD_C_ERROR_UNKNOWN;
   }
 #endif

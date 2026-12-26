@@ -567,6 +567,61 @@ c_lower_mixed_decls_and_for(struct c_lowering_ctx_t *ctx);
   CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
                 c_low_is_syntactic_decl_head((ctx), (toks), (pos), (limit),    \
                                              (out_is_decl)))
+/** @brief Callsite-tracking wrapper for `c_low_sym_has_fields`. */
+#define c_low_sym_has_fields(sym, out_has)                                     \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_sym_has_fields((sym), (out_has)))
+/** @brief Callsite-tracking wrapper for `c_low_is_whole_call_item`. */
+#define c_low_is_whole_call_item(toks, vs, ve, out_is_call)                    \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_is_whole_call_item((toks), (vs), (ve), (out_is_call)))
+/** @brief Callsite-tracking wrapper for `c_low_find_top_assign`. */
+#define c_low_find_top_assign(toks, start, ve, out_eq)                         \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_find_top_assign((toks), (start), (ve), (out_eq)))
+/** @brief Callsite-tracking wrapper for `c_low_node_tok_bounds`. */
+#define c_low_node_tok_bounds(tree, node, io_first, io_last, io_found)         \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_node_tok_bounds((tree), (node), (io_first), (io_last),   \
+                                      (io_found)))
+/** @brief Callsite-tracking wrapper for `c_low_is_const_init_expr`. */
+#define c_low_is_const_init_expr(ctx, toks, s, e_excl, out_is_const)           \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      c_low_is_const_init_expr((ctx), (toks), (s), (e_excl), (out_is_const)))
+/** @brief Callsite-tracking wrapper for `c_low_find_range_ellipsis`. */
+#define c_low_find_range_ellipsis(toks, lo, hi, out_dot3, out_is_rng)          \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      c_low_find_range_ellipsis((toks), (lo), (hi), (out_dot3), (out_is_rng)))
+/** @brief Callsite-tracking wrapper for `c_low_alt_root_lb`. */
+#define c_low_alt_root_lb(alt_pairs, num_pairs, lb_idx, out_root)              \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      c_low_alt_root_lb((alt_pairs), (num_pairs), (lb_idx), (out_root)))
+/** @brief Callsite-tracking wrapper for `c_low_step_pp_stack`. */
+#define c_low_step_pp_stack(tok, tok_idx, stack, io_d, io_gid, local_defs)     \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_step_pp_stack((tok), (tok_idx), (stack), (io_d),         \
+                                    (io_gid), (local_defs)))
+/** @brief Callsite-tracking wrapper for `c_low_replay_pp_range`. */
+#define c_low_replay_pp_range(toks, from_idx, to_excl, stack, io_d, io_gid,    \
+                              local_defs)                                      \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_replay_pp_range((toks), (from_idx), (to_excl), (stack),  \
+                                      (io_d), (io_gid), (local_defs)))
+/** @brief Callsite-tracking wrapper for `c_low_flush_pp_emit`. */
+#define c_low_flush_pp_emit(sb, em)                                            \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__, c_low_flush_pp_emit((sb), (em)))
+/** @brief Callsite-tracking wrapper for `c_low_is_zero_brace_init`. */
+#define c_low_is_zero_brace_init(toks, s, e_excl, out_is_zero)                 \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      c_low_is_zero_brace_init((toks), (s), (e_excl), (out_is_zero)))
+/** @brief Callsite-tracking wrapper for `c_low_is_single_brace_group`. */
+#define c_low_is_single_brace_group(toks, vs, ve, out_is_grp)                  \
+  CDD_STEP_CALL(C_LOW_FILE_SALT ^ __LINE__,                                    \
+                c_low_is_single_brace_group((toks), (vs), (ve), (out_is_grp)))
 #endif
 
 #ifdef __cplusplus

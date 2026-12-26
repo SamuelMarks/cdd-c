@@ -596,12 +596,24 @@ c_lower_legacy_dialect(struct c_lowering_ctx_t *ctx, int *out_mutated) {
  */
 static NO_DISCARD cdd_c_error_t c_low_fn_all_sites_zero_arg(
     const struct c_lowering_ctx_t *ctx, const cdd_token_t *toks, size_t n,
+    const cdd_token_t *fn_tok, int *out_zero);
+#ifdef CDD_BUILD_TESTS
+/** @brief Callsite-tracking wrapper for `c_low_fn_all_sites_zero_arg`. */
+#define c_low_fn_all_sites_zero_arg(ctx, toks, n, fn_tok, out_zero)            \
+  CDD_STEP_CALL(                                                               \
+      C_LOW_FILE_SALT ^ __LINE__,                                              \
+      c_low_fn_all_sites_zero_arg((ctx), (toks), (n), (fn_tok), (out_zero)))
+#endif
+
+/* Checks whether every declaration and call site of `fn_tok` takes 0 args. */
+static NO_DISCARD cdd_c_error_t(c_low_fn_all_sites_zero_arg)(
+    const struct c_lowering_ctx_t *ctx, const cdd_token_t *toks, size_t n,
     const cdd_token_t *fn_tok, int *out_zero) {
   const cdd_cst_symbol_t *fsym;
   size_t k;
   cdd_c_error_t rc;
 #ifdef CDD_BUILD_TESTS
-  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+  if (CDD_STEP_FAIL_TRIGGERED())
     return CDD_C_ERROR_UNKNOWN;
 #endif
   *out_zero = 0;

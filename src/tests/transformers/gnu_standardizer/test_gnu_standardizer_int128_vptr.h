@@ -1210,9 +1210,9 @@ TEST test_gnu_unroll_elvis_and_braceless_branches(void) {
       tree = NULL;
       ASSERT_EQ(CDD_C_SUCCESS,
                 cdd_cst_parse(az_span_create_from_str(src), &tree));
-      g_cdd_step_fail = fk;
+      CDD_STEP_FAIL_BEGIN(fk);
       grc = cdd_transform_gnu(tree, &cfg);
-      g_cdd_step_fail = 0;
+      CDD_STEP_FAIL_BEGIN(0);
       ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
       if (grc == CDD_C_SUCCESS)
         break;
@@ -1244,10 +1244,10 @@ TEST test_gnu_unroll_elvis_and_braceless_branches(void) {
           tree = NULL;
           ASSERT_EQ(CDD_C_SUCCESS,
                     cdd_cst_parse(az_span_create_from_str(k_micro[mi]), &tree));
-          g_cdd_step_fail = fk;
+          CDD_STEP_FAIL_BEGIN(fk);
           grc = cdd_transform_gnu(tree, &cfg);
           rem_s = g_cdd_step_fail;
-          g_cdd_step_fail = 0;
+          CDD_STEP_FAIL_BEGIN(0);
           ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
           if (grc == CDD_C_SUCCESS && rem_s > 0)
             break;
