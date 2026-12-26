@@ -1377,6 +1377,201 @@ TEST test_downstream_ci_branch_edges_and_self_init(void) {
 }
 
 /**
+ * @brief Verifies FreeBSD `libarchive` (`archive_ppmd8.c` /
+ * `archive_read_support_filter_gzip.c`) conditional formal parameter skipping
+ * and `gh-bc` (`contrib/bc/src/file.c` / `vm.c`) 2-hop `"..."` and `<...>`
+ * header function-like macro parameter-elision safety in
+ * `msvc_silence_unused_params`, including full branch and step-fault sweeps.
+ *
+ * @return Greatest test result.
+ */
+TEST test_downstream_ci_fbsd_pp_params_and_hdr_fn_macros(void) {
+  static const char *const k_inc_dirs[] = {"", "test_fbsd_fnmac_tmp/inc"};
+  static const char k_inner_ang_h[] =
+      "  \n"
+      "/* inner angled header */\n"
+      "#x\n"
+      "#pragma once\n"
+      "#defineX 1\n"
+      "#define a\n"
+      "#define other_fn(x) (x)\n"
+      "#define bc_obj_not_fn 1\n"
+      "#include <deep_ignored.h>\n"
+      "#define bc_vm_putchar(c, t) bc_vm_putchar_impl(c)\n";
+  static const char k_inner_quot_h[] =
+      "#define bc_quot_fn(a, b) bc_quot_fn_impl(a)\n";
+  static const char k_outer_ang_h[] =
+      "   \n"
+      "/* outer angled header */\n"
+      "#if 1\n"
+      "#pragma once\n"
+      "#include MACRO_INC\n"
+      "#include \"\"\n"
+      "#include \"unclosed_hdr\n"
+      "#include <bc_inner_ang.h>\n"
+      "#include \"bc_inner_quot.h\"\n"
+      "#define bc_file_puts(f, t, s) bc_file_puts_impl(f, s)\n"
+      "#endif\n";
+  static const char k_local_quot_h[] =
+      "#define local_rel_fn(x, y) local_rel_fn_impl(x)\n";
+  static const char k_src_a[] = "#include MACRO_TOP\n"
+                                "#include \"\"\n"
+                                "#include <missing_bc_hdr.h>\n"
+                                "#include <bc_outer_ang.h>\n"
+                                "#include \"local_quot.h\"\n"
+                                "static void RestoreModel(int *p, int c1\n"
+                                "#ifdef PPMD8_FREEZE_SUPPORT\n"
+                                "    , int fSuccessor\n"
+                                "#endif\n"
+                                "#ifndef PPMD8_NO_ALT\n"
+                                "    , int altParam\n"
+                                "#endif\n"
+                                ") {\n"
+                                "  *p = c1;\n"
+                                "#ifdef PPMD8_FREEZE_SUPPORT\n"
+                                "  *p = fSuccessor;\n"
+                                "#endif\n"
+                                "}\n";
+  static const char k_src_b[] =
+      "static int peek_at_header(int *f,\n"
+      "#ifdef HAVE_ZLIB_H\n"
+      "    int *gzip\n"
+      "#else\n"
+      "    void *state\n"
+      "#endif\n"
+      ") {\n"
+      "#ifndef HAVE_ZLIB_H\n"
+      "  (void)state;\n"
+      "#endif\n"
+      "  return *f;\n"
+      "}\n"
+      "void bc_file_puts(int *f, int type, const char *s) {\n"
+      "#if BC_ENABLE_LINE_LIB\n"
+      "  if (f && s) {}\n"
+      "#else\n"
+      "  if (f && type && s) {}\n"
+      "#endif\n"
+      "}\n";
+  static const char k_src_c[] = "void bc_vm_putchar(int c, int type) {\n"
+                                "#if BC_ENABLE_LIBRARY\n"
+                                "  if (c) {}\n"
+                                "#else\n"
+                                "  if (c && type) {}\n"
+                                "#endif\n"
+                                "}\n"
+                                "void bc_quot_fn(int a, int b) {\n"
+                                "#ifdef USE_B\n"
+                                "  if (a && b) {}\n"
+                                "#endif\n"
+                                "}\n"
+                                "void local_rel_fn(int x, int y) {\n"
+                                "#ifdef USE_Y\n"
+                                "  if (x && y) {}\n"
+                                "#endif\n"
+                                "}\n"
+                                "void bc_obj_not_fn(int u_real) {\n"
+                                "#ifdef NEVER_SET\n"
+                                "  if (u_real) {}\n"
+                                "#endif\n"
+                                "}\n"
+                                "void (*ret_fp_unused(int u_fp))(int) {\n"
+                                "  return 0;\n"
+                                "}\n";
+  char src_buf[1536];
+  cdd_cst_tree_t *tree = NULL;
+  char *out = NULL;
+  cdd_transform_config_t cfg;
+#ifdef CDD_BUILD_TESTS
+  int fk;
+#endif
+
+  CDD_SNPRINTF(src_buf, sizeof(src_buf), "%s%s%s", k_src_a, k_src_b, k_src_c);
+
+  ASSERT_EQ(CDD_C_SUCCESS, makedirs("test_fbsd_fnmac_tmp/inc"));
+  ASSERT_EQ(CDD_C_SUCCESS, makedirs("test_fbsd_fnmac_tmp/src"));
+  ASSERT_EQ(
+      CDD_C_SUCCESS,
+      write_to_file("test_fbsd_fnmac_tmp/inc/bc_inner_ang.h", k_inner_ang_h));
+  ASSERT_EQ(
+      CDD_C_SUCCESS,
+      write_to_file("test_fbsd_fnmac_tmp/inc/bc_inner_quot.h", k_inner_quot_h));
+  ASSERT_EQ(
+      CDD_C_SUCCESS,
+      write_to_file("test_fbsd_fnmac_tmp/inc/bc_outer_ang.h", k_outer_ang_h));
+  ASSERT_EQ(CDD_C_SUCCESS, write_to_file("test_fbsd_fnmac_tmp/src/local_quot.h",
+                                         k_local_quot_h));
+
+  /* Exercise NULL config and empty source_dir branches */
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(
+                az_span_create_from_str("#include <windows.h>\n"
+                                        "void null_cfg_unused(int u0) {}\n"),
+                &tree));
+  tree->source_dir = "";
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, NULL));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+  ASSERT(strstr(out, "__cdd_unused_param(&u0);") != NULL);
+  free(out);
+  out = NULL;
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+  cfg.with_auto_win_msvc = CDD_AWM_FLAG_ACTIVE | CDD_AWM_FLAG_LLP64_SAFE;
+  cfg.include_dirs = k_inc_dirs;
+  cfg.num_include_dirs = 2u;
+
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(src_buf), &tree));
+  tree->source_dir = "test_fbsd_fnmac_tmp/src";
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+
+  ASSERT(strstr(out, "__cdd_unused_param(&fSuccessor)") == NULL);
+  ASSERT(strstr(out, "__cdd_unused_param(&altParam)") == NULL);
+  ASSERT(strstr(out, "__cdd_unused_param(&state)") == NULL);
+  ASSERT(strstr(out, "__cdd_unused_param(&gzip)") == NULL);
+  ASSERT(strstr(out, "__cdd_unused_param(&type)") == NULL);
+  ASSERT(strstr(out, "__cdd_unused_param(&b)") == NULL);
+  ASSERT(strstr(out, "__cdd_unused_param(&y)") == NULL);
+  ASSERT(strstr(out, "__cdd_unused_param(&u_real);") != NULL);
+  ASSERT(strstr(out, "__cdd_unused_param(&u_fp);") != NULL);
+
+  free(out);
+  out = NULL;
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+
+#ifdef CDD_BUILD_TESTS
+  for (fk = 1; fk <= 2500; fk++) {
+    int rem = 0;
+    cdd_c_error_t mrc;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(src_buf), &tree));
+    tree->source_dir = "test_fbsd_fnmac_tmp/src";
+    CDD_STEP_FAIL_BEGIN(fk);
+    mrc = cdd_transform_msvc(tree, &cfg);
+    rem = g_cdd_step_fail;
+    CDD_STEP_FAIL_BEGIN(0);
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+    if (mrc == CDD_C_SUCCESS && rem > 0)
+      break;
+  }
+#endif
+
+  remove("test_fbsd_fnmac_tmp/inc/bc_inner_ang.h");
+  remove("test_fbsd_fnmac_tmp/inc/bc_inner_quot.h");
+  remove("test_fbsd_fnmac_tmp/inc/bc_outer_ang.h");
+  remove("test_fbsd_fnmac_tmp/src/local_quot.h");
+  rmdir("test_fbsd_fnmac_tmp/inc");
+  rmdir("test_fbsd_fnmac_tmp/src");
+  rmdir("test_fbsd_fnmac_tmp");
+  PASS();
+}
+
+/**
  * @brief Suite runner for downstream CI CST lowering fixes and fault injection.
  */
 SUITE(transformer_downstream_ci_suite) {
@@ -1386,6 +1581,7 @@ SUITE(transformer_downstream_ci_suite) {
   RUN_TEST(test_downstream_ci_redis_windows_msvc_fixes);
   RUN_TEST(test_downstream_ci_freebsd_usr_bin_portability);
   RUN_TEST(test_downstream_ci_branch_edges_and_self_init);
+  RUN_TEST(test_downstream_ci_fbsd_pp_params_and_hdr_fn_macros);
 }
 
 #ifdef __cplusplus

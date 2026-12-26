@@ -182,7 +182,7 @@ NO_DISCARD cdd_c_error_t msvc_fix_signed_unsigned_comparisons(
       size_t u_e = l_ty.is_unsigned ? op_s : rhs_e;
       size_t s_s = l_ty.is_unsigned ? op_e : lhs_s;
       size_t s_e = l_ty.is_unsigned ? rhs_e : op_s;
-      if (!s_nn) {
+      if (s_nn != 1) {
         if (u_ty->rank == 40 && s_ty->rank == 45) {
           rc = msvc_wrap_nz_span(tree, u_s, u_e, "(unsigned long)(", ")");
           if (rc != CDD_C_SUCCESS)
@@ -212,7 +212,8 @@ NO_DISCARD cdd_c_error_t msvc_fix_signed_unsigned_comparisons(
  *
  * @param[in] dst_ty Target scalar type classification.
  * @param[in] src_ty Source expression scalar type classification.
- * @param[in] src_nn 1 if source is a non-negative integer/char/boolean value.
+ * @param[in] src_nn Non-zero (`1` literal, `2` runtime boolean/bounded) if
+ * source has a non-negative integer/char/boolean range.
  * @param[in] src_neg 1 if source is a negative integer literal (`-1`, `-2`).
  * @param[out] out_need Set to 1 if explicit `(TargetType)` cast is required.
  * @return CDD_C_SUCCESS or error code.

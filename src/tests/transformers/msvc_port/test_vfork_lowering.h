@@ -815,6 +815,7 @@ TEST test_dash_windows_cst_lowering_and_oom(void) {
   static const char *const k_hdr_lines[] = {
       "  /* header comment */\n",
       "#pragma once\n",
+      "#include <stddef.h>\n",
       "#include \"../dash_ci_mem.h\"\n",
       "#include \"\"\n",
       "#include \"unclosed_inc_hdr\n",
@@ -966,6 +967,9 @@ TEST test_dash_windows_cst_lowering_and_oom(void) {
       "  t = 128 + pending_sig;\n",
       "  t = isatty(wide_fd);\n",
       "  if (len >= stackblocksize()) t = 1;\n",
+      "  if ((!t) == bits || (t == len) == bits || (len ? 0 : 1) < bits || "
+      "bits == 0) t = 2;\n",
+      "  plain_ch = !t;\n",
       "out:\n",
       "  return s - os;\n",
       "}\n"};
@@ -1087,6 +1091,14 @@ TEST test_dash_windows_cst_lowering_and_oom(void) {
   ASSERT(strstr(out, "USTPUTC('$', s);") != NULL);
   ASSERT(strstr(out, "REVPUTC(s, (char)(length));") != NULL);
   ASSERT(strstr(out, "(size_t)(len) >= stackblocksize()") != NULL);
+  ASSERT(strstr(out, "(unsigned)((!t)) == bits") != NULL ||
+         strstr(out, "(unsigned int)((!t)) == bits") != NULL);
+  ASSERT(strstr(out, "(unsigned)((t == len)) == bits") != NULL ||
+         strstr(out, "(unsigned int)((t == len)) == bits") != NULL);
+  ASSERT(strstr(out, "(unsigned)((len ? 0 : 1)) < bits") != NULL ||
+         strstr(out, "(unsigned int)((len ? 0 : 1)) < bits") != NULL);
+  ASSERT(strstr(out, "|| bits == 0)") != NULL);
+  ASSERT(strstr(out, "plain_ch = !t;") != NULL);
   ASSERT(strstr(out, "return (int)(ret > (int)length ? length : ret);") !=
          NULL);
   ASSERT(strstr(out, "return (int)(s - os);") != NULL);
@@ -1156,7 +1168,7 @@ TEST test_dash_windows_cst_lowering_and_oom(void) {
         break;
     }
   }
-  for (fk = 1; fk <= 2000; fk++) {
+  for (fk = 1; fk <= 2500; fk++) {
     int rem = 0;
     cdd_c_error_t mrc;
     ASSERT_EQ(CDD_C_SUCCESS,

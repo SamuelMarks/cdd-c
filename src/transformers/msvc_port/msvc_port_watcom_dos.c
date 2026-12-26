@@ -1322,11 +1322,262 @@ static NO_DISCARD cdd_c_error_t msvc_fix_assignment_in_conditional(
 }
 
 /**
+ * @brief Extracts the included header path and delimiter style (`"..."` vs
+ * `<...>`) from an `#include` directive slice `raw[0..len)`.
+ *
+ * @param[in] raw Raw `#include` directive characters.
+ * @param[in] len Length of `raw` in bytes.
+ * @param[out] out_rel Receives start of header path inside delimiters, or NULL
+ * if malformed or empty.
+ * @param[out] out_rlen Receives byte length of `*out_rel`.
+ * @param[out] out_angled Set to 1 for `<...>`, 0 for `"..."`.
+ * @return CDD_C_SUCCESS or error code.
+ */
+static NO_DISCARD cdd_c_error_t msvc_extract_inc_rel_path(const char *raw,
+                                                          size_t len,
+                                                          const char **out_rel,
+                                                          size_t *out_rlen,
+                                                          int *out_angled) {
+  const char *q1 = (const char *)memchr(raw, '"', len);
+  const char *a1 = (const char *)memchr(raw, '<', len);
+  const char *open_p = (q1 != NULL) ? q1 : a1;
+  char close_c = (q1 != NULL) ? '"' : '>';
+#ifdef CDD_BUILD_TESTS
+  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+    return CDD_C_ERROR_UNKNOWN;
+#endif
+  *out_rel = NULL;
+  *out_rlen = 0;
+  *out_angled = ((int)(q1 == NULL) & (int)(a1 != NULL));
+  if (open_p != NULL) {
+    size_t rem = len - (size_t)(open_p - raw) - 1u;
+    const char *close_p = (const char *)memchr(open_p + 1, close_c, rem);
+    if (((int)(close_p != NULL) & (int)(close_p != open_p + 1)) != 0) {
+      *out_rel = open_p + 1;
+      *out_rlen = (size_t)(close_p - (open_p + 1));
+    }
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Checks if header line `s[0..len)` defines function-like macro
+ * `#define <fn_name>(...)`.
+ *
+ * @param[in] s Header source line text.
+ * @param[in] len Length of `s` in bytes.
+ * @param[in] fn_name Target function identifier bytes.
+ * @param[in] fn_len Length of `fn_name` in bytes.
+ * @param[out] out_match Set to 1 if `s` defines `#define <fn_name>(...)`.
+ * @return CDD_C_SUCCESS or error code.
+ */
+static NO_DISCARD cdd_c_error_t msvc_line_defines_fn_macro(const char *s,
+                                                           size_t len,
+                                                           const char *fn_name,
+                                                           size_t fn_len,
+                                                           int *out_match) {
+  size_t p = 0;
+  cdd_c_error_t rc;
+  *out_match = 0;
+  rc = c_low_skip_hspace(s, 0, len, &p);
+  if (rc != CDD_C_SUCCESS)
+    return rc;
+  if (p >= len || s[p] != '#')
+    return CDD_C_SUCCESS;
+  rc = c_low_skip_hspace(s, p + 1, len, &p);
+  if (rc != CDD_C_SUCCESS)
+    return rc;
+  if (p + 6 >= len || memcmp(s + p, "define", 6) != 0 ||
+      C_LOW_IS_ID_CHAR(s[p + 6])) {
+    return CDD_C_SUCCESS;
+  }
+  rc = c_low_skip_hspace(s, p + 6, len, &p);
+  if (rc != CDD_C_SUCCESS)
+    return rc;
+  if (p + fn_len < len && memcmp(s + p, fn_name, fn_len) == 0 &&
+      s[p + fn_len] == '(') {
+    *out_match = 1;
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Scans a local or `-I` project header (and 1 nested hop of included
+ * project headers) for `#define <fn_name>(...)`.
+ *
+ * @param[in] rel_inc Included relative header path (without quotes/brackets).
+ * @param[in] rel_len Length of `rel_inc` in bytes.
+ * @param[in] cur_dir Directory of including file for `"..."`, or NULL for
+ * `<...>`.
+ * @param[in] inc_dirs Optional `-I` include directories, or NULL.
+ * @param[in] n_inc Number of entries in `inc_dirs`.
+ * @param[in] depth Current nesting depth (`0` = direct TU include).
+ * @param[in] fn_name Target function identifier bytes.
+ * @param[in] fn_len Length of `fn_name` in bytes.
+ * @param[in,out] io_found Set to 1 and stops scanning once matched.
+ * @return CDD_C_SUCCESS or error code.
+ */
+static NO_DISCARD cdd_c_error_t msvc_scan_hdr_for_fn_macro(
+    const char *rel_inc, size_t rel_len, const char *cur_dir,
+    const char *const *inc_dirs, size_t n_inc, int depth, const char *fn_name,
+    size_t fn_len, int *io_found) {
+  size_t use_cur = (cur_dir != NULL) ? 1u : 0u;
+  size_t di;
+  cdd_c_error_t rc;
+
+  for (di = 0; di < use_cur + n_inc && !*io_found; di++) {
+    const char *dir = (use_cur && di == 0) ? cur_dir : inc_dirs[di - use_cur];
+    if (dir[0] != '\0') {
+      struct c_low_strbuf_t pb;
+      FILE *fp = NULL;
+      char hdr_dir[512];
+      const char *last_sep;
+      size_t dcap = sizeof(hdr_dir) - 1u;
+      size_t dlen;
+      memset(&pb, 0, sizeof(pb));
+      rc = c_low_sb_append_n(&pb, 2, dir, "/");
+      if (rc != CDD_C_SUCCESS) {
+        return cdd_c_keep_err(rc, c_low_sb_free(&pb));
+      }
+      rc = c_low_sb_append_len(&pb, rel_inc, rel_len);
+      if (rc != CDD_C_SUCCESS) {
+        return cdd_c_keep_err(rc, c_low_sb_free(&pb));
+      }
+      last_sep = strrchr(pb.data, '/');
+#if defined(_WIN32)
+      {
+        const char *bs_sep = strrchr(pb.data, '\\');
+        if (bs_sep != NULL && bs_sep > last_sep)
+          last_sep = bs_sep;
+      }
+#endif
+      dlen = (size_t)(last_sep - pb.data);
+      dlen -= (dlen > dcap) * (dlen - dcap);
+      memcpy(hdr_dir, pb.data, dlen);
+      hdr_dir[dlen] = '\0';
+#if defined(_MSC_VER)
+      if (fopen_s(&fp, pb.data, "rb") != 0)
+        fp = NULL;
+#else
+      fp = fopen(pb.data, "rb");
+#endif
+      rc = c_low_sb_free(&pb);
+      if (rc != CDD_C_SUCCESS) {
+        if (fp != NULL)
+          fclose(fp);
+        return rc;
+      }
+      if (fp != NULL) {
+        char lbuf[512];
+        while (!*io_found && fgets(lbuf, (int)sizeof(lbuf), fp) != NULL) {
+          size_t llen = strlen(lbuf);
+          rc =
+              msvc_line_defines_fn_macro(lbuf, llen, fn_name, fn_len, io_found);
+          if (rc != CDD_C_SUCCESS) {
+            fclose(fp);
+            return rc;
+          }
+          if (!*io_found && depth < 1) {
+            size_t hp = 0;
+            rc = c_low_skip_hspace(lbuf, 0, llen, &hp);
+            if (rc != CDD_C_SUCCESS) {
+              fclose(fp);
+              return rc;
+            }
+            if (hp < llen && lbuf[hp] == '#') {
+              rc = c_low_skip_hspace(lbuf, hp + 1, llen, &hp);
+              if (rc != CDD_C_SUCCESS) {
+                fclose(fp);
+                return rc;
+              }
+              if (hp + 7 <= llen && memcmp(lbuf + hp, "include", 7) == 0) {
+                const char *nrel = NULL;
+                size_t nrlen = 0;
+                int nangled = 0;
+                rc = msvc_extract_inc_rel_path(lbuf + hp + 7, llen - (hp + 7),
+                                               &nrel, &nrlen, &nangled);
+                if (rc != CDD_C_SUCCESS) {
+                  fclose(fp);
+                  return rc;
+                }
+                if (nrel != NULL) {
+                  rc = msvc_scan_hdr_for_fn_macro(
+                      nrel, nrlen, nangled ? NULL : hdr_dir, inc_dirs, n_inc,
+                      depth + 1, fn_name, fn_len, io_found);
+                  if (rc != CDD_C_SUCCESS) {
+                    fclose(fp);
+                    return rc;
+                  }
+                }
+              }
+            }
+          }
+        }
+        fclose(fp);
+        break;
+      }
+    }
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Checks whether any `#include "..."` or `#include <...>` project header
+ * preceding `limit_tok` in `tree` defines function-like macro
+ * `#define <fn_name>(...)`.
+ *
+ * @param[in] tree Owning CST tree.
+ * @param[in] config Optional transformation configuration (providing `-I`
+ * `include_dirs`), or NULL.
+ * @param[in] limit_tok Token index of the target function definition start.
+ * @param[in] fn_name Target function identifier bytes.
+ * @param[in] fn_len Length of `fn_name` in bytes.
+ * @param[out] out_found Set to 1 if `#define <fn_name>(...)` is found.
+ * @return CDD_C_SUCCESS or error code.
+ */
+static NO_DISCARD cdd_c_error_t msvc_tu_hdrs_define_fn_macro(
+    const cdd_cst_tree_t *tree, const cdd_transform_config_t *config,
+    size_t limit_tok, const char *fn_name, size_t fn_len, int *out_found) {
+  const char *cur_dir =
+      (tree->source_dir != NULL && tree->source_dir[0] != '\0')
+          ? tree->source_dir
+          : NULL;
+  const char *const *inc_dirs = (config != NULL) ? config->include_dirs : NULL;
+  size_t n_inc = (inc_dirs != NULL) ? config->num_include_dirs : 0u;
+  size_t di;
+  cdd_c_error_t rc;
+  *out_found = 0;
+  if (cur_dir == NULL && n_inc == 0u)
+    return CDD_C_SUCCESS;
+  for (di = 0; di < limit_tok && !*out_found; di++) {
+    const cdd_token_t *tk = &tree->base_tokens->tokens[di];
+    if (tk->kind == CDD_TOKEN_PREPROC_INCLUDE) {
+      const char *rel = NULL;
+      size_t rlen = 0;
+      int angled = 0;
+      rc = msvc_extract_inc_rel_path((const char *)tk->start, tk->length, &rel,
+                                     &rlen, &angled);
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      if (rel != NULL) {
+        rc = msvc_scan_hdr_for_fn_macro(rel, rlen, angled ? NULL : cur_dir,
+                                        inc_dirs, n_inc, 0, fn_name, fn_len,
+                                        out_found);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+      }
+    }
+  }
+  return CDD_C_SUCCESS;
+}
+
+/**
  * @brief Silences unreferenced named formal parameters in transformed function
  * definitions (`C4100` / `-Wunused-parameter`, `7.6.1`) without ever using
  * `(void)` discards or altering function prototypes.
  *
  * @param[in,out] tree Owning CST tree.
+ * @param[in] config Optional transformation configuration, or NULL.
  * @param[in] fn_ranges Indexed top-level function definitions.
  * @param[in] num_fns Number of indexed functions.
  * @param[in] sem_env Semantic scope environment.
@@ -1334,8 +1585,9 @@ static NO_DISCARD cdd_c_error_t msvc_fix_assignment_in_conditional(
  * @return CDD_C_SUCCESS or error code.
  */
 static NO_DISCARD cdd_c_error_t msvc_silence_unused_params(
-    cdd_cst_tree_t *tree, const struct msvc_fn_range_t *fn_ranges,
-    size_t num_fns, const cdd_cst_scope_env_t *sem_env,
+    cdd_cst_tree_t *tree, const cdd_transform_config_t *config,
+    const struct msvc_fn_range_t *fn_ranges, size_t num_fns,
+    const cdd_cst_scope_env_t *sem_env,
     const struct msvc_tu_macro_info_t *minfo) {
   static const char k_unused_helper[] =
       "#ifndef __CDD_UNUSED_PARAM_DEFINED\n"
@@ -1376,9 +1628,11 @@ static NO_DISCARD cdd_c_error_t msvc_silence_unused_params(
 
   for (fi = 0; fi < num_fns; fi++) {
     const struct msvc_fn_range_t *fn = &fn_ranges[fi];
+    const cdd_token_t *fn_id_tok = NULL;
     struct msvc_fn_param_decl_t params[32];
     size_t num_params = 0;
     struct c_low_strbuf_t sb;
+    int fn_need_helper = 0;
     size_t pi;
 
     toks = tree->base_tokens->tokens;
@@ -1408,6 +1662,7 @@ static NO_DISCARD cdd_c_error_t msvc_silence_unused_params(
         if (toks[fn_id_nx - 1].kind == CDD_TOKEN_IDENTIFIER) {
           const cdd_token_t *ft = &toks[fn_id_nx - 1];
           size_t di;
+          fn_id_tok = ft;
           for (di = 0; di < fn->start_tok; di++) {
             if (toks[di].kind == CDD_TOKEN_PREPROC_DEFINE) {
               const char *ds = (const char *)toks[di].start;
@@ -1448,6 +1703,18 @@ static NO_DISCARD cdd_c_error_t msvc_silence_unused_params(
       size_t k;
       if (plen >= sizeof(pnm))
         continue;
+      {
+        int p_pp_d = 0;
+        size_t pk_i;
+        for (pk_i = fn->start_tok; pk_i < params[pi].name_tok; pk_i++) {
+          enum cdd_token_kind_t pkk = toks[pk_i].kind;
+          p_pp_d += (pkk == CDD_TOKEN_PREPROC_IFDEF) +
+                    (pkk == CDD_TOKEN_PREPROC_IFNDEF);
+          p_pp_d -= (pkk == CDD_TOKEN_PREPROC_ENDIF) * (p_pp_d > 0);
+        }
+        if (p_pp_d > 0)
+          continue;
+      }
       memcpy(pnm, pt->start, plen);
       pnm[plen] = '\0';
 
@@ -1553,7 +1820,7 @@ static NO_DISCARD cdd_c_error_t msvc_silence_unused_params(
                           ? "__cdd_unused_param((const volatile void *)&"
                           : "__cdd_unused_param(&");
         if (!by_val)
-          need_helper = 1;
+          fn_need_helper = 1;
         rc = c_low_sb_append_n(&sb, 3, pfx, pnm, by_val ? " != 0) {} " : "); ");
         if (rc != CDD_C_SUCCESS) {
           return cdd_c_keep_err(rc, c_low_sb_free(&sb));
@@ -1566,7 +1833,24 @@ static NO_DISCARD cdd_c_error_t msvc_silence_unused_params(
       size_t ins_tok = fn->end_tok;
       size_t first_outer_pp_tok = 0;
       int ins_before_pp = 0;
+      int hdr_fn_mac = 0;
       int pp_d = 0;
+
+      if (fn_id_tok != NULL) {
+        rc = msvc_tu_hdrs_define_fn_macro(tree, config, fn->start_tok,
+                                          (const char *)fn_id_tok->start,
+                                          fn_id_tok->length, &hdr_fn_mac);
+        if (rc != CDD_C_SUCCESS) {
+          return cdd_c_keep_err(rc, c_low_sb_free(&sb));
+        }
+        if (hdr_fn_mac) {
+          rc = c_low_sb_free(&sb);
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          continue;
+        }
+      }
+      need_helper |= fn_need_helper;
 
       rc = c_low_next_nz(toks, cur, fn->end_tok, &cur);
       if (rc != CDD_C_SUCCESS) {
@@ -1796,5 +2080,6 @@ NO_DISCARD cdd_c_error_t msvc_run_w4_clean_passes(
   if (rc != CDD_C_SUCCESS)
     return rc;
 
-  return msvc_silence_unused_params(tree, fn_ranges, num_fns, sem_env, &minfo);
+  return msvc_silence_unused_params(tree, config, fn_ranges, num_fns, sem_env,
+                                    &minfo);
 }

@@ -574,7 +574,8 @@ msvc_classify_type_str(const cdd_cst_scope_t *scope, const char *raw_ty,
  * @param[in] es Inclusive start token index of expression.
  * @param[in] ee Exclusive end token index of expression.
  * @param[out] out_info Populated scalar/pointer type classification.
- * @param[out] out_is_const_nonneg Set to 1 if non-negative literal/boolean.
+ * @param[out] out_is_const_nonneg Set to 1 if non-negative literal, 2 if
+ * runtime `{0, 1}` boolean or bounded non-negative ternary, else 0.
  * @param[out] out_is_neg_lit Set to 1 if negative integer literal (`-1`).
  * @return CDD_C_SUCCESS or error code. */
 NO_DISCARD cdd_c_error_t msvc_eval_span_scalar_type_ex(
@@ -591,8 +592,9 @@ NO_DISCARD cdd_c_error_t msvc_eval_span_scalar_type_ex(
  * @param[in] es Inclusive start token index of expression.
  * @param[in] ee Exclusive end token index of expression.
  * @param[out] out_info Populated scalar/pointer type classification.
- * @param[out] out_is_const_nonneg Set to 1 if non-negative literal or.
- * @param[out] out_is_neg_lit Set to 1 if negative integer literal (`-1`.
+ * @param[out] out_is_const_nonneg Set to 1 if non-negative literal, 2 if
+ * runtime `{0, 1}` boolean or bounded non-negative ternary, else 0.
+ * @param[out] out_is_neg_lit Set to 1 if negative integer literal (`-1`).
  * @return CDD_C_SUCCESS or error code. */
 C_CDD_EXPORT NO_DISCARD cdd_c_error_t msvc_eval_span_scalar_type(
     const cdd_token_t *toks, const struct msvc_fn_range_t *fn_ranges,

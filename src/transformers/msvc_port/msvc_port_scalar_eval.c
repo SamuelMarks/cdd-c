@@ -907,7 +907,7 @@ NO_DISCARD cdd_c_error_t(msvc_eval_span_scalar_type_ex)(
   }
 
   if (ptrs[0]->length == 1 && ptrs[0]->start[0] == '!') {
-    *out_is_const_nonneg = 1;
+    *out_is_const_nonneg = 2;
     C_CDD_FREE(heap_ptrs);
     return msvc_classify_type_str(cur_sc, "int", out_info);
   }
@@ -1118,7 +1118,7 @@ NO_DISCARD cdd_c_error_t(msvc_eval_span_scalar_type_ex)(
                                         minfo, c_idx + 1, ue, &t2, &nn2, &neg2);
       if (rc != CDD_C_SUCCESS)
         return rc;
-      *out_is_const_nonneg = (nn1 && nn2);
+      *out_is_const_nonneg = (nn1 && nn2) * 2;
       if ((t1.kind == 1 || t1.kind == 2) && (t2.kind == 1 || t2.kind == 2)) {
         if (t1.kind == 2 || t2.kind == 2) {
           *out_info = (t1.rank >= t2.rank) ? t1 : t2;
@@ -1204,7 +1204,7 @@ NO_DISCARD cdd_c_error_t(msvc_eval_span_scalar_type_ex)(
   }
 
   if (has_top_rel_or_bool) {
-    *out_is_const_nonneg = 1;
+    *out_is_const_nonneg = 2;
     C_CDD_FREE(heap_ptrs);
     return msvc_classify_type_str(cur_sc, "int", out_info);
   }
