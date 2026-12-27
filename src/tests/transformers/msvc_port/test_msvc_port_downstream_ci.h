@@ -849,13 +849,26 @@ TEST test_downstream_ci_redis_windows_msvc_fixes(void) {
                                "    assert(ext_untyped_mask(*link) != 0);\n"
                                "  } else { (void)link; }\n"
                                "}\n";
-  char src[3072];
+  static const char k_rw_g[] =
+      "static int lua_hdr_num0(void) { return 1; }\n"
+      "static int lua_hdr_num1(int v) { return v; }\n"
+      "static void lua_header_like(char *h) {\n"
+      "  int x = 1;\n"
+      "  char c = 0;\n"
+      "  *h++=(char)*(char*)&x;\n"
+      "  *h--=(char)x;\n"
+      "  (*h)=(char)(lua_hdr_num0() + lua_hdr_num1(x) + ((x + 1) - x) + "
+      "((x + 1) / 2));\n"
+      "  c = (*h++=(char)x) + (*h--=(char)x) + (*h|=(char)x);\n"
+      "  (void)c;\n"
+      "}\n";
+  char src[3584];
   cdd_transform_config_t cfg;
   cdd_cst_tree_t *tree = NULL;
   char *out = NULL;
 
-  CDD_SNPRINTF(src, sizeof(src), "%s%s%s%s%s%s", k_rw_a, k_rw_b, k_rw_c, k_rw_d,
-               k_rw_e, k_rw_f);
+  CDD_SNPRINTF(src, sizeof(src), "%s%s%s%s%s%s%s", k_rw_a, k_rw_b, k_rw_c,
+               k_rw_d, k_rw_e, k_rw_f, k_rw_g);
   memset(&cfg, 0, sizeof(cfg));
   cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
   cfg.with_auto_win_msvc = CDD_AWM_FLAG_ACTIVE | CDD_AWM_FLAG_LLP64_SAFE;
@@ -878,6 +891,8 @@ TEST test_downstream_ci_redis_windows_msvc_fixes(void) {
   ASSERT(strstr(out, "< <") == NULL);
   ASSERT(strstr(out, "> >") == NULL);
   ASSERT(strstr(out, "< =") == NULL);
+  ASSERT(strstr(out, "*h++=(char)*(char*)&x;") != NULL);
+  ASSERT(strstr(out, "*h+=") == NULL);
   ASSERT(
       strstr(out, "__awm_assert_ok = (ext_untyped_mask(*link__cdd_shadow_") !=
       NULL);
@@ -887,6 +902,34 @@ TEST test_downstream_ci_redis_windows_msvc_fixes(void) {
   out = NULL;
   ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
   tree = NULL;
+
+  /* Spaced `+ +=`, `#define` edge cases, and >64-tok ptr-add branch coverage */
+  {
+    static const char k_sp_pl[] =
+        "#include \"no_such_local_hdr.h\"\n"
+        "#define BAD_LP_MAC(a(b))\n"
+        "#define BAD_NL_MAC(a\n"
+        "#define BAD_EQ_START(a, b) =a b\n"
+        "#define BAD_EQ_END(a, b) a b=\n"
+        "void f_sp_pl(char *p, char a) {\n"
+        "  int y = (a + += 1);\n"
+        "  char z1 = (p + (0+0+0+0+0+0+0+0+0+0+0+0+0+0+0+0+0+0+0+0+0+0+0+0+0+"
+        "0+0+0+0+0+0+0+1)) - ((0+0+0+0+0+0+0+0+0+0+0+0+0+0+0+0+0+0+0+0+0+0+0+"
+        "0+0+0+0+0+0+0+0+0+1) + p);\n"
+        "  a + += 1;\n"
+        "  (void)y; (void)z1;\n"
+        "}\n"
+        "#define BAD_EOF_MAC(a";
+    const char *empty_inc[1] = {""};
+    cdd_transform_config_t sp_cfg = cfg;
+    sp_cfg.include_dirs = empty_inc;
+    sp_cfg.num_include_dirs = 1u;
+    ASSERT_EQ(CDD_C_SUCCESS,
+              cdd_cst_parse(az_span_create_from_str(k_sp_pl), &tree));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, &sp_cfg));
+    ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+    tree = NULL;
+  }
 
 #ifdef CDD_BUILD_TESTS
   {

@@ -1168,26 +1168,73 @@ NO_DISCARD cdd_c_error_t gnu_types_handle_attribute_tok(
                 }
                 did_action = 1;
               } else if (is_msvc) {
-                char dep_spec[240];
-                if (dep_arg[0] != '\0' &&
-                    (top_msvc_ver == 0 || top_msvc_ver >= 1400)) {
-                  CDD_SNPRINTF(dep_spec, sizeof(dep_spec),
-                               "__declspec(deprecated(%s))", dep_arg);
-                } else {
-                  CDD_SNPRINTF(dep_spec, sizeof(dep_spec),
-                               "__declspec(deprecated)");
+                size_t comma_k;
+                size_t last_comma = 0;
+                int c_bd = 0;
+                int c_pd = 0;
+                const cdd_token_t *dep_id = NULL;
+                for (comma_k = decl_idx; comma_k < i; comma_k++) {
+                  enum cdd_token_kind_t ck_kind =
+                      tree->base_tokens->tokens[comma_k].kind;
+                  if (ck_kind == CDD_TOKEN_LBRACE)
+                    c_bd++;
+                  else if (ck_kind == CDD_TOKEN_RBRACE)
+                    c_bd -= (c_bd > 0);
+                  else if (ck_kind == CDD_TOKEN_LPAREN)
+                    c_pd++;
+                  else if (ck_kind == CDD_TOKEN_RPAREN)
+                    c_pd -= (c_pd > 0);
+                  else if (c_bd == 0 && c_pd == 0 && ck_kind == CDD_TOKEN_COMMA)
+                    last_comma = comma_k + 1;
                 }
-                if (emit_in_place_before_pp) {
-                  rc = gnu_buf_cat_len(inline_dyn, sizeof(inline_dyn), &idyn_w,
-                                       1, dep_spec, strlen(dep_spec));
+                if (!dinfo.is_fn_decl && last_comma > 0 &&
+                    dinfo.end_idx < tree->base_tokens->size) {
+                  size_t fk;
+                  for (fk = last_comma; fk < dinfo.end_idx; fk++) {
+                    if (fk >= i && fk <= attr_end)
+                      continue;
+                    if (tree->base_tokens->tokens[fk].kind ==
+                        CDD_TOKEN_IDENTIFIER) {
+                      dep_id = &tree->base_tokens->tokens[fk];
+                      break;
+                    }
+                  }
+                }
+                if (dep_id != NULL) {
+                  char prag_dep[256];
+                  CDD_SNPRINTF(prag_dep, sizeof(prag_dep),
+                               "\n#pragma deprecated(%.*s)\n",
+                               (int)dep_id->length,
+                               (const char *)dep_id->start);
+                  rc = gnu_append_tok(tree,
+                                      &tree->base_tokens->tokens[dinfo.end_idx],
+                                      prag_dep);
                   if (rc != CDD_C_SUCCESS)
                     return rc;
-                  inline_repl = inline_dyn;
-                } else {
-                  ld_w += (size_t)CDD_SNPRINTF(lead_dspec + ld_w,
-                                               sizeof(lead_dspec) - ld_w, "%s ",
-                                               dep_spec);
                   inline_repl = "";
+                } else {
+                  char dep_spec[240];
+                  if (dep_arg[0] != '\0' &&
+                      (top_msvc_ver == 0 || top_msvc_ver >= 1400)) {
+                    CDD_SNPRINTF(dep_spec, sizeof(dep_spec),
+                                 "__declspec(deprecated(%s))", dep_arg);
+                  } else {
+                    CDD_SNPRINTF(dep_spec, sizeof(dep_spec),
+                                 "__declspec(deprecated)");
+                  }
+                  if (emit_in_place_before_pp) {
+                    rc =
+                        gnu_buf_cat_len(inline_dyn, sizeof(inline_dyn), &idyn_w,
+                                        1, dep_spec, strlen(dep_spec));
+                    if (rc != CDD_C_SUCCESS)
+                      return rc;
+                    inline_repl = inline_dyn;
+                  } else {
+                    ld_w += (size_t)CDD_SNPRINTF(lead_dspec + ld_w,
+                                                 sizeof(lead_dspec) - ld_w,
+                                                 "%s ", dep_spec);
+                    inline_repl = "";
+                  }
                 }
                 did_action = 1;
               }

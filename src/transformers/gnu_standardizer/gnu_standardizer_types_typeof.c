@@ -31,13 +31,13 @@ NO_DISCARD cdd_c_error_t gnu_trivia_has_newline(const cdd_trivia_t *tr,
 }
 
 /**
- * @brief Checks whether `toks[lb_idx]` (`{`) opens a `struct`, `union`, or
- * `enum` body (preceded within 1-2 non-empty tokens by `struct`, `union`, or
- * `enum`).
+ * @brief Checks whether `toks[lb_idx]` (`{`) opens a `struct`, `union`, `enum`,
+ * or `= { ... }` brace-initializer body inside a declaration (as opposed to a
+ * preceding function body or compound statement block).
  *
  * @param[in] toks Base token array.
  * @param[in] lb_idx Index of `{` token.
- * @param[out] out_is_agg Receives 1 if aggregate/enum body `{`, 0 otherwise.
+ * @param[out] out_is_agg Receives 1 if declaration-internal `{`, 0 otherwise.
  * @return CDD_C_SUCCESS or fault-injection error.
  */
 static NO_DISCARD cdd_c_error_t gnu_lbrace_is_agg_def(const cdd_token_t *toks,
@@ -58,7 +58,8 @@ static NO_DISCARD cdd_c_error_t gnu_lbrace_is_agg_def(const cdd_token_t *toks,
       break;
     pk--;
     pt = &toks[pk];
-    if (pt->kind == CDD_TOKEN_KEYWORD_STRUCT ||
+    if ((step == 0 && pt->kind == CDD_TOKEN_ASSIGN) ||
+        pt->kind == CDD_TOKEN_KEYWORD_STRUCT ||
         (pt->length == 5 && memcmp(pt->start, "union", 5) == 0) ||
         (pt->length == 4 && memcmp(pt->start, "enum", 4) == 0)) {
       *out_is_agg = 1;
@@ -152,6 +153,7 @@ gnu_inspect_decl_context(const cdd_token_t *toks, size_t total, size_t decl_idx,
   size_t scan_start = decl_idx;
   int bd = 0;
   int pd = 0;
+  int in_init = 0;
   size_t rbrace_pos = (size_t)-1;
   int saw_ident_after_rbrace = 0;
   cdd_c_error_t rc;
@@ -306,6 +308,14 @@ gnu_inspect_decl_context(const cdd_token_t *toks, size_t total, size_t decl_idx,
       out_info->end_idx = k;
       break;
     }
+    if (tk->kind == CDD_TOKEN_ASSIGN) {
+      in_init = 1;
+      continue;
+    }
+    if (tk->kind == CDD_TOKEN_COMMA) {
+      in_init = 0;
+      continue;
+    }
 
     if (tk->length == 7 && memcmp(tk->start, "typedef", 7) == 0) {
       out_info->is_typedef = 1;
@@ -324,7 +334,7 @@ gnu_inspect_decl_context(const cdd_token_t *toks, size_t total, size_t decl_idx,
       saw_ident_after_rbrace = 1;
     }
 
-    if (!out_info->is_fn_decl && tk->kind == CDD_TOKEN_IDENTIFIER &&
+    if (!in_init && !out_info->is_fn_decl && tk->kind == CDD_TOKEN_IDENTIFIER &&
         k + 1 < total && toks[k + 1].kind == CDD_TOKEN_LPAREN) {
       size_t rk;
       int saw_void = 0;

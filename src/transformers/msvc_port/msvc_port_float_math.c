@@ -689,11 +689,16 @@ NO_DISCARD cdd_c_error_t msvc_cast_narrowing_conversions(
               continue;
             if (toks[ak - 1].offset + 1 == toks[ak].offset) {
               const cdd_token_t *pt = &toks[ak - 1];
+              size_t p2 = ak - 1u - (ak > 1u);
               char pch = (char)pt->start[0];
               if (pt->kind == CDD_TOKEN_LT || pt->kind == CDD_TOKEN_GT) {
                 continue;
               }
-              if (strchr("+-*/%&|^", pch) != NULL) {
+              if (strchr("+-*/%&|^", pch) != NULL &&
+                  !((pt->kind == CDD_TOKEN_PLUS ||
+                     pt->kind == CDD_TOKEN_MINUS) &&
+                    toks[p2].kind == pt->kind &&
+                    toks[p2].offset + 1 == pt->offset)) {
                 comp_ch = pch;
                 op_tok = ak - 1;
               }

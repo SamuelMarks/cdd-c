@@ -1471,6 +1471,88 @@ TEST test_gnu_standardizer_unroll_100_branch_coverage(void) {
         tree = NULL;
       }
     }
+
+    /* Multi-declarator __attribute__((deprecated)) (Redis redismodule.h) */
+    {
+      static const char k_mdep[] =
+          "typedef struct { int id; int v; } RmEv;\n"
+          "int mk_ev_id(int a, int b);\n"
+          "void fn_dep_param(int a, __attribute__((deprecated)) int b);\n"
+          "static const RmEv\n"
+          "  Ev_Swap = { 1, 1 },\n"
+          "  __attribute__((deprecated))\n"
+          "  Ev_ReplBackup = { 2, 1 },\n"
+          "  Ev_Key = { 3, 1 };\n"
+          "int g_md0 = mk_ev_id(1, 2), * __attribute__((deprecated)) g_mdp = "
+          "0, g_md_post __attribute__((deprecated)) = 4;\n"
+          "int g_md_noid = 1, __attribute__((deprecated));\n";
+      static const char k_mdep_eof[] =
+          "int g_eof_a = 1, __attribute__((deprecated)) g_eof_b";
+      cdd_transform_config_t md_cfg;
+      char *md_out = NULL;
+      int af_i;
+      memset(&md_cfg, 0, sizeof(md_cfg));
+      md_cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_mdep), &tree));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_gnu(tree, &md_cfg));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &md_out));
+      ASSERT(strstr(md_out, "}__declspec") == NULL);
+      ASSERT(strstr(md_out, "#pragma deprecated(Ev_ReplBackup)") != NULL);
+      ASSERT(strstr(md_out, "#pragma deprecated(g_mdp)") != NULL);
+      ASSERT(strstr(md_out, "#pragma deprecated(g_md_post)") != NULL);
+      free(md_out);
+      md_out = NULL;
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(k_mdep_eof), &tree));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_gnu(tree, &md_cfg));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+
+      /* Unbalanced '}' and ')' before ',' in multi-declarator scan */
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(
+                    az_span_create_from_str(
+                        "int g_ub0 @ # , __attribute__((deprecated)) g_ub1;\n"),
+                    &tree));
+      {
+        size_t ti;
+        for (ti = 0; ti < tree->base_tokens->size; ti++) {
+          if (tree->base_tokens->tokens[ti].length == 1 &&
+              tree->base_tokens->tokens[ti].start[0] == '@') {
+            tree->base_tokens->tokens[ti].kind = CDD_TOKEN_RBRACE;
+          } else if (tree->base_tokens->tokens[ti].length == 1 &&
+                     tree->base_tokens->tokens[ti].start[0] == '#') {
+            tree->base_tokens->tokens[ti].kind = CDD_TOKEN_RPAREN;
+          }
+        }
+      }
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_gnu(tree, &md_cfg));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+
+      for (af_i = 1; af_i <= 60; af_i++) {
+        cdd_c_error_t af_rc;
+        int rem;
+        ASSERT_EQ(
+            CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(
+                              "int g_af0 = 1, __attribute__((deprecated)) "
+                              "g_af1;\n"),
+                          &tree));
+        g_cdd_alloc_fail = af_i;
+        af_rc = cdd_transform_gnu(tree, &md_cfg);
+        rem = g_cdd_alloc_fail;
+        g_cdd_alloc_fail = 0;
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+        tree = NULL;
+        if (af_rc == CDD_C_SUCCESS && rem > 0)
+          break;
+      }
+    }
   }
 
   PASS();

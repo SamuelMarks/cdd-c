@@ -1062,13 +1062,18 @@ NO_DISCARD cdd_c_error_t(msvc_eval_span_scalar_type_ex)(
           size_t lhs_e = ti;
           if (toks[ti - 1].offset + 1 == tk->offset) {
             const cdd_token_t *pt = &toks[ti - 1];
+            size_t p2 = ti - 1u - (ti > 1u);
             if (pt->kind == CDD_TOKEN_LT || pt->kind == CDD_TOKEN_GT) {
               if (ti >= us + 2 && toks[ti - 2].kind == pt->kind) {
                 lhs_e = ti - 2;
               } else {
                 is_rel_eq = 1;
               }
-            } else if (strchr("+-*/%&|^", (char)pt->start[0]) != NULL) {
+            } else if (strchr("+-*/%&|^", (char)pt->start[0]) != NULL &&
+                       !((pt->kind == CDD_TOKEN_PLUS ||
+                          pt->kind == CDD_TOKEN_MINUS) &&
+                         toks[p2].kind == pt->kind &&
+                         toks[p2].offset + 1 == pt->offset)) {
               lhs_e = ti - 1;
             }
           }
@@ -1193,9 +1198,32 @@ NO_DISCARD cdd_c_error_t(msvc_eval_span_scalar_type_ex)(
           if (pk == CDD_TOKEN_IDENTIFIER || pk == CDD_TOKEN_NUMBER ||
               pk == CDD_TOKEN_CHAR || pk == CDD_TOKEN_STRING ||
               pk == CDD_TOKEN_RPAREN || pk == CDD_TOKEN_RBRACKET) {
-            top_bin_idx = ti;
-            top_bin_rhs_s = ti + 1;
-            top_bin_ch = ch;
+            int is_pfx_cast = 0;
+            if (pk == CDD_TOKEN_RPAREN && strchr("+-*&", ch) != NULL) {
+              size_t lp_k = nz_idx - 1;
+              int cpd = 1;
+              while (lp_k > 0 && cpd > 0) {
+                lp_k--;
+                cpd += (ptrs[lp_k]->kind == CDD_TOKEN_RPAREN) -
+                       (ptrs[lp_k]->kind == CDD_TOKEN_LPAREN);
+              }
+              if (lp_k + 1 < nz_idx - 1 &&
+                  (lp_k == 0 || ptrs[lp_k - 1]->kind != CDD_TOKEN_IDENTIFIER)) {
+                char cty[128];
+                rc = cdd_cst_eval_token_ptrs_type(
+                    sem_env, cur_sc, &ptrs[lp_k + 1], (nz_idx - 1) - (lp_k + 1),
+                    CDD_CST_TYPE_MODE_RVALUE, cty, sizeof(cty), &is_pfx_cast);
+                if (rc != CDD_C_SUCCESS) {
+                  C_CDD_FREE(heap_ptrs);
+                  return rc;
+                }
+              }
+            }
+            if (!is_pfx_cast) {
+              top_bin_idx = ti;
+              top_bin_rhs_s = ti + 1;
+              top_bin_ch = ch;
+            }
           }
         }
       }
