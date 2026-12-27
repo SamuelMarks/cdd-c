@@ -1098,7 +1098,8 @@ NO_DISCARD cdd_c_error_t c_lower_designated_inits(struct c_lowering_ctx_t *ctx,
                         if (em->def_tok_idx != (size_t)-1) {
                           cdd_token_t *dtok =
                               &tree->base_tokens->tokens[em->def_tok_idx];
-                          if (memchr(dtok->start, '.', dtok->length) != NULL) {
+                          if (memchr(dtok->start, '.', dtok->length) != NULL &&
+                              strchr(em->body, '#') == NULL) {
                             rc = c_low_rewrite_desig_macro_def(
                                 tree, ctx, el_sym, el_u, em->body, dtok);
                             if (rc != CDD_C_SUCCESS)

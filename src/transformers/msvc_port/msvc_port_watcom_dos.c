@@ -234,18 +234,24 @@ NO_DISCARD cdd_c_error_t msvc_parse_stmt_var_decls(
     looks_decl = 1;
   } else if (s1 < st_semi) {
     if (toks[s1].kind == CDD_TOKEN_IDENTIFIER) {
-      size_t s2 = 0;
-      rc = c_low_next_nz(toks, s1 + 1, st_semi + 1, &s2);
+      int s1_ctrl = 0;
+      rc = msvc_is_non_decl_stmt_kw(&toks[s1], &s1_ctrl);
       if (rc != CDD_C_SUCCESS)
         return rc;
-      if (((int)(toks[s2].kind == CDD_TOKEN_SEMICOLON) |
-           (int)(toks[s2].kind == CDD_TOKEN_ASSIGN) |
-           (int)(toks[s2].kind == CDD_TOKEN_COMMA) |
-           (int)(toks[s2].kind == CDD_TOKEN_LBRACKET) |
-           (int)(toks[s2].kind == CDD_TOKEN_STAR) |
-           ((int)(toks[s2].kind >= CDD_TOKEN_KEYWORD_INT) &
-            (int)(toks[s2].kind <= CDD_TOKEN_IDENTIFIER))) != 0) {
-        looks_decl = 1;
+      if (!s1_ctrl) {
+        size_t s2 = 0;
+        rc = c_low_next_nz(toks, s1 + 1, st_semi + 1, &s2);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        if (((int)(toks[s2].kind == CDD_TOKEN_SEMICOLON) |
+             (int)(toks[s2].kind == CDD_TOKEN_ASSIGN) |
+             (int)(toks[s2].kind == CDD_TOKEN_COMMA) |
+             (int)(toks[s2].kind == CDD_TOKEN_LBRACKET) |
+             (int)(toks[s2].kind == CDD_TOKEN_STAR) |
+             ((int)(toks[s2].kind >= CDD_TOKEN_KEYWORD_INT) &
+              (int)(toks[s2].kind <= CDD_TOKEN_IDENTIFIER))) != 0) {
+          looks_decl = 1;
+        }
       }
     } else if (toks[s1].kind == CDD_TOKEN_STAR) {
       size_t after_star = s1 + 1;

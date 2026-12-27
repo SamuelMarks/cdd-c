@@ -1122,13 +1122,14 @@ static NO_DISCARD cdd_c_error_t msvc_append_unreachable_after_assert_zero(
                            "#elif defined(__GNUC__) || defined(__clang__)\n"
                            "__builtin_unreachable();\n#endif%s",
                            need_braces ? "{ " : "", as_s,
-                           need_braces ? "\n}" : "");
+                           need_braces ? "\n}" : "\n");
               C_CDD_FREE(as_s);
               rc = msvc_replace_token_span(tree, k, semi_i, repl);
               if (rc != CDD_C_SUCCESS) {
                 C_CDD_FREE(repl);
                 return rc;
               }
+              tree->base_tokens->tokens[k].kind = CDD_TOKEN_SEMICOLON;
               C_CDD_FREE(repl);
               k = semi_i;
             }

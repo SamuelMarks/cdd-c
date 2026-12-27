@@ -1556,7 +1556,7 @@ TEST test_msvc_port_gawk_prefix_macros_and_rel_assert(void) {
       "}\n";
   char src0_buf[960];
   char src1_buf[1024];
-  const char *k_srcs[3];
+  const char *k_srcs[4];
   cdd_cst_tree_t *tree = NULL;
   cdd_transform_config_t cfg;
   char *out = NULL;
@@ -1574,6 +1574,25 @@ TEST test_msvc_port_gawk_prefix_macros_and_rel_assert(void) {
               "  x = 1;\n"
               "  return 0;\n"
               "}\n";
+  k_srcs[3] =
+      "void assert(int c);\n"
+      "int jq_expand_call(int op1, int op2) {\n"
+      "  int b = 1;\n"
+      "  switch (op1) {\n"
+      "  default: assert(0 && \"Unknown function type\"); break;\n"
+      "  case 1: {\n"
+      "    int b = 2;\n"
+      "    switch (op2) {\n"
+      "    default: assert(0 && \"Unknown type of parameter\"); break;\n"
+      "    case 2: b += 3; break;\n"
+      "    case 3: EXT_UNREACH_STMT break;\n"
+      "    }\n"
+      "    return b;\n"
+      "  }\n"
+      "  case 4: EXT_UNREACH_STMT break;\n"
+      "  }\n"
+      "  return b;\n"
+      "}\n";
 
   memset(&cfg, 0, sizeof(cfg));
   cfg.target_profile = CDD_TARGET_PROFILE_MSVC_MODERN;
@@ -1614,6 +1633,20 @@ TEST test_msvc_port_gawk_prefix_macros_and_rel_assert(void) {
             cdd_cst_parse(az_span_create_from_str(k_srcs[2]), &tree));
   tree->base_tokens->tokens[0].start = (const uint8_t *)"{bad}";
   ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+  tree = NULL;
+
+  /* 3b. Same-line `default: assert(0 && ...); break;` (`jq/src/compile.c`) */
+  ASSERT_EQ(CDD_C_SUCCESS,
+            cdd_cst_parse(az_span_create_from_str(k_srcs[3]), &tree));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, &cfg));
+  ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+  ASSERT(strstr(out, "#endif\n") != NULL);
+  ASSERT(strstr(out, "#endif break") == NULL);
+  ASSERT(strstr(out, "break__cdd_shadow") == NULL);
+  ASSERT(strstr(out, "b__cdd_shadow_") != NULL);
+  C_CDD_FREE(out);
+  out = NULL;
   ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
   tree = NULL;
 

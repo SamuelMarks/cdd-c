@@ -1373,6 +1373,12 @@ TEST test_c_lowering_repro_8_desig_struct_arrays_and_cl(void) {
      `LITERAL(Subexp){ ... }` in unbraced `if`/`else` & `#ifdef` */
   {
     static const char *const k_8cd_lines[] = {
+        "#define CFUNC_PASTE(fn, nm, ar) { .fptr = { .a ## ar = fn }, nm, ar "
+        "}\n"
+        "struct cfn_t { union { int a1; int a2; } fptr; const char *nm; int "
+        "ar; };\n"
+        "static const struct cfn_t g_cfns[] = { CFUNC_PASTE(7, \"neg\", 1) "
+        "};\n",
         "#define BC_LEX_KW_ENTRY(a, b, c) { .data = (b) | (c), .name = a }\n"
         "#define LITERAL(T) (T)\n"
         "struct entry { const char *k; int v; };\n"
@@ -1416,7 +1422,7 @@ TEST test_c_lowering_repro_8_desig_struct_arrays_and_cl(void) {
         "  else\n"
         "    return (Subexp){ rh.nodes, lh.maxstk, 0 };\n"
         "}\n"};
-    char s_8cd[2560];
+    char s_8cd[3072];
     size_t li, pos = 0;
     for (li = 0; li < sizeof(k_8cd_lines) / sizeof(k_8cd_lines[0]); li++) {
       size_t ll = strlen(k_8cd_lines[li]);
@@ -1431,6 +1437,10 @@ TEST test_c_lowering_repro_8_desig_struct_arrays_and_cl(void) {
               cdd_cst_parse(az_span_create_from_str(s_8cd), &tree));
     ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_c_lowering(tree, &cfg));
     ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));
+
+    /* Token-pasting `#define CFUNC_PASTE` call lowered & `#define` intact */
+    ASSERT(strstr(out, "#define CFUNC_PASTE(fn, nm, ar)") != NULL);
+    ASSERT(strstr(out, "{ { 7 }, \"neg\", 1 }") != NULL);
 
     /* Plain valid C89 positional tables & constant local structs untouched */
     ASSERT(strstr(out,
