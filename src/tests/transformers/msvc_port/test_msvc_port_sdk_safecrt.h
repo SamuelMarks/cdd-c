@@ -757,6 +757,112 @@ TEST test_msvc_port_ws5_7_4_assert_and_struct_zero_init(void) {
       ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
       tree = NULL;
     }
+    /* Strict multi-branch scalar typedefs vs external/aggregate/array/cyclic
+       typedefs and `do { ... } while (...)` straight-line vs conditional flow
+     */
+    {
+      static const char *const k_td_do_parts[] = {
+          "int g_non_td_sym = 1;\n",
+          "typedef int td_arr74_t[4];\n",
+          "typedef void *td_ptr74_t;\n",
+          "typedef struct _DwExpr74 { int eelist; } *Dwarf_P_Expr74;\n",
+          "typedef struct _DwArr74 { int v; } td_sarr74_t[2];\n",
+          "typedef const volatile unsigned long td_cvul74_t;\n",
+          "typedef td_cvul74_t td_chain74_t;\n",
+          "enum E74Td { E74_TD0 = 0 };\n",
+          "typedef enum E74Td td_enum74_t;\n",
+          "typedef td_cyc_b74_t td_cyc_a74_t;\n",
+          "typedef td_cyc_a74_t td_cyc_b74_t;\n",
+          "#if defined(_WIN32)\n",
+          "typedef LARGE_INTEGER UTIL_time74_t;\n",
+          "#elif defined(__STDC__)\n",
+          "typedef struct timespec UTIL_time74_t;\n",
+          "#else\n",
+          "typedef clock_t UTIL_time74_t;\n",
+          "#endif\n",
+          "typedef LARGE_INTEGER td_ext_only74_t;\n",
+          "UTIL_time74_t get_t74(void);\n",
+          "int span_t74(UTIL_time74_t a, UTIL_time74_t b);\n",
+          "void iter_dw74(Dwarf_P_Expr74 pe, Dwarf_P_Expr74 tpe);\n",
+          "void use_sarr74(td_sarr74_t sa);\n",
+          "void init_comma_p74(td_ptr74_t *pp, int tag);\n",
+          "int f_td_do74(int c) {\n",
+          "  UTIL_time74_t t_start = get_t74();\n",
+          "  UTIL_time74_t t_end;\n",
+          "  Dwarf_P_Expr74 pe, tpe;\n",
+          "  td_sarr74_t sarr_v;\n",
+          "  td_ptr74_t p_already_z;\n",
+          "  td_ptr74_t p_comma_init;\n",
+          "  td_ext_only74_t ext_v;\n",
+          "  td_arr74_t arr_v;\n",
+          "  td_cyc_a74_t cyc_v;\n",
+          "  td_ptr74_t ptr_c;\n",
+          "  td_chain74_t ch_c;\n",
+          "  td_enum74_t en_c;\n",
+          "  int do_uncond;\n",
+          "  int do_if_cond;\n",
+          "  int do_pp_cond;\n",
+          "  volatile unsigned vol_c;\n",
+          "  int __attribute__((unused)) attr_after_rp;\n",
+          "  struct S2 { int m; } s2 = {0};\n",
+          "#ifdef PP74_TOP\n",
+          "  s2.m = 1;\n",
+          "#endif\n",
+          "  do { t_end = get_t74(); } while (span_t74(t_start, t_end) == "
+          "0);\n",
+          "  do { s2.m++; do_uncond = s2.m; } while (do_uncond < 0);\n",
+          "  do { if (c) do_if_cond = 1; } while (do_if_cond < 0);\n",
+          "  do {\n",
+          "#ifdef PP74_IN_DO\n",
+          "    do_pp_cond = 2;\n",
+          "#endif\n",
+          "  } while (do_pp_cond < 0);\n",
+          "  iter_dw74(pe, tpe);\n",
+          "  use_sarr74(sarr_v);\n",
+          "  if ((&pe->eelist) != 0 && pe != 0) { s2.m += p_already_z.f; }\n",
+          "  if (c) { ext_v = ext_v; arr_v[0] = 1; cyc_v = cyc_v; ptr_c = &s2; "
+          "p_already_z = &s2; init_comma_p74(&p_comma_init, 1); ch_c = 3UL; "
+          "en_c = E74_TD0; vol_c = 1U; attr_after_rp = 1; }\n",
+          "  return (ptr_c != 0) + (p_already_z != 0) + (p_comma_init != 0) + "
+          "(int)ch_c + (int)en_c + do_uncond + do_if_cond + do_pp_cond + "
+          "(int)vol_c + (attr_after_rp != 0) + arr_v[0] + (int)sizeof(ext_v) + "
+          "(int)sizeof(cyc_v);\n",
+          "}\n"};
+      char td_src[3072];
+      size_t pi;
+      size_t tpos = 0;
+      char *tout = NULL;
+      for (pi = 0; pi < sizeof(k_td_do_parts) / sizeof(k_td_do_parts[0]);
+           pi++) {
+        size_t pl = strlen(k_td_do_parts[pi]);
+        memcpy(td_src + tpos, k_td_do_parts[pi], pl);
+        tpos += pl;
+      }
+      td_src[tpos] = '\0';
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(az_span_create_from_str(td_src), &tree));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_msvc(tree, &cfg));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &tout));
+      ASSERT(strstr(tout, "UTIL_time74_t t_end;") != NULL);
+      ASSERT(strstr(tout, "Dwarf_P_Expr74 pe, tpe;") != NULL);
+      ASSERT(strstr(tout, "td_sarr74_t sarr_v;") != NULL);
+      ASSERT(strstr(tout, "td_ptr74_t p_already_z = {0};") != NULL);
+      ASSERT(strstr(tout, "= 0 = {0}") == NULL);
+      ASSERT(strstr(tout, "td_ptr74_t p_comma_init = 0;") != NULL);
+      ASSERT(strstr(tout, "td_ext_only74_t ext_v;") != NULL);
+      ASSERT(strstr(tout, "td_arr74_t arr_v;") != NULL);
+      ASSERT(strstr(tout, "td_cyc_a74_t cyc_v;") != NULL);
+      ASSERT(strstr(tout, "td_ptr74_t ptr_c = 0;") != NULL);
+      ASSERT(strstr(tout, "td_chain74_t ch_c = 0;") != NULL);
+      ASSERT(strstr(tout, "td_enum74_t en_c = 0;") != NULL);
+      ASSERT(strstr(tout, "int do_uncond;") != NULL);
+      ASSERT(strstr(tout, "int do_if_cond = 0;") != NULL);
+      ASSERT(strstr(tout, "int do_pp_cond = 0;") != NULL);
+      ASSERT(strstr(tout, "volatile unsigned vol_c = 0;") != NULL);
+      free(tout);
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tree));
+      tree = NULL;
+    }
     /* Self-init disambiguation in `for(...)`, post-`}`, call args, and 0-len
        intermediate tokens */
     {
@@ -820,7 +926,11 @@ TEST test_msvc_port_ws5_7_4_assert_and_struct_zero_init(void) {
          "  else assert(0 && \"u\"); }\n"),
         "struct S { int x; }; int f(void) { struct S s; return s.x; }\n",
         "void *fp(int c, void *q) { int a = 1; a * c; void *r; if (c) { r = q; "
-        "} return r; }\n"};
+        "} return r; }\n",
+        "typedef const unsigned long ul74f_t;\n"
+        "typedef ul74f_t ch74f_t;\n"
+        "int f_do74f(int c) { ch74f_t v; do { if (c) v = 1; } while (v < 0); "
+        "return (int)v; }\n"};
     int fk;
     size_t fi;
     for (fi = 0; fi < sizeof(k_74_faults) / sizeof(k_74_faults[0]); fi++) {

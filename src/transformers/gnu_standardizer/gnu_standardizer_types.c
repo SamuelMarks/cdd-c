@@ -29,8 +29,6 @@ static NO_DISCARD cdd_c_error_t gnu_standardize_bsd_and_escapes(
   if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
     return CDD_C_ERROR_UNKNOWN;
 #endif
-  if (!(is_msvc || is_iso_c89))
-    return CDD_C_SUCCESS;
 
   for (i = 0; i < tree->base_tokens->size; i++) {
     cdd_token_t *t = &tree->base_tokens->tokens[i];
@@ -39,7 +37,8 @@ static NO_DISCARD cdd_c_error_t gnu_standardize_bsd_and_escapes(
 
     /* 0. Strip `#pragma unroll` / `#pragma GCC` / `#pragma clang` on MSVC and
           strict ISO C89 / OpenWatcom */
-    if (t->kind == CDD_TOKEN_PREPROC_PRAGMA && t->start[0] == '#') {
+    if ((is_msvc || is_iso_c89) && t->kind == CDD_TOKEN_PREPROC_PRAGMA &&
+        t->start[0] == '#') {
       const char *ps = (const char *)t->start;
       size_t pl = t->length;
       size_t pk = 1;
@@ -61,7 +60,8 @@ static NO_DISCARD cdd_c_error_t gnu_standardize_bsd_and_escapes(
       }
     }
 
-    /* 1. `_Pragma("...")` -> standalone `#pragma ...` directive */
+    /* 1. `_Pragma("...")` -> standalone `#pragma ...` directive (always lower
+          SunPro `pack 1` / `pack 0`; lower all `_Pragma` on MSVC / ISO C89) */
     if (t->length == 7 && memcmp(t->start, "_Pragma", 7) == 0 &&
         i + 3 < tree->base_tokens->size &&
         tree->base_tokens->tokens[i + 1].kind == CDD_TOKEN_LPAREN &&
@@ -74,6 +74,8 @@ static NO_DISCARD cdd_c_error_t gnu_standardize_bsd_and_escapes(
       size_t si;
       size_t bw = 0;
       size_t pw = 0;
+      int is_pack_1;
+      int is_pack_0;
       for (si = 1; si + 1 < st->length && bw + 1 < sizeof(body); si++) {
         if (st->start[si] == '\\' &&
             (st->start[si + 1] == '"' || st->start[si + 1] == '\\')) {
@@ -82,50 +84,65 @@ static NO_DISCARD cdd_c_error_t gnu_standardize_bsd_and_escapes(
         body[bw++] = (char)st->start[si];
       }
       body[bw] = '\0';
-      if ((bw >= 6 && memcmp(body, "unroll", 6) == 0 &&
-           (bw == 6 || !isalnum((unsigned char)body[6]))) ||
-          (bw >= 8 && memcmp(body, "nounroll", 8) == 0 &&
-           (bw == 8 || !isalnum((unsigned char)body[8])))) {
-        pbuf[0] = '\0';
-        pw = 0;
-      } else if ((bw >= 4 && memcmp(body, "GCC ", 4) == 0) ||
-                 (bw >= 6 && memcmp(body, "clang ", 6) == 0)) {
-        pw = (size_t)CDD_SNPRINTF(pbuf, sizeof(pbuf),
-                                  "\n#ifdef __GNUC__\n#pragma %s\n#endif\n",
-                                  body);
-      } else if (strcmp(body, "pack 1") == 0) {
-        pw = (size_t)CDD_SNPRINTF(pbuf, sizeof(pbuf),
-                                  "\n#pragma pack(push, 1)\n");
-      } else if (strcmp(body, "pack 0") == 0) {
-        pw = (size_t)CDD_SNPRINTF(pbuf, sizeof(pbuf), "\n#pragma pack(pop)\n");
-      } else {
-        pw = (size_t)CDD_SNPRINTF(pbuf, sizeof(pbuf), "\n#pragma %s\n", body);
+      is_pack_1 = (strcmp(body, "pack 1") == 0);
+      is_pack_0 = (strcmp(body, "pack 0") == 0);
+      if (is_msvc || is_iso_c89 || is_pack_1 || is_pack_0) {
+        if (is_pack_1) {
+          pw = (size_t)CDD_SNPRINTF(pbuf, sizeof(pbuf),
+                                    "\n#pragma pack(push, 1)\n");
+        } else if (is_pack_0) {
+          if (i + 4 < tree->base_tokens->size &&
+              tree->base_tokens->tokens[i + 4].kind == CDD_TOKEN_SEMICOLON) {
+            rc = gnu_append_tok(tree, &tree->base_tokens->tokens[i + 4],
+                                "\n#pragma pack(pop)\n");
+            if (rc != CDD_C_SUCCESS)
+              return rc;
+            pbuf[0] = '\0';
+            pw = 0;
+          } else {
+            pw = (size_t)CDD_SNPRINTF(pbuf, sizeof(pbuf),
+                                      "\n#pragma pack(pop)\n");
+          }
+        } else if ((bw >= 6 && memcmp(body, "unroll", 6) == 0 &&
+                    (bw == 6 || !isalnum((unsigned char)body[6]))) ||
+                   (bw >= 8 && memcmp(body, "nounroll", 8) == 0 &&
+                    (bw == 8 || !isalnum((unsigned char)body[8])))) {
+          pbuf[0] = '\0';
+          pw = 0;
+        } else if ((bw >= 4 && memcmp(body, "GCC ", 4) == 0) ||
+                   (bw >= 6 && memcmp(body, "clang ", 6) == 0)) {
+          pw = (size_t)CDD_SNPRINTF(pbuf, sizeof(pbuf),
+                                    "\n#ifdef __GNUC__\n#pragma %s\n#endif\n",
+                                    body);
+        } else {
+          pw = (size_t)CDD_SNPRINTF(pbuf, sizeof(pbuf), "\n#pragma %s\n", body);
+        }
+        rc = cdd_pool_string_safe(tree, pbuf, &pp);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        rc = replace_token_with_text(tree, t, CDD_TOKEN_PREPROC_PRAGMA, pp, pw);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        rc = replace_token_with_text(tree, &tree->base_tokens->tokens[i + 1],
+                                     CDD_TOKEN_LPAREN, "", 0);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        rc = replace_token_with_text(tree, &tree->base_tokens->tokens[i + 2],
+                                     CDD_TOKEN_STRING, "", 0);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        rc = replace_token_with_text(tree, &tree->base_tokens->tokens[i + 3],
+                                     CDD_TOKEN_RPAREN, "", 0);
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        i += 3;
+        continue;
       }
-      rc = cdd_pool_string_safe(tree, pbuf, &pp);
-      if (rc != CDD_C_SUCCESS)
-        return rc;
-      rc = replace_token_with_text(tree, t, CDD_TOKEN_PREPROC_PRAGMA, pp, pw);
-      if (rc != CDD_C_SUCCESS)
-        return rc;
-      rc = replace_token_with_text(tree, &tree->base_tokens->tokens[i + 1],
-                                   CDD_TOKEN_LPAREN, "", 0);
-      if (rc != CDD_C_SUCCESS)
-        return rc;
-      rc = replace_token_with_text(tree, &tree->base_tokens->tokens[i + 2],
-                                   CDD_TOKEN_STRING, "", 0);
-      if (rc != CDD_C_SUCCESS)
-        return rc;
-      rc = replace_token_with_text(tree, &tree->base_tokens->tokens[i + 3],
-                                   CDD_TOKEN_RPAREN, "", 0);
-      if (rc != CDD_C_SUCCESS)
-        return rc;
-      i += 3;
-      continue;
     }
 
     /* 3. BSD/BusyBox shorthand attributes (`__packed`, `PACKED`, `__aligned`,
           `__dead2`, `__unused`, `__pure2`) */
-    if (t->kind == CDD_TOKEN_IDENTIFIER) {
+    if ((is_msvc || is_iso_c89) && t->kind == CDD_TOKEN_IDENTIFIER) {
       if (((i > 0 &&
             tree->base_tokens->tokens[i - 1].kind == CDD_TOKEN_RBRACE) ||
            (i > 1 &&

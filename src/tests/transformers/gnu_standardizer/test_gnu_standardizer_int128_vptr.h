@@ -963,7 +963,9 @@ TEST test_gnu_builtins_expr_types_complete_coverage(void) {
         "int g_b_sfx = 0b1010uuuuuuuuuuuuuuuuuu;\n"
         "extern int ga_e, gb_e; int g_elv_top = (ga_e + gb_e) ?: 3;\n"
         "void f_elv_nest(int a, int b) { for (; (a + b) ?: 0; ) {} "
-        "if ((__auto_type x = 1)) {} }\n"};
+        "if ((__auto_type x = 1)) {} }\n",
+        "_Pragma(\"pack 1\") struct PkMicro { char a; int b; } "
+        "_Pragma(\"pack 0\");\n"};
     size_t mi;
     int fi;
     cdd_cst_tree_t *mt = NULL;
@@ -1576,6 +1578,53 @@ TEST test_gnu_zero_patch_branch_completion(void) {
       ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tu2));
     }
     ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(t_null));
+
+    /* SunPro `_Pragma("pack 1")` / `_Pragma("pack 0")` under ISO_C11 (with
+       post-`;` `#pragma pack(pop)` movement, non-pack `_Pragma` preservation,
+       `#pragma unroll` preservation, non-`;` follower, and EOF `pack 0`) */
+    {
+      cdd_transform_config_t iso_c11_cfg;
+      cdd_cst_tree_t *tpk = NULL;
+      char *pk_out = NULL;
+      const char *pk_semi = NULL;
+      const char *pk_pop = NULL;
+      memset(&iso_c11_cfg, 0, sizeof(iso_c11_cfg));
+      iso_c11_cfg.target_profile = CDD_TARGET_PROFILE_ISO_C11;
+      ASSERT_EQ(CDD_C_SUCCESS,
+                cdd_cst_parse(
+                    az_span_create_from_str(
+                        "#pragma unroll\n"
+                        "_Pragma(\"once\")\n"
+                        "_Pragma(\"pack 1\") struct Blk2P { char a; int b; } "
+                        "_Pragma(\"pack 0\");\n"
+                        "_Pragma(\"pack 1\")\nstruct Blk2N { char a; };\n"
+                        "_Pragma(\"pack 0\")\nint g_after_pk;\n"),
+                    &tpk));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_gnu(tpk, &iso_c11_cfg));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tpk, &pk_out));
+      ASSERT(strstr(pk_out, "#pragma unroll") != NULL);
+      ASSERT(strstr(pk_out, "_Pragma(\"once\")") != NULL);
+      ASSERT(strstr(pk_out, "#pragma pack(push, 1)") != NULL);
+      pk_semi = strstr(pk_out, "int b; }");
+      pk_pop = strstr(pk_out, "#pragma pack(pop)");
+      ASSERT(pk_semi != NULL);
+      ASSERT(pk_pop != NULL);
+      ASSERT(strchr(pk_semi, ';') != NULL);
+      ASSERT(strchr(pk_semi, ';') < pk_pop);
+      free(pk_out);
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tpk));
+
+      tpk = NULL;
+      pk_out = NULL;
+      ASSERT_EQ(
+          CDD_C_SUCCESS,
+          cdd_cst_parse(az_span_create_from_str("_Pragma(\"pack 0\")"), &tpk));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_transform_gnu(tpk, &iso_c11_cfg));
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tpk, &pk_out));
+      ASSERT(strstr(pk_out, "#pragma pack(pop)") != NULL);
+      free(pk_out);
+      ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(tpk));
+    }
   }
   for (mi = 0; mi < 5; mi++) {
     cdd_transform_config_t cfg;

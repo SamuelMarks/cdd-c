@@ -1428,6 +1428,8 @@ static NO_DISCARD cdd_c_error_t msvc_zero_init_read_before_init_structs(
                  sym = sym->next) {
               if (sym->kind == CDD_CST_SYMBOL_TYPEDEF &&
                   strcmp(sym->name, tnm) == 0 &&
+                  strchr(sym->type_str, '*') == NULL &&
+                  strchr(sym->type_str, '[') == NULL &&
                   (strstr(sym->type_str, "struct") != NULL ||
                    strstr(sym->type_str, "union") != NULL)) {
                 known_su_td = 1;
@@ -1556,11 +1558,91 @@ static NO_DISCARD cdd_c_error_t msvc_zero_init_read_before_init_structs(
   return CDD_C_SUCCESS;
 }
 
+/** @brief Known C/POSIX scalar type keywords eligible for `= 0` zero-init. */
+static const char *const k_msvc_scalar_decl_kws[] = {
+    "char",     "short",    "int",       "long",     "signed",    "unsigned",
+    "float",    "double",   "_Bool",     "bool",     "wchar_t",   "wint_t",
+    "size_t",   "ssize_t",  "ptrdiff_t", "intptr_t", "uintptr_t", "int8_t",
+    "uint8_t",  "int16_t",  "uint16_t",  "int32_t",  "uint32_t",  "int64_t",
+    "uint64_t", "intmax_t", "uintmax_t", "off_t",    "pid_t",     "mode_t",
+    "time_t",   "clock_t"};
+
 /**
- * @brief Zero-initializes (`= 0`) uninitialized block-local pointer variables
- * (`void *ret;` in `memcached/cache.c`) that are conditionally assigned inside
- * nested control-flow blocks without a preceding top-level assignment and later
- * read after that block closes, eliminating MSVC `/W4` `C4703`.
+ * @brief Checks whether every `CDD_CST_SYMBOL_TYPEDEF` entry for `td_name` in
+ * `global_scope` resolves transitively to a genuine scalar, pointer, or `enum`
+ * (rejecting aggregates, arrays, `void`, cycles, and unknown external types).
+ *
+ * @param[in] global_scope Global semantic scope owning typedef symbols.
+ * @param[in] td_name Candidate typedef identifier.
+ * @param[in] depth Current typedef chain recursion depth.
+ * @param[out] out_is_scalar Set to 1 if strictly scalar across all branches.
+ * @return CDD_C_SUCCESS or error code on fault injection.
+ */
+static NO_DISCARD cdd_c_error_t msvc_is_strict_scalar_typedef(
+    const cdd_cst_scope_t *global_scope, const char *td_name, int depth,
+    int *out_is_scalar) {
+  const cdd_cst_symbol_t *sym;
+  int found_any = 0;
+  cdd_c_error_t rc;
+#ifdef CDD_BUILD_TESTS
+  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+    return CDD_C_ERROR_UNKNOWN;
+#endif
+  *out_is_scalar = 0;
+  if (depth > 4)
+    return CDD_C_SUCCESS;
+  for (sym = global_scope->symbols; sym != NULL; sym = sym->next) {
+    const char *ts;
+    size_t wlen = 0;
+    cdd_token_t wt;
+    int in_kw = 0;
+    int sub_ok = 0;
+    if (sym->kind != CDD_CST_SYMBOL_TYPEDEF ||
+        strcmp(sym->name, td_name) != 0) {
+      continue;
+    }
+    found_any = 1;
+    ts = sym->type_str;
+    if (strchr(ts, '[') != NULL)
+      return CDD_C_SUCCESS;
+    if (strchr(ts, '*') != NULL)
+      continue;
+    while (strncmp(ts, "const ", 6) == 0 || strncmp(ts, "volatile ", 9) == 0) {
+      ts += (ts[0] == 'c') ? 6 : 9;
+    }
+    if (strncmp(ts, "enum ", 5) == 0)
+      continue;
+    while (ts[wlen] != '\0' && ts[wlen] != ' ')
+      wlen++;
+    memset(&wt, 0, sizeof(wt));
+    wt.start = (const uint8_t *)ts;
+    wt.length = wlen;
+    rc = msvc_tok_in_words(&wt, k_msvc_scalar_decl_kws,
+                           sizeof(k_msvc_scalar_decl_kws) /
+                               sizeof(k_msvc_scalar_decl_kws[0]),
+                           &in_kw);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    if (in_kw)
+      continue;
+    if (ts[wlen] != '\0')
+      return CDD_C_SUCCESS;
+    rc = msvc_is_strict_scalar_typedef(global_scope, ts, depth + 1, &sub_ok);
+    if (rc != CDD_C_SUCCESS)
+      return rc;
+    if (!sub_ok)
+      return CDD_C_SUCCESS;
+  }
+  *out_is_scalar = found_any;
+  return CDD_C_SUCCESS;
+}
+
+/**
+ * @brief Zero-initializes (`= 0`) uninitialized block-local pointer and scalar
+ * variables (`void *ret;` in `memcached/cache.c`) that are conditionally
+ * assigned inside nested control-flow blocks without a preceding unconditional
+ * assignment and later read after that block closes, eliminating MSVC `/W4`
+ * `C4701` / `C4703`.
  *
  * @param[in,out] tree Owning CST tree.
  * @param[in] sem_env Semantic scope environment.
@@ -1642,14 +1724,6 @@ static NO_DISCARD cdd_c_error_t msvc_zero_init_cond_assigned_ptrs(
           }
         }
         if (!is_bad) {
-          static const char *const k_scalar_decl_kws[] = {
-              "char",     "short",     "int",      "long",    "signed",
-              "unsigned", "float",     "double",   "_Bool",   "bool",
-              "wchar_t",  "wint_t",    "size_t",   "ssize_t", "ptrdiff_t",
-              "intptr_t", "uintptr_t", "int8_t",   "uint8_t", "int16_t",
-              "uint16_t", "int32_t",   "uint32_t", "int64_t", "uint64_t",
-              "intmax_t", "uintmax_t", "off_t",    "pid_t",   "mode_t",
-              "time_t"};
           size_t ths = hs;
           int is_scalar_head = 0;
           size_t dk;
@@ -1663,28 +1737,21 @@ static NO_DISCARD cdd_c_error_t msvc_zero_init_cond_assigned_ptrs(
             ths++;
           }
           if (ths + 1 < i) {
-            rc = msvc_tok_in_words(&toks[ths], k_scalar_decl_kws,
-                                   sizeof(k_scalar_decl_kws) /
-                                       sizeof(k_scalar_decl_kws[0]),
+            rc = msvc_tok_in_words(&toks[ths], k_msvc_scalar_decl_kws,
+                                   sizeof(k_msvc_scalar_decl_kws) /
+                                       sizeof(k_msvc_scalar_decl_kws[0]),
                                    &is_scalar_head);
             if (rc != CDD_C_SUCCESS)
               return rc;
             if (!is_scalar_head && toks[ths].kind == CDD_TOKEN_IDENTIFIER &&
                 toks[ths].length < 64) {
-              cdd_cst_symbol_t *tsym = NULL;
               char tnm2[64];
               memcpy(tnm2, toks[ths].start, toks[ths].length);
               tnm2[toks[ths].length] = '\0';
-              rc = msvc_lookup_exact_sym(sem_env->global_scope, tnm2,
-                                         CDD_CST_SYMBOL_TYPEDEF, &tsym);
+              rc = msvc_is_strict_scalar_typedef(sem_env->global_scope, tnm2, 0,
+                                                 &is_scalar_head);
               if (rc != CDD_C_SUCCESS)
                 return rc;
-              if (tsym != NULL && strstr(tsym->type_str, "struct") == NULL &&
-                  strstr(tsym->type_str, "union") == NULL &&
-                  strstr(tsym->type_str, "void") == NULL &&
-                  strchr(tsym->type_str, '[') == NULL) {
-                is_scalar_head = 1;
-              }
             }
           }
           for (dk = hs + 1; dk < i; dk++) {
@@ -1709,21 +1776,38 @@ static NO_DISCARD cdd_c_error_t msvc_zero_init_cond_assigned_ptrs(
                  (is_scalar_head && toks[dk - 1].kind != CDD_TOKEN_RPAREN)) &&
                 toks[dk].kind == CDD_TOKEN_IDENTIFIER && toks[dk].length < 64 &&
                 (toks[dk + 1].kind == CDD_TOKEN_SEMICOLON ||
-                 toks[dk + 1].kind == CDD_TOKEN_COMMA)) {
+                 toks[dk + 1].kind == CDD_TOKEN_COMMA) &&
+                toks[dk + 1].length == 1) {
               const cdd_token_t *vt = &toks[dk];
               struct msvc_pp_bd_t bpp;
               int saw_cond_wr = 0;
               int closed_cond_wr = 0;
+              int in_do_bd2 = 0;
               int need_z = 0;
               size_t uk;
               memset(&bpp, 0, sizeof(bpp));
               bpp.bd = 1;
               for (uk = i + 1; uk < total; uk++) {
+                if (bpp.bd == 1 && bpp.sp == 0 &&
+                    toks[uk].kind == CDD_TOKEN_LBRACE) {
+                  in_do_bd2 = (toks[uk - 1].length == 2 &&
+                               memcmp(toks[uk - 1].start, "do", 2) == 0);
+                }
                 rc = msvc_pp_brace_step(&bpp, &toks[uk]);
                 if (rc != CDD_C_SUCCESS)
                   return rc;
                 if (bpp.bd == 0)
                   break;
+                if (bpp.bd != 2 || bpp.sp > 0) {
+                  in_do_bd2 = 0;
+                } else if (in_do_bd2 && toks[uk].kind != CDD_TOKEN_LBRACE) {
+                  int is_ctrl_u = 0;
+                  rc = msvc_is_non_decl_stmt_kw(&toks[uk], &is_ctrl_u);
+                  if (rc != CDD_C_SUCCESS)
+                    return rc;
+                  if (is_ctrl_u)
+                    in_do_bd2 = 0;
+                }
                 if (toks[uk].kind == CDD_TOKEN_RBRACE && saw_cond_wr) {
                   closed_cond_wr = 1;
                   continue;
@@ -1735,11 +1819,14 @@ static NO_DISCARD cdd_c_error_t msvc_zero_init_cond_assigned_ptrs(
                     toks[uk - 1].kind != CDD_TOKEN_ARROW) {
                   int is_wr = ((toks[uk - 1].length == 1 &&
                                 toks[uk - 1].start[0] == '&' &&
-                                toks[uk - 2].kind == CDD_TOKEN_LPAREN) ||
+                                toks[uk - 2].kind == CDD_TOKEN_LPAREN &&
+                                uk + 1 < total &&
+                                (toks[uk + 1].kind == CDD_TOKEN_RPAREN ||
+                                 toks[uk + 1].kind == CDD_TOKEN_COMMA)) ||
                                (uk + 1 < total &&
                                 toks[uk + 1].kind == CDD_TOKEN_ASSIGN));
                   if (is_wr) {
-                    if (bpp.bd == 1)
+                    if (bpp.bd == 1 || in_do_bd2)
                       break;
                     saw_cond_wr = 1;
                   } else if (closed_cond_wr) {
