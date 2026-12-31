@@ -265,7 +265,7 @@ static NO_DISCARD cdd_c_error_t msvc_tu_hdrs_define_fn_macro(
   return CDD_C_SUCCESS;
 }
 
-/**
+/*
  * @brief Silences unreferenced named formal parameters in transformed function
  * definitions (`C4100` / `-Wunused-parameter`, `7.6.1`) without ever using
  * `(void)` discards or altering function prototypes.

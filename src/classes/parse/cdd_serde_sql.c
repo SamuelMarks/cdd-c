@@ -1274,7 +1274,7 @@ cdd_serde_format_sql_container_comment(const struct cdd_sql_table_attr *attr,
     }
   }
   if (attr->fk_columns_csv[0] != '\0' && attr->fk_ref_table[0] != '\0') {
-    char fk_spec[320];
+    char fk_spec[384];
     if (attr->fk_ref_columns_csv[0] != '\0') {
       CDD_SNPRINTF(fk_spec, sizeof(fk_spec), "%s->%s(%s)", attr->fk_columns_csv,
                    attr->fk_ref_table, attr->fk_ref_columns_csv);
@@ -1334,7 +1334,7 @@ cdd_serde_format_sql_container_comment(const struct cdd_sql_table_attr *attr,
     }
   }
   for (i = 0; i < attr->n_indexes; ++i) {
-    char idx_spec[200];
+    char idx_spec[256];
     const struct cdd_sql_index_attr *ix;
     ix = &attr->indexes[i];
     if (ix->name[0] != '\0') {
@@ -1500,7 +1500,7 @@ cdd_serde_format_sql_field_comment(const struct cdd_sql_column_attr *attr,
     }
   }
   if (attr->fk_table[0] != '\0') {
-    char fk_spec[136];
+    char fk_spec[160];
     if (attr->fk_column[0] != '\0') {
       CDD_SNPRINTF(fk_spec, sizeof(fk_spec), "%s(%s)", attr->fk_table,
                    attr->fk_column);

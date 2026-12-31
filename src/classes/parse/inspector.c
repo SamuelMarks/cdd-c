@@ -1046,6 +1046,30 @@ static cdd_c_error_t copy_token_span_trimmed(const struct TokenList *tokens,
   return c_cdd_str_trim_trailing_whitespace(dst);
 }
 
+/**
+ * @brief Releases partially populated fields of an uncommitted `FuncSignature`
+ * slot during error recovery.
+ *
+ * @param[in,out] sig Signature slot to release.
+ * @return CDD_C_SUCCESS on success.
+ */
+static cdd_c_error_t cleanup_partial_func_sig(struct FuncSignature *sig) {
+  cdd_c_error_t rc = CDD_C_SUCCESS;
+  C_CDD_FREE(sig->name);
+  if (sig->sig)
+    C_CDD_FREE(sig->sig);
+  if (sig->doc)
+    C_CDD_FREE(sig->doc);
+  if (sig->params)
+    C_CDD_FREE(sig->params);
+  if (sig->sql_query) {
+    rc = cdd_sql_query_attr_free(sig->sql_query);
+    C_CDD_FREE(sig->sql_query);
+  }
+  memset(sig, 0, sizeof(*sig));
+  return rc;
+}
+
 /*
  * @brief Extracts C function signatures and docstrings from a source file.
  *
@@ -1141,29 +1165,23 @@ cdd_c_error_t c_inspector_extract_signatures(const char *source_code,
         rc = extract_span_text(tl, start_idx, sig_end_idx,
                                &out->items[out->size].sig);
         if (rc != CDD_C_SUCCESS) {
-          C_CDD_FREE(out->items[out->size].name);
+          rc = CDD_C_FIRST_ERR(
+              rc, cleanup_partial_func_sig(&out->items[out->size]));
           goto cleanup;
         }
         if (found_comment) {
           rc = extract_span_text(tl, comment_idx, comment_idx + 1,
                                  &out->items[out->size].doc);
           if (rc != CDD_C_SUCCESS) {
-            C_CDD_FREE(out->items[out->size].name);
-            C_CDD_FREE(out->items[out->size].sig);
+            rc = CDD_C_FIRST_ERR(
+                rc, cleanup_partial_func_sig(&out->items[out->size]));
             goto cleanup;
           }
           rc = cdd_serde_parse_sql_func_attr(out->items[out->size].doc,
                                              &out->items[out->size]);
           if (rc != CDD_C_SUCCESS) {
-            C_CDD_FREE(out->items[out->size].name);
-            C_CDD_FREE(out->items[out->size].sig);
-            C_CDD_FREE(out->items[out->size].doc);
-            if (out->items[out->size].sql_query) {
-              rc = CDD_C_FIRST_ERR(
-                  rc, cdd_sql_query_attr_free(out->items[out->size].sql_query));
-              C_CDD_FREE(out->items[out->size].sql_query);
-              out->items[out->size].sql_query = NULL;
-            }
+            rc = CDD_C_FIRST_ERR(
+                rc, cleanup_partial_func_sig(&out->items[out->size]));
             goto cleanup;
           }
         }
@@ -1172,15 +1190,8 @@ cdd_c_error_t c_inspector_extract_signatures(const char *source_code,
                                      out->items[out->size].return_type,
                                      sizeof(out->items[out->size].return_type));
         if (rc != CDD_C_SUCCESS) {
-          C_CDD_FREE(out->items[out->size].name);
-          C_CDD_FREE(out->items[out->size].sig);
-          C_CDD_FREE(out->items[out->size].doc);
-          if (out->items[out->size].sql_query) {
-            rc = CDD_C_FIRST_ERR(
-                rc, cdd_sql_query_attr_free(out->items[out->size].sql_query));
-            C_CDD_FREE(out->items[out->size].sql_query);
-            out->items[out->size].sql_query = NULL;
-          }
+          rc = CDD_C_FIRST_ERR(
+              rc, cleanup_partial_func_sig(&out->items[out->size]));
           goto cleanup;
         }
         {
@@ -1213,13 +1224,9 @@ cdd_c_error_t c_inspector_extract_signatures(const char *source_code,
                           out->items[out->size].params,
                           pcap * sizeof(struct FuncParamReflection));
                   if (!new_params) {
-                    C_CDD_FREE(out->items[out->size].name);
-                    C_CDD_FREE(out->items[out->size].sig);
-                    if (out->items[out->size].doc)
-                      C_CDD_FREE(out->items[out->size].doc);
-                    if (out->items[out->size].params)
-                      C_CDD_FREE(out->items[out->size].params);
-                    rc = CDD_C_ERROR_MEMORY;
+                    rc = CDD_C_FIRST_ERR(
+                        CDD_C_ERROR_MEMORY,
+                        cleanup_partial_func_sig(&out->items[out->size]));
                     goto cleanup;
                   }
                   out->items[out->size].params = new_params;
@@ -1232,10 +1239,8 @@ cdd_c_error_t c_inspector_extract_signatures(const char *source_code,
                     out->items[out->size].params[pidx].type,
                     sizeof(out->items[out->size].params[pidx].type));
                 if (rc != CDD_C_SUCCESS) {
-                  C_CDD_FREE(out->items[out->size].name);
-                  C_CDD_FREE(out->items[out->size].sig);
-                  C_CDD_FREE(out->items[out->size].doc);
-                  C_CDD_FREE(out->items[out->size].params);
+                  rc = CDD_C_FIRST_ERR(
+                      rc, cleanup_partial_func_sig(&out->items[out->size]));
                   goto cleanup;
                 }
                 rc = copy_token_span_trimmed(
@@ -1243,10 +1248,8 @@ cdd_c_error_t c_inspector_extract_signatures(const char *source_code,
                     out->items[out->size].params[pidx].name,
                     sizeof(out->items[out->size].params[pidx].name));
                 if (rc != CDD_C_SUCCESS) {
-                  C_CDD_FREE(out->items[out->size].name);
-                  C_CDD_FREE(out->items[out->size].sig);
-                  C_CDD_FREE(out->items[out->size].doc);
-                  C_CDD_FREE(out->items[out->size].params);
+                  rc = CDD_C_FIRST_ERR(
+                      rc, cleanup_partial_func_sig(&out->items[out->size]));
                   goto cleanup;
                 }
                 out->items[out->size].n_params++;
@@ -1268,30 +1271,6 @@ cleanup: {
   return cdd_c_keep_err(
       rc, cdd_c_keep_err(cst_node_list_free(&cst), token_list_free(tl)));
 }
-}
-
-/**
- * @brief Releases partially populated fields of an uncommitted `FuncSignature`
- * slot during error recovery.
- *
- * @param[in,out] sig Signature slot to release.
- * @return CDD_C_SUCCESS on success.
- */
-static cdd_c_error_t cleanup_partial_func_sig(struct FuncSignature *sig) {
-  cdd_c_error_t rc = CDD_C_SUCCESS;
-  C_CDD_FREE(sig->name);
-  if (sig->sig)
-    C_CDD_FREE(sig->sig);
-  if (sig->doc)
-    C_CDD_FREE(sig->doc);
-  if (sig->params)
-    C_CDD_FREE(sig->params);
-  if (sig->sql_query) {
-    rc = cdd_sql_query_attr_free(sig->sql_query);
-    C_CDD_FREE(sig->sql_query);
-  }
-  memset(sig, 0, sizeof(*sig));
-  return rc;
 }
 
 /**

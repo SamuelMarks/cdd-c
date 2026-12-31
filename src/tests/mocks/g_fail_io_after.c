@@ -206,6 +206,17 @@ struct cdd_step_hit_slot_t {
   int count;            /**< Number of hits in current fault-injection run */
 };
 
+#ifndef CDD_BUILD_TESTS
+/** @brief Forward prototype when compiled outside CDD_BUILD_TESTS. */
+C_CDD_EXPORT cdd_c_error_t cdd_step_fail_hit_ptr(int *counter_ptr, int site_id,
+                                                 int caller_id,
+                                                 cdd_c_error_t fail_rc);
+/** @brief Forward prototype when compiled outside CDD_BUILD_TESTS. */
+C_CDD_EXPORT int test_cdd_step_set_caller(int caller_id);
+/** @brief Forward prototype when compiled outside CDD_BUILD_TESTS. */
+C_CDD_EXPORT cdd_c_error_t cdd_step_fail_hit(int site_id, int caller_id);
+#endif /* !CDD_BUILD_TESTS */
+
 /**
  * @brief Decrements `*counter_ptr` at most twice per caller-tagged `(site_id,
  * caller_id)` pair (or at most 6 times when `caller_id == 0`) per

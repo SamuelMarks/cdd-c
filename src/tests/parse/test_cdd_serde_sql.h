@@ -987,7 +987,7 @@ TEST test_sql_full_branch_and_step_fail_coverage(void) {
     g_cdd_step_fail = step;
     rc = cdd_sql_cascade_from_str("NONE", &r_tmp);
     g_cdd_step_fail = 0;
-    ASSERT(rc == CDD_C_SUCCESS || rc != CDD_C_SUCCESS);
+    ASSERT(rc == CDD_C_SUCCESS || rc == CDD_C_ERROR_UNKNOWN);
 
     ASSERT_EQ(CDD_C_SUCCESS, struct_fields_init(&sf_s));
     g_cdd_step_fail = step;
@@ -1063,7 +1063,7 @@ TEST test_sql_full_branch_and_step_fail_coverage(void) {
       rc = write_struct_reflect_func(fp, "FullSqlEmit", &sf_emit, NULL);
       g_cdd_step_fail = 0;
       fclose(fp);
-      ASSERT(rc == CDD_C_SUCCESS || rc != CDD_C_SUCCESS);
+      ASSERT(rc == CDD_C_SUCCESS || rc == CDD_C_ERROR_UNKNOWN);
     }
     for (io_step = 1; io_step <= 60; ++io_step) {
       extern C_CDD_EXPORT int g_schema_codegen_force_fail;
@@ -1226,6 +1226,15 @@ TEST test_sql_full_branch_and_step_fail_coverage(void) {
     ASSERT_EQ(1U, sigs.size);
     ASSERT(sigs.items[0].sql_query != NULL);
     ASSERT_EQ(CDD_C_SUCCESS, func_sig_list_free(&sigs));
+
+    for (step = 1; step <= 20; ++step) {
+      ASSERT_EQ(CDD_C_SUCCESS, func_sig_list_init(&sigs));
+      g_cdd_alloc_fail = step;
+      rc = c_inspector_extract_signatures(k_def_src, &sigs);
+      g_cdd_alloc_fail = 0;
+      ASSERT(rc == CDD_C_SUCCESS || rc == CDD_C_ERROR_MEMORY);
+      ASSERT_EQ(CDD_C_SUCCESS, func_sig_list_free(&sigs));
+    }
 
     ASSERT_EQ(CDD_C_SUCCESS, func_sig_list_init(&sigs));
     ASSERT_EQ(CDD_C_ERROR_PARSE,
