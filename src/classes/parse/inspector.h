@@ -92,6 +92,7 @@ struct FuncSignature {
   const char *route_path;   /**< Optional HTTP route path (e.g., "/users") */
   const char *summary;      /**< Optional short summary text */
   int is_deprecated;        /**< Non-zero if function is deprecated */
+  struct cdd_sql_query_attr *sql_query; /**< Optional SQL query attributes */
 };
 
 /**
@@ -161,6 +162,18 @@ extern C_CDD_EXPORT cdd_c_error_t func_sig_list_free(struct FuncSigList *list);
  * @return 0 on success, ENOMEM on failure.
  */
 extern C_CDD_EXPORT cdd_c_error_t c_inspector_extract_signatures(
+    const char *source_code, struct FuncSigList *out);
+
+/**
+ * @brief Extract all function prototypes and function definitions from a header
+ * or source string, including preceding docstrings and `\@cdd sql_query(...)`
+ * attributes.
+ *
+ * @param[in] source_code Raw C header or source string.
+ * @param[out] out Destination list to populate.
+ * @return CDD_C_SUCCESS on success, or error code on failure.
+ */
+extern C_CDD_EXPORT cdd_c_error_t c_inspector_extract_prototypes(
     const char *source_code, struct FuncSigList *out);
 
 #ifdef __cplusplus

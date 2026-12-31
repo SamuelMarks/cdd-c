@@ -20,6 +20,7 @@
 #endif
 #include "c_cdd_export.h"
 #include "cdd_c_error.h"
+#include "c_cdd/sql_meta.h"
 /* clang-format on */
 
 #ifdef __cplusplus

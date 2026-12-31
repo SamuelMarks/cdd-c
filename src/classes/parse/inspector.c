@@ -697,33 +697,9 @@ cdd_c_error_t c_inspector_scan_file_types(const char *filename,
           }
         } else if (state == ST_STRUCT) {
           if (*p) {
-            int is_cmt = (p[0] == '/' && (p[1] == '*' || p[1] == '/')) ? 1 : 0;
-            /* Check for nested `union {` inside tagged union struct */
-            if (strncmp(p, "union", 5) == 0 &&
-                (isspace((unsigned char)p[5]) || p[5] == '{') &&
-                strchr(p, '{') != NULL) {
-              char *ubrace = strchr(p, '{');
-              in_union_sub = 1;
-              curr_sf->is_union = 1;
-              /* Remove preceding `enum <Name>_tag tag;` field if present */
-              if (curr_sf->size > 0 &&
-                  strcmp(curr_sf->fields[curr_sf->size - 1].name, "tag") == 0) {
-                rc = CDD_C_FIRST_ERR(rc,
-                                     struct_field_free_contents(
-                                         &curr_sf->fields[curr_sf->size - 1]));
-                curr_sf->size--;
-              }
-              p = ubrace + 1;
-              if (close_brace) {
-                *close_brace = '}';
-                close_brace = NULL;
-              }
-              continue;
-            }
-            /* If the line is purely a comment, accumulate into
-             * pending_comment for the next field */
-            if (is_cmt) {
-              size_t clen = strlen(p);
+            if (in_block_comment) {
+              char *bc_end = strstr(p, "*/");
+              size_t clen = bc_end ? (size_t)((bc_end + 2) - p) : strlen(p);
               size_t k;
               for (k = 0; k < clen && pending_len + 1 < sizeof(pending_comment);
                    ++k) {
@@ -732,67 +708,131 @@ cdd_c_error_t c_inspector_scan_file_types(const char *filename,
               if (pending_len + 1 < sizeof(pending_comment))
                 pending_comment[pending_len++] = '\n';
               pending_comment[pending_len] = '\0';
-            } else {
-              /* Support multiple fields on same line separated by semicolon,
-               * while attaching trailing comments on the same line to the
-               * preceding field */
-              char *copy = NULL;
-              rc = c_cdd_strdup(p, &copy);
-              if (rc != CDD_C_SUCCESS)
-                goto cleanup_scan;
-              {
-                char *ctx = copy;
-                char *tok = NULL;
-                rc = next_delim_tok(&ctx, ';', &tok);
-                if (rc != CDD_C_SUCCESS) {
-                  C_CDD_FREE(copy);
-                  goto cleanup_scan;
+              if (bc_end) {
+                in_block_comment = 0;
+                p = bc_end + 2;
+                if (close_brace) {
+                  *close_brace = '}';
+                  close_brace = NULL;
                 }
-                while (tok) {
-                  /* Ensure not just whitespace */
-                  char *chk = tok;
-                  while (*chk && isspace((unsigned char)*chk))
-                    chk++;
-                  if (*chk) {
-                    if (chk[0] == '/' && (chk[1] == '*' || chk[1] == '/')) {
-                      /* Trailing comment after ';' on same line -> apply to
-                       * most recently added field if any */
-                      if (curr_sf->size > 0) {
-                        rc = cdd_serde_parse_field_comment(
-                            chk, &curr_sf->fields[curr_sf->size - 1]);
-                        if (rc != CDD_C_SUCCESS) {
-                          C_CDD_FREE(copy);
-                          goto cleanup_scan;
-                        }
-                      }
-                    } else {
-                      size_t prev_sz = curr_sf->size;
-                      rc = parse_struct_member_line(tok, curr_sf);
-                      if (rc != CDD_C_SUCCESS) {
-                        C_CDD_FREE(copy);
-                        goto cleanup_scan;
-                      }
-                      if (curr_sf->size > prev_sz &&
-                          pending_comment[0] != '\0') {
-                        rc = cdd_serde_parse_field_comment(
-                            pending_comment,
-                            &curr_sf->fields[curr_sf->size - 1]);
-                        if (rc != CDD_C_SUCCESS) {
-                          C_CDD_FREE(copy);
-                          goto cleanup_scan;
-                        }
-                        pending_comment[0] = '\0';
-                        pending_len = 0;
-                      }
+                continue;
+              }
+              break;
+            }
+            {
+              int is_cmt =
+                  (p[0] == '/' && (p[1] == '*' || p[1] == '/')) ? 1 : 0;
+              /* Check for nested `union {` inside tagged union struct */
+              if (strncmp(p, "union", 5) == 0 &&
+                  (isspace((unsigned char)p[5]) || p[5] == '{') &&
+                  strchr(p, '{') != NULL) {
+                char *ubrace = strchr(p, '{');
+                in_union_sub = 1;
+                curr_sf->is_union = 1;
+                /* Remove preceding `enum <Name>_tag tag;` field if present */
+                if (curr_sf->size > 0 &&
+                    strcmp(curr_sf->fields[curr_sf->size - 1].name, "tag") ==
+                        0) {
+                  rc = CDD_C_FIRST_ERR(
+                      rc, struct_field_free_contents(
+                              &curr_sf->fields[curr_sf->size - 1]));
+                  curr_sf->size--;
+                }
+                p = ubrace + 1;
+                if (close_brace) {
+                  *close_brace = '}';
+                  close_brace = NULL;
+                }
+                continue;
+              }
+              /* If the line begins with a comment, accumulate into
+               * pending_comment for the next field */
+              if (is_cmt) {
+                char *bc_end = (p[1] == '*') ? strstr(p + 2, "*/") : NULL;
+                size_t clen = bc_end ? (size_t)((bc_end + 2) - p) : strlen(p);
+                size_t k;
+                for (k = 0;
+                     k < clen && pending_len + 1 < sizeof(pending_comment);
+                     ++k) {
+                  pending_comment[pending_len++] = p[k];
+                }
+                if (pending_len + 1 < sizeof(pending_comment))
+                  pending_comment[pending_len++] = '\n';
+                pending_comment[pending_len] = '\0';
+                if (p[1] == '*') {
+                  if (bc_end) {
+                    p = bc_end + 2;
+                    if (close_brace) {
+                      *close_brace = '}';
+                      close_brace = NULL;
                     }
+                    continue;
                   }
+                  in_block_comment = 1;
+                  break;
+                }
+              } else {
+                /* Support multiple fields on same line separated by semicolon,
+                 * while attaching trailing comments on the same line to the
+                 * preceding field */
+                char *copy = NULL;
+                rc = c_cdd_strdup(p, &copy);
+                if (rc != CDD_C_SUCCESS)
+                  goto cleanup_scan;
+                {
+                  char *ctx = copy;
+                  char *tok = NULL;
                   rc = next_delim_tok(&ctx, ';', &tok);
                   if (rc != CDD_C_SUCCESS) {
                     C_CDD_FREE(copy);
                     goto cleanup_scan;
                   }
+                  while (tok) {
+                    /* Ensure not just whitespace */
+                    char *chk = tok;
+                    while (*chk && isspace((unsigned char)*chk))
+                      chk++;
+                    if (*chk) {
+                      if (chk[0] == '/' && (chk[1] == '*' || chk[1] == '/')) {
+                        /* Trailing comment after ';' on same line -> apply to
+                         * most recently added field if any */
+                        if (curr_sf->size > 0) {
+                          rc = cdd_serde_parse_field_comment(
+                              chk, &curr_sf->fields[curr_sf->size - 1]);
+                          if (rc != CDD_C_SUCCESS) {
+                            C_CDD_FREE(copy);
+                            goto cleanup_scan;
+                          }
+                        }
+                      } else {
+                        size_t prev_sz = curr_sf->size;
+                        rc = parse_struct_member_line(tok, curr_sf);
+                        if (rc != CDD_C_SUCCESS) {
+                          C_CDD_FREE(copy);
+                          goto cleanup_scan;
+                        }
+                        if (curr_sf->size > prev_sz &&
+                            pending_comment[0] != '\0') {
+                          rc = cdd_serde_parse_field_comment(
+                              pending_comment,
+                              &curr_sf->fields[curr_sf->size - 1]);
+                          if (rc != CDD_C_SUCCESS) {
+                            C_CDD_FREE(copy);
+                            goto cleanup_scan;
+                          }
+                          pending_comment[0] = '\0';
+                          pending_len = 0;
+                        }
+                      }
+                    }
+                    rc = next_delim_tok(&ctx, ';', &tok);
+                    if (rc != CDD_C_SUCCESS) {
+                      C_CDD_FREE(copy);
+                      goto cleanup_scan;
+                    }
+                  }
+                  C_CDD_FREE(copy);
                 }
-                C_CDD_FREE(copy);
               }
             }
           }
@@ -828,6 +868,19 @@ cdd_c_error_t c_inspector_scan_file_types(const char *filename,
               rc = c2s_collapse_arrays(curr_sf);
               if (rc != CDD_C_SUCCESS)
                 goto cleanup_scan;
+              {
+                size_t fi;
+                for (fi = 0; fi < curr_sf->size; ++fi) {
+                  struct StructField *fld = &curr_sf->fields[fi];
+                  if (strchr(fld->c_type, '*') != NULL &&
+                      strcmp(fld->type, "array") != 0 &&
+                      strcmp(fld->type, "object") != 0 &&
+                      !(strstr(fld->c_type, "char") != NULL &&
+                        strstr(fld->c_type, "int") == NULL)) {
+                    fld->is_nullable_ptr = 1;
+                  }
+                }
+              }
               rc = add_type_def(out, KIND_STRUCT, current_name, curr_sf);
               if (rc != CDD_C_SUCCESS)
                 goto cleanup_scan;
@@ -900,6 +953,7 @@ cdd_c_error_t func_sig_list_init(struct FuncSigList *list) {
  */
 cdd_c_error_t func_sig_list_free(struct FuncSigList *list) {
   size_t i;
+  cdd_c_error_t rc = CDD_C_SUCCESS;
   if (!list)
     return CDD_C_SUCCESS;
   if (list->items) {
@@ -910,13 +964,18 @@ cdd_c_error_t func_sig_list_free(struct FuncSigList *list) {
         C_CDD_FREE(list->items[i].doc);
       if (list->items[i].params)
         C_CDD_FREE(list->items[i].params);
+      if (list->items[i].sql_query) {
+        rc = CDD_C_FIRST_ERR(rc,
+                             cdd_sql_query_attr_free(list->items[i].sql_query));
+        C_CDD_FREE(list->items[i].sql_query);
+      }
     }
     C_CDD_FREE(list->items);
     list->items = NULL;
   }
   list->size = 0;
   list->capacity = 0;
-  return CDD_C_SUCCESS;
+  return rc;
 }
 
 /**
@@ -1093,6 +1152,20 @@ cdd_c_error_t c_inspector_extract_signatures(const char *source_code,
             C_CDD_FREE(out->items[out->size].sig);
             goto cleanup;
           }
+          rc = cdd_serde_parse_sql_func_attr(out->items[out->size].doc,
+                                             &out->items[out->size]);
+          if (rc != CDD_C_SUCCESS) {
+            C_CDD_FREE(out->items[out->size].name);
+            C_CDD_FREE(out->items[out->size].sig);
+            C_CDD_FREE(out->items[out->size].doc);
+            if (out->items[out->size].sql_query) {
+              rc = CDD_C_FIRST_ERR(
+                  rc, cdd_sql_query_attr_free(out->items[out->size].sql_query));
+              C_CDD_FREE(out->items[out->size].sql_query);
+              out->items[out->size].sql_query = NULL;
+            }
+            goto cleanup;
+          }
         }
         out->items[out->size].is_variadic = is_variadic;
         rc = copy_token_span_trimmed(tl, start_idx, name_idx,
@@ -1102,6 +1175,12 @@ cdd_c_error_t c_inspector_extract_signatures(const char *source_code,
           C_CDD_FREE(out->items[out->size].name);
           C_CDD_FREE(out->items[out->size].sig);
           C_CDD_FREE(out->items[out->size].doc);
+          if (out->items[out->size].sql_query) {
+            rc = CDD_C_FIRST_ERR(
+                rc, cdd_sql_query_attr_free(out->items[out->size].sql_query));
+            C_CDD_FREE(out->items[out->size].sql_query);
+            out->items[out->size].sql_query = NULL;
+          }
           goto cleanup;
         }
         {
@@ -1189,4 +1268,365 @@ cleanup: {
   return cdd_c_keep_err(
       rc, cdd_c_keep_err(cst_node_list_free(&cst), token_list_free(tl)));
 }
+}
+
+/**
+ * @brief Releases partially populated fields of an uncommitted `FuncSignature`
+ * slot during error recovery.
+ *
+ * @param[in,out] sig Signature slot to release.
+ * @return CDD_C_SUCCESS on success.
+ */
+static cdd_c_error_t cleanup_partial_func_sig(struct FuncSignature *sig) {
+  cdd_c_error_t rc = CDD_C_SUCCESS;
+  C_CDD_FREE(sig->name);
+  if (sig->sig)
+    C_CDD_FREE(sig->sig);
+  if (sig->doc)
+    C_CDD_FREE(sig->doc);
+  if (sig->params)
+    C_CDD_FREE(sig->params);
+  if (sig->sql_query) {
+    rc = cdd_sql_query_attr_free(sig->sql_query);
+    C_CDD_FREE(sig->sql_query);
+  }
+  memset(sig, 0, sizeof(*sig));
+  return rc;
+}
+
+/**
+ * @brief Checks whether a whitespace token contains an unescaped newline that
+ * terminates a preprocessor directive.
+ *
+ * @param[in] tl Token list.
+ * @param[in] idx Index of a `TOKEN_WHITESPACE` token in `tl`.
+ * @param[out] out_has_nl Set to 1 if an unescaped `\n` is present, else 0.
+ * @return CDD_C_SUCCESS.
+ */
+static cdd_c_error_t token_has_unescaped_newline(const struct TokenList *tl,
+                                                 size_t idx, int *out_has_nl) {
+  const struct Token *tok = &tl->tokens[idx];
+  size_t k;
+#ifdef CDD_BUILD_TESTS
+  if (g_cdd_step_fail > 0 && --g_cdd_step_fail == 0)
+    return CDD_C_ERROR_UNKNOWN;
+#endif
+  *out_has_nl = 0;
+  for (k = 0; k < tok->length; ++k) {
+    if (tok->start[k] == '\n') {
+      if ((k > 0 && tok->start[k - 1] == '\\') ||
+          (k > 1 && tok->start[k - 1] == '\r' && tok->start[k - 2] == '\\')) {
+        continue;
+      }
+      *out_has_nl = 1;
+      return CDD_C_SUCCESS;
+    }
+  }
+  return CDD_C_SUCCESS;
+}
+
+/*
+ * @brief Extract all function prototypes and function definitions from a header
+ * or source string, including preceding docstrings and `@cdd sql_query(...)`.
+ */
+cdd_c_error_t c_inspector_extract_prototypes(const char *source_code,
+                                             struct FuncSigList *out) {
+  struct TokenList *tl = NULL;
+  cdd_c_error_t rc;
+  size_t idx = 0;
+
+  if (!source_code || !out)
+    return CDD_C_ERROR_INVALID_ARGUMENT;
+
+  rc = tokenize(az_span_create_from_str(source_code), &tl);
+  if (rc != CDD_C_SUCCESS)
+    return rc;
+
+  while (idx < tl->size) {
+    enum TokenKind tk = tl->tokens[idx].kind;
+    if (tk == TOKEN_WHITESPACE || tk == TOKEN_COMMENT ||
+        tk == TOKEN_SEMICOLON || tk == TOKEN_RBRACE) {
+      idx++;
+      continue;
+    }
+    if (tk == TOKEN_HASH) {
+      idx++;
+      while (idx < tl->size) {
+        if (tl->tokens[idx].kind == TOKEN_WHITESPACE) {
+          int has_nl = 0;
+          rc = token_has_unescaped_newline(tl, idx, &has_nl);
+          if (rc != CDD_C_SUCCESS)
+            goto proto_cleanup;
+          if (has_nl) {
+            idx++;
+            break;
+          }
+        }
+        idx++;
+      }
+      continue;
+    }
+    /* Step into `extern "C" {` linkage specification blocks instead of skipping
+     * their body */
+    if (tl->tokens[idx].length == 6 &&
+        memcmp(tl->tokens[idx].start, "extern", 6) == 0) {
+      size_t ep = idx + 1;
+      while (ep < tl->size && tl->tokens[ep].kind == TOKEN_WHITESPACE) {
+        ep++;
+      }
+      if (ep < tl->size && tl->tokens[ep].length >= 3 &&
+          tl->tokens[ep].start[0] == '"') {
+        ep++;
+        while (ep < tl->size && tl->tokens[ep].kind == TOKEN_WHITESPACE) {
+          ep++;
+        }
+        if (ep < tl->size && tl->tokens[ep].kind == TOKEN_LBRACE) {
+          idx = ep + 1;
+          continue;
+        }
+      }
+    }
+    if (tk == TOKEN_KEYWORD_TYPEDEF || tk == TOKEN_KEYWORD_STRUCT ||
+        tk == TOKEN_KEYWORD_ENUM || tk == TOKEN_KEYWORD_UNION) {
+      /* Check if this is a struct/enum/union/typedef block vs struct return */
+      int is_type_decl = (tk == TOKEN_KEYWORD_TYPEDEF) ? 1 : 0;
+      if (!is_type_decl) {
+        size_t probe = idx + 1;
+        while (probe < tl->size && tl->tokens[probe].kind == TOKEN_WHITESPACE)
+          probe++;
+        if (probe < tl->size && tl->tokens[probe].kind == TOKEN_IDENTIFIER)
+          probe++;
+        while (probe < tl->size && tl->tokens[probe].kind == TOKEN_WHITESPACE)
+          probe++;
+        if (probe < tl->size && (tl->tokens[probe].kind == TOKEN_LBRACE ||
+                                 tl->tokens[probe].kind == TOKEN_SEMICOLON)) {
+          is_type_decl = 1;
+        }
+      }
+      if (is_type_decl) {
+        int bdepth = 0;
+        while (idx < tl->size) {
+          if (tl->tokens[idx].kind == TOKEN_LBRACE) {
+            bdepth++;
+          } else if (tl->tokens[idx].kind == TOKEN_RBRACE) {
+            if (bdepth > 0)
+              bdepth--;
+          } else if (bdepth == 0 && tl->tokens[idx].kind == TOKEN_SEMICOLON) {
+            idx++;
+            break;
+          }
+          idx++;
+        }
+        continue;
+      }
+    }
+
+    /* Scan top-level statement up to `;` or `{` */
+    {
+      size_t stmt_start = idx;
+      size_t stmt_end = idx;
+      size_t lparen_idx = 0;
+      size_t rparen_idx = 0;
+      int saw_lparen = 0;
+      int pdepth = 0;
+      int is_variadic = 0;
+
+      while (stmt_end < tl->size) {
+        enum TokenKind sk = tl->tokens[stmt_end].kind;
+        if (sk == TOKEN_LPAREN) {
+          if (!saw_lparen) {
+            lparen_idx = stmt_end;
+            saw_lparen = 1;
+          }
+          pdepth++;
+        } else if (sk == TOKEN_RPAREN) {
+          if (pdepth > 0) {
+            pdepth--;
+            if (pdepth == 0 && rparen_idx == 0) {
+              rparen_idx = stmt_end;
+            }
+          }
+        } else if (sk == TOKEN_ELLIPSIS) {
+          is_variadic = 1;
+        } else if (pdepth == 0 &&
+                   (sk == TOKEN_SEMICOLON || sk == TOKEN_LBRACE)) {
+          break;
+        }
+        stmt_end++;
+      }
+
+      if (saw_lparen && rparen_idx > lparen_idx && lparen_idx > stmt_start) {
+        size_t name_idx = lparen_idx;
+        int found_name = 0;
+        do {
+          name_idx--;
+        } while (name_idx > stmt_start &&
+                 (tl->tokens[name_idx].kind == TOKEN_WHITESPACE ||
+                  tl->tokens[name_idx].kind == TOKEN_COMMENT));
+        if (name_idx > stmt_start &&
+            tl->tokens[name_idx].kind == TOKEN_IDENTIFIER) {
+          found_name = 1;
+        }
+        if (found_name) {
+          size_t comment_start = stmt_start;
+          size_t comment_end = stmt_start;
+          int found_comment = 0;
+          struct FuncSignature *slot;
+
+          while (comment_start > 0) {
+            enum TokenKind prev_k = tl->tokens[comment_start - 1].kind;
+            if (prev_k == TOKEN_COMMENT) {
+              if (!found_comment) {
+                comment_end = comment_start;
+                found_comment = 1;
+              }
+              comment_start--;
+            } else if (prev_k == TOKEN_WHITESPACE) {
+              comment_start--;
+            } else {
+              break;
+            }
+          }
+          if (found_comment) {
+            while (tl->tokens[comment_start].kind == TOKEN_WHITESPACE) {
+              comment_start++;
+            }
+          }
+
+          if (out->size >= out->capacity) {
+            size_t c = (out->capacity == 0) ? 8U : (out->capacity * 2U);
+            struct FuncSignature *new_items =
+                (struct FuncSignature *)C_CDD_REALLOC(
+                    out->items, c * sizeof(struct FuncSignature));
+            if (!new_items) {
+              rc = CDD_C_ERROR_MEMORY;
+              goto proto_cleanup;
+            }
+            out->items = new_items;
+            out->capacity = c;
+          }
+
+          slot = &out->items[out->size];
+          memset(slot, 0, sizeof(*slot));
+          rc = extract_span_text(tl, name_idx, name_idx + 1, &slot->name);
+          if (rc != CDD_C_SUCCESS)
+            goto proto_cleanup;
+          rc = extract_span_text(tl, stmt_start, stmt_end, &slot->sig);
+          if (rc != CDD_C_SUCCESS) {
+            rc = CDD_C_FIRST_ERR(rc, cleanup_partial_func_sig(slot));
+            goto proto_cleanup;
+          }
+          if (found_comment) {
+            rc = extract_span_text(tl, comment_start, comment_end, &slot->doc);
+            if (rc != CDD_C_SUCCESS) {
+              rc = CDD_C_FIRST_ERR(rc, cleanup_partial_func_sig(slot));
+              goto proto_cleanup;
+            }
+            rc = cdd_serde_parse_sql_func_attr(slot->doc, slot);
+            if (rc != CDD_C_SUCCESS) {
+              rc = CDD_C_FIRST_ERR(rc, cleanup_partial_func_sig(slot));
+              goto proto_cleanup;
+            }
+          }
+          slot->is_variadic = is_variadic;
+          rc = copy_token_span_trimmed(tl, stmt_start, name_idx,
+                                       slot->return_type,
+                                       sizeof(slot->return_type));
+          if (rc != CDD_C_SUCCESS) {
+            rc = CDD_C_FIRST_ERR(rc, cleanup_partial_func_sig(slot));
+            goto proto_cleanup;
+          }
+          {
+            size_t p_start = lparen_idx + 1;
+            int depth = 1;
+            size_t cur = lparen_idx + 1;
+            while (depth > 0 && cur <= rparen_idx) {
+              enum TokenKind ptk = tl->tokens[cur].kind;
+              if (ptk == TOKEN_LPAREN) {
+                depth++;
+              } else if (ptk == TOKEN_RPAREN) {
+                depth--;
+              }
+              if ((depth == 1 && ptk == TOKEN_COMMA) || depth == 0) {
+                size_t p_end = cur;
+                size_t last_id = p_end;
+                size_t scan_p;
+                for (scan_p = p_start; scan_p < p_end; ++scan_p) {
+                  if (tl->tokens[scan_p].kind == TOKEN_IDENTIFIER)
+                    last_id = scan_p;
+                }
+                if (last_id < p_end) {
+                  size_t pidx = slot->n_params;
+                  if (pidx >= slot->params_capacity) {
+                    size_t pcap = (slot->params_capacity == 0)
+                                      ? 8U
+                                      : (slot->params_capacity * 2U);
+                    struct FuncParamReflection *new_params =
+                        (struct FuncParamReflection *)C_CDD_REALLOC(
+                            slot->params,
+                            pcap * sizeof(struct FuncParamReflection));
+                    if (!new_params) {
+                      rc = CDD_C_FIRST_ERR(CDD_C_ERROR_MEMORY,
+                                           cleanup_partial_func_sig(slot));
+                      goto proto_cleanup;
+                    }
+                    slot->params = new_params;
+                    slot->params_capacity = pcap;
+                  }
+                  memset(&slot->params[pidx], 0,
+                         sizeof(struct FuncParamReflection));
+                  rc = copy_token_span_trimmed(tl, p_start, last_id,
+                                               slot->params[pidx].type,
+                                               sizeof(slot->params[pidx].type));
+                  if (rc != CDD_C_SUCCESS) {
+                    rc = CDD_C_FIRST_ERR(rc, cleanup_partial_func_sig(slot));
+                    goto proto_cleanup;
+                  }
+                  rc = copy_token_span_trimmed(tl, last_id, last_id + 1,
+                                               slot->params[pidx].name,
+                                               sizeof(slot->params[pidx].name));
+                  if (rc != CDD_C_SUCCESS) {
+                    rc = CDD_C_FIRST_ERR(rc, cleanup_partial_func_sig(slot));
+                    goto proto_cleanup;
+                  }
+                  slot->n_params++;
+                }
+                p_start = cur + 1;
+              }
+              cur++;
+            }
+          }
+          out->size++;
+        }
+      }
+
+      /* Advance past `;` or `{ ... }` */
+      idx = stmt_end;
+      if (idx < tl->size && tl->tokens[idx].kind == TOKEN_SEMICOLON) {
+        idx++;
+      } else if (idx < tl->size) {
+        int bdepth = 0;
+        while (idx < tl->size) {
+          if (tl->tokens[idx].kind == TOKEN_LBRACE) {
+            bdepth++;
+          } else if (tl->tokens[idx].kind == TOKEN_RBRACE) {
+            bdepth--;
+            if (bdepth == 0) {
+              idx++;
+              break;
+            }
+          }
+          idx++;
+        }
+      } else {
+        idx++;
+      }
+    }
+  }
+
+proto_cleanup:
+  if (rc != CDD_C_SUCCESS) {
+    rc = CDD_C_FIRST_ERR(rc, func_sig_list_free(out));
+  }
+  return cdd_c_keep_err(rc, token_list_free(tl));
 }

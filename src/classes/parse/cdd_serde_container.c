@@ -106,6 +106,32 @@ cdd_c_error_t cdd_serde_parse_container_comment(const char *comment_text,
       while (p < end && isspace((unsigned char)*p))
         p++;
 
+      if ((strcmp(key, "sql") == 0 || strcmp(key, "sql_query") == 0) &&
+          *p == '(') {
+        int sdepth = 1;
+        char sq = 0;
+        p++;
+        while (p < end && sdepth > 0) {
+          if (sq) {
+            if (*p == '\\') {
+              p++;
+              p += (p < end);
+              continue;
+            }
+            if (*p == sq)
+              sq = 0;
+          } else if (*p == '"' || *p == '\'') {
+            sq = *p;
+          } else if (*p == '(') {
+            sdepth++;
+          } else if (*p == ')') {
+            sdepth--;
+          }
+          p++;
+        }
+        continue;
+      }
+
       rc = cdd_serde_match_scope_key(key, &sub_scope);
       if (rc != CDD_C_SUCCESS)
         return rc;
@@ -398,7 +424,7 @@ cdd_c_error_t cdd_serde_parse_container_comment(const char *comment_text,
     scan = next;
   }
 
-  return CDD_C_SUCCESS;
+  return cdd_serde_parse_sql_container_attr(comment_text, sf);
 }
 
 /*

@@ -616,14 +616,152 @@ write_struct_reflect_func(FILE *fp, const char *struct_name,
         struct_name, struct_name, struct_name, sf->is_union, struct_name,
         (unsigned long)sf->size));
   }
-  CHECK_IO(FPRINTF_HOOK(
-      fp,
-      "cdd_c_error_t %s_reflect(const struct cdd_type_info **out) {\n"
-      "  if (!out) return CDD_C_ERROR_INVALID_ARGUMENT;\n"
-      "  *out = &%s_type_info_table;\n"
-      "  return CDD_C_SUCCESS;\n"
-      "}\n",
-      struct_name, struct_name));
+  {
+    int has_any_sql = (sf->sql_attr && sf->sql_attr->has_sql_attr) ? 1 : 0;
+    if (!has_any_sql) {
+      for (i = 0; i < sf->size; ++i) {
+        if (sf->fields[i].sql_attr && sf->fields[i].sql_attr->has_sql_attr) {
+          has_any_sql = 1;
+          break;
+        }
+      }
+    }
+    if (has_any_sql) {
+      const struct cdd_sql_table_attr empty_t = {0};
+      const struct cdd_sql_table_attr *ta =
+          sf->sql_attr ? sf->sql_attr : &empty_t;
+      char esc_tn[128], esc_sn[128], esc_vs[512], esc_pk[256];
+      char esc_fkc[256], esc_fkt[128], esc_fkr[256], esc_chk[256];
+      const char *idx_ref = "NULL";
+      char idx_sym[160];
+
+      if (ta->n_indexes > 0 && ta->indexes) {
+        size_t ix;
+        CHECK_IO(FPRINTF_HOOK(
+            fp, "static const struct cdd_sql_index_attr %s_sql_indexes[] = {\n",
+            struct_name));
+        for (ix = 0; ix < ta->n_indexes; ++ix) {
+          char esc_in[128], esc_ic[256];
+          rc = cdd_escape_json_c_str(ta->indexes[ix].name, esc_in,
+                                     sizeof(esc_in));
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          rc = cdd_escape_json_c_str(ta->indexes[ix].columns_csv, esc_ic,
+                                     sizeof(esc_ic));
+          if (rc != CDD_C_SUCCESS)
+            return rc;
+          CHECK_IO(FPRINTF_HOOK(fp, "  { \"%s\", \"%s\", %d }%s\n", esc_in,
+                                esc_ic, ta->indexes[ix].is_unique,
+                                (ix + 1 < ta->n_indexes) ? "," : ""));
+        }
+        CHECK_IO(FPRINTF_HOOK(fp, "};\n"));
+        CDD_SNPRINTF(idx_sym, sizeof(idx_sym), "%s_sql_indexes", struct_name);
+        idx_ref = idx_sym;
+      }
+
+      rc = cdd_escape_json_c_str(ta->table_name, esc_tn, sizeof(esc_tn));
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      rc = cdd_escape_json_c_str(ta->schema_name, esc_sn, sizeof(esc_sn));
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      rc = cdd_escape_json_c_str(ta->view_sql, esc_vs, sizeof(esc_vs));
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      rc = cdd_escape_json_c_str(ta->composite_pk_csv, esc_pk, sizeof(esc_pk));
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      rc = cdd_escape_json_c_str(ta->fk_columns_csv, esc_fkc, sizeof(esc_fkc));
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      rc = cdd_escape_json_c_str(ta->fk_ref_table, esc_fkt, sizeof(esc_fkt));
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      rc = cdd_escape_json_c_str(ta->fk_ref_columns_csv, esc_fkr,
+                                 sizeof(esc_fkr));
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+      rc = cdd_escape_json_c_str(ta->check_expr, esc_chk, sizeof(esc_chk));
+      if (rc != CDD_C_SUCCESS)
+        return rc;
+
+      CHECK_IO(FPRINTF_HOOK(
+          fp,
+          "static const struct cdd_sql_table_attr %s_sql_table = {\n"
+          "  %d, \"%s\", \"%s\", %d, \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", "
+          "(enum CddSqlCascadeRule)%d, (enum CddSqlCascadeRule)%d, %s, %lu, "
+          "\"%s\"\n"
+          "};\n",
+          struct_name, ta->has_sql_attr, esc_tn, esc_sn, ta->is_view, esc_vs,
+          esc_pk, esc_fkc, esc_fkt, esc_fkr, (int)ta->fk_on_delete,
+          (int)ta->fk_on_update, idx_ref, (unsigned long)ta->n_indexes,
+          esc_chk));
+
+      CHECK_IO(FPRINTF_HOOK(
+          fp, "static const struct cdd_sql_column_attr %s_sql_cols[] = {\n",
+          struct_name));
+      for (i = 0; i < sf->size; ++i) {
+        const struct cdd_sql_column_attr empty_c = {0};
+        const struct cdd_sql_column_attr *ca =
+            sf->fields[i].sql_attr ? sf->fields[i].sql_attr : &empty_c;
+        char e_cn[128], e_st[128], e_df[256], e_ft[128], e_fc[128], e_ck[256];
+        rc = cdd_escape_json_c_str(ca->column_name, e_cn, sizeof(e_cn));
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        rc = cdd_escape_json_c_str(ca->sql_type, e_st, sizeof(e_st));
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        rc = cdd_escape_json_c_str(ca->default_expr, e_df, sizeof(e_df));
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        rc = cdd_escape_json_c_str(ca->fk_table, e_ft, sizeof(e_ft));
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        rc = cdd_escape_json_c_str(ca->fk_column, e_fc, sizeof(e_fc));
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        rc = cdd_escape_json_c_str(ca->check_expr, e_ck, sizeof(e_ck));
+        if (rc != CDD_C_SUCCESS)
+          return rc;
+        CHECK_IO(FPRINTF_HOOK(
+            fp,
+            "  { %d, \"%s\", \"%s\", %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, "
+            "%d, %uU, %d, \"%s\", \"%s\", \"%s\", (enum CddSqlCascadeRule)%d, "
+            "(enum CddSqlCascadeRule)%d, \"%s\" },\n",
+            ca->has_sql_attr, e_cn, e_st, ca->has_length, ca->length,
+            ca->has_scale, ca->scale, ca->is_pk, ca->is_auto_increment,
+            ca->has_nullability, ca->is_not_null, ca->is_unique,
+            ca->is_for_bit_data, ca->is_secure, (unsigned int)ca->ccsid,
+            ca->has_default, e_df, e_ft, e_fc, (int)ca->on_delete,
+            (int)ca->on_update, e_ck));
+      }
+      CHECK_IO(FPRINTF_HOOK(
+          fp,
+          "  { 0, \"\", \"\", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0U, 0, \"\", "
+          "\"\", \"\", CDD_SQL_CASCADE_NONE, CDD_SQL_CASCADE_NONE, \"\" }\n"
+          "};\n"
+          "cdd_c_error_t %s_reflect(const struct cdd_type_info **out) {\n"
+          "  cdd_c_error_t rc;\n"
+          "  if (!out) return CDD_C_ERROR_INVALID_ARGUMENT;\n"
+          "  rc = cdd_reflect_register_sql_meta(&%s_type_info_table, "
+          "&%s_sql_table, %s_sql_cols, %lu);\n"
+          "  if (rc != CDD_C_SUCCESS) return rc;\n"
+          "  *out = &%s_type_info_table;\n"
+          "  return CDD_C_SUCCESS;\n"
+          "}\n",
+          struct_name, struct_name, struct_name, struct_name,
+          (unsigned long)sf->size, struct_name));
+    } else {
+      CHECK_IO(FPRINTF_HOOK(
+          fp,
+          "cdd_c_error_t %s_reflect(const struct cdd_type_info **out) {\n"
+          "  if (!out) return CDD_C_ERROR_INVALID_ARGUMENT;\n"
+          "  *out = &%s_type_info_table;\n"
+          "  return CDD_C_SUCCESS;\n"
+          "}\n",
+          struct_name, struct_name));
+    }
+  }
   CHECK_IO(FPRINTF_HOOK(
       fp,
       "#ifdef CDD_REFLECT_AUTO_REGISTER\n"

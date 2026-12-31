@@ -1011,6 +1011,42 @@ TEST test_downstream_ci_redis_windows_msvc_fixes(void) {
                                            &empty_sem, uw_tok, uw_tok + 1,
                                            &sc_ty, &cnn, &neg));
       ASSERT_STR_EQ("unsigned int", sc_ty.surface);
+      {
+        cdd_cst_tree_t *ptree = NULL;
+        static const char k_ptr_bin[] = "static void pbin(void) { (char *)0 + "
+                                        "(char *)0; ((char *)0) * 1; }\n";
+        struct msvc_fn_range_t pfn;
+        size_t pti;
+        size_t semi1 = 0;
+        size_t semi2 = 0;
+        size_t lb = 0;
+        ASSERT_EQ(CDD_C_SUCCESS,
+                  cdd_cst_parse(az_span_create_from_str(k_ptr_bin), &ptree));
+        memset(&pfn, 0, sizeof(pfn));
+        pfn.end_tok = ptree->base_tokens->size - 1;
+        for (pti = 0; pti < ptree->base_tokens->size; pti++) {
+          if (ptree->base_tokens->tokens[pti].kind == CDD_TOKEN_LBRACE &&
+              lb == 0) {
+            lb = pti;
+            pfn.body_lb_tok = pti;
+          } else if (lb > 0 && ptree->base_tokens->tokens[pti].kind ==
+                                   CDD_TOKEN_SEMICOLON) {
+            if (semi1 == 0)
+              semi1 = pti;
+            else if (semi2 == 0)
+              semi2 = pti;
+          }
+        }
+        ASSERT_EQ(CDD_C_SUCCESS,
+                  msvc_eval_span_scalar_type(ptree->base_tokens->tokens, &pfn,
+                                             1, &empty_sem, lb + 1, semi1,
+                                             &sc_ty, &cnn, &neg));
+        ASSERT_EQ(CDD_C_SUCCESS,
+                  msvc_eval_span_scalar_type(ptree->base_tokens->tokens, &pfn,
+                                             1, &empty_sem, semi1 + 1, semi2,
+                                             &sc_ty, &cnn, &neg));
+        ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_tree_free(ptree));
+      }
     }
     ASSERT_EQ(CDD_C_SUCCESS, msvc_rewrite_posix_stat_fn_ptrs(tree, &empty_sem));
     ASSERT_EQ(CDD_C_SUCCESS, cdd_cst_emit(tree, &out));

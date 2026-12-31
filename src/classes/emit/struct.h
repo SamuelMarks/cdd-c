@@ -29,6 +29,7 @@ extern "C" {
 #include <stdio.h>
 
 #include "c_cdd/reflect.h"
+#include "c_cdd/sql_meta.h"
 #include "c_cdd_export.h"
 #include "cdd_c_error.h"
 #include "classes/emit/enum.h"
@@ -158,6 +159,7 @@ struct StructField {
   char c_type[64];         /**< Exact C type (e.g. "int64_t", "uint8_t") */
   int is_nullable_ptr;     /**< Non-zero if primitive is a nullable pointer */
   size_t fixed_array_len;  /**< Inline fixed C array length, or 0 if dynamic */
+  struct cdd_sql_column_attr *sql_attr; /**< Optional SQL column attributes */
 };
 
 /**
@@ -243,6 +245,7 @@ struct StructFields {
   int cli_case_insensitive_flags;    /**< 1 to match flags case-insensitively */
   char **cli_aliases;                /**< Subcommand aliases array */
   size_t n_cli_aliases;              /**< Count of cli_aliases */
+  struct cdd_sql_table_attr *sql_attr; /**< Optional SQL table attributes */
 };
 
 /**

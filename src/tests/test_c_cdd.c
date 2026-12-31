@@ -244,6 +244,7 @@ static FILE *mock_tmpfile_fuzzer(void) {
 #include "parse/test_analysis.h"
 #include "parse/test_c_cdd_integration.h"
 #include "parse/test_c_inspector_types.h"
+#include "parse/test_cdd_serde_sql.h"
 #include "parse/test_cdd_cst.h"
 #include "parse/test_cdd_cst_mutate.h"
 #include "parse/test_cdd_cst_query.h"
@@ -1346,6 +1347,7 @@ int main(int argc, char **argv) {
   RUN_SUITE_RESET(numeric_parser_suite);
   RUN_SUITE_RESET(str_utils_suite);
   RUN_SUITE_RESET(c_inspector_types_suite);
+  RUN_SUITE_RESET(cdd_serde_sql_suite);
   RUN_SUITE_RESET(doc_parser_suite);
   RUN_SUITE_RESET(doc_parser_coverage_suite);
   RUN_SUITE_RESET(doc_parser_boost_suite);

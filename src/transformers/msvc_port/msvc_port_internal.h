@@ -650,6 +650,19 @@ NO_DISCARD cdd_c_error_t msvc_cast_narrowing_conversions(
     cdd_cst_tree_t *tree, const struct msvc_fn_range_t *fn_ranges,
     size_t num_fns, const cdd_cst_scope_env_t *sem_env,
     const struct msvc_tu_macro_info_t *minfo);
+/** @brief Silences unreferenced named formal parameters (`C4100`).
+ * @param[in,out] tree Owning CST tree.
+ * @param[in] config Optional transformation configuration, or NULL.
+ * @param[in] fn_ranges Indexed top-level function definitions.
+ * @param[in] num_fns Number of indexed functions.
+ * @param[in] sem_env Semantic scope environment.
+ * @param[in] minfo Optional collected `#define` macro metadata (or NULL).
+ * @return CDD_C_SUCCESS or error code. */
+NO_DISCARD cdd_c_error_t msvc_silence_unused_params(
+    cdd_cst_tree_t *tree, const cdd_transform_config_t *config,
+    const struct msvc_fn_range_t *fn_ranges, size_t num_fns,
+    const cdd_cst_scope_env_t *sem_env,
+    const struct msvc_tu_macro_info_t *minfo);
 /** @brief Executes Section 7.6 `/W4 /WX` & `-w4 -wx -we` warning-clean.
  * @param[in,out] tree Owning CST tree.
  * @param[in] config Active transformation configuration.

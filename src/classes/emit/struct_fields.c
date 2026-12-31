@@ -166,6 +166,10 @@ cdd_c_error_t struct_field_contents_free(struct StructField *f) {
     f->cli_required_unless = NULL;
     f->n_cli_required_unless = 0;
   }
+  if (f->sql_attr) {
+    C_CDD_FREE(f->sql_attr);
+    f->sql_attr = NULL;
+  }
   return rc;
 }
 
@@ -207,6 +211,11 @@ cdd_c_error_t struct_fields_free(struct StructFields *sf) {
           rc, string_array_free(sf->cli_aliases, sf->n_cli_aliases));
       sf->cli_aliases = NULL;
       sf->n_cli_aliases = 0;
+    }
+    if (sf->sql_attr) {
+      rc = CDD_C_FIRST_ERR(rc, cdd_sql_table_attr_free(sf->sql_attr));
+      C_CDD_FREE(sf->sql_attr);
+      sf->sql_attr = NULL;
     }
     if (sf->union_discriminator) {
       C_CDD_FREE(sf->union_discriminator);

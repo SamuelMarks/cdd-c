@@ -20,6 +20,13 @@
 
 #ifdef __cplusplus
 extern "C" {
+#if __cplusplus >= 201703L
+#ifndef NO_DISCARD
+#define NO_DISCARD [[nodiscard]]
+#endif
+/** @brief Type-level nodiscard attribute for C++17+. */
+#define NO_DISCARD_TYPE [[nodiscard]]
+#endif
 #endif /* __cplusplus */
 /**
  * @def NO_DISCARD
@@ -52,9 +59,6 @@ extern "C" {
 #elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L
 /* C23 and later */
 #define NO_DISCARD [[nodiscard]]
-#elif defined(__cplusplus) && __cplusplus >= 201703L
-/* C++17 and later */
-#define NO_DISCARD [[nodiscard]]
 #elif defined(__GNUC__) || defined(__clang__)
 /* GCC / Clang */
 #define NO_DISCARD __attribute__((warn_unused_result))
@@ -66,10 +70,8 @@ extern "C" {
 #define NO_DISCARD
 #endif
 
-#if defined(__cplusplus) && __cplusplus >= 201703L
-/** @brief Type-level nodiscard attribute for C++17+. */
-#define NO_DISCARD_TYPE [[nodiscard]]
-#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L
+#ifndef NO_DISCARD_TYPE
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L
 /** @brief Type-level nodiscard attribute for C23+. */
 #define NO_DISCARD_TYPE [[nodiscard]]
 #elif defined(__clang__)
@@ -78,6 +80,7 @@ extern "C" {
 #else
 /** @brief Empty enum-tag nodiscard attribute for C89/C99/C11 GCC and MSVC. */
 #define NO_DISCARD_TYPE
+#endif
 #endif
 
 /** @brief Empty typedef-level nodiscard attribute when handled by
